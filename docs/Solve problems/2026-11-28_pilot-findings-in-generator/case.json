@@ -1,0 +1,66 @@
+{
+  "id": "2026-11-28_pilot-findings-in-generator",
+  "title_ru": "Чему генератор одежды научился у сюртука, сшитого «руками»?",
+  "title_en": "What did the clothes generator learn from a coat sewn «by hand»?",
+  "hook_ru": "Самая ценная находка пилота оказалась невидимой: с какого слоя кафтан берёт «нитки» к костям. Поменяли источник — и рубаха у девушки-гоблина перестала прорывать полы: было 12 %, стал 1 %.",
+  "status": "partial",
+  "date": "2026-11-28",
+  "sessions": [
+    {"name": "Одежда воинов-магов (эта ветка)", "id": null},
+    {"name": "Правки проекта (координатор)", "id": "local_e34b3455"}
+  ],
+  "commits": ["295865d"],
+  "tags": ["clothes", "procedural", "weights", "trim", "goblin"],
+  "video": {
+    "potential": 4,
+    "why_ru": "Прямое продолжение истории «художник против программы»: лучшее из ручной работы стало правилом. Зрелищное «до/после» на бегу и наглядная отделка: руны, ромб, бахрома.",
+    "wow_moment_ru": "Бросок копья: рубаха прорывает полы белыми пятнами, а после смены источника весов полы целые.",
+    "length_seconds": 95,
+    "thumbnail": {"image": "img/02_corner_before_after.jpg", "text_ru": "РУКАМИ → ПРАВИЛОМ"}
+  },
+  "numbers": [
+    {"what_ru": "Рубаха сквозь кафтан, девушка-гоблин, худший из 12 клипов", "before": 12.1, "after": 1.2, "unit_ru": "% точек рубахи", "better": "lower", "measured_on": "Blender 5.2, клипы примерочной, каждый 3-й кадр", "run": null, "note_ru": "бросок копья"},
+    {"what_ru": "Рубаха сквозь кафтан, мускулистый гоблин", "before": 2.3, "after": 1.6, "unit_ru": "% точек рубахи", "better": "lower", "measured_on": "Blender 5.2", "run": null, "note_ru": "остаток — бока под проймой"},
+    {"what_ru": "Штаны сквозь кафтан, девушка-гоблин", "before": 3.1, "after": 3.0, "unit_ru": "% точек штанов", "better": "lower", "measured_on": "Blender 5.2", "run": null, "note_ru": ""},
+    {"what_ru": "Штаны сквозь кафтан, мускулистый гоблин", "before": 6.0, "after": 4.8, "unit_ru": "% точек штанов", "better": "lower", "measured_on": "Blender 5.2", "run": null, "note_ru": ""},
+    {"what_ru": "Кожа сквозь середину кафтана, голый гоблин", "before": 6.8, "after": 1.2, "unit_ru": "%", "better": "lower", "measured_on": "«Проверка в движении», 12 клипов", "run": null, "note_ru": "было 8 клипов хуже порога 2 %, стало 0"},
+    {"what_ru": "Кожа сквозь середину кафтана, голая девушка-гоблин", "before": 2.6, "after": 2.6, "unit_ru": "%", "better": "lower", "measured_on": "«Проверка в движении», 12 клипов", "run": null, "note_ru": "бег: 5 точек колен из 195, как и раньше; 11 клипов в пороге"},
+    {"what_ru": "«Дыры» маски кафтана, гоблин / девушка", "before": 2.3, "after": 3.3, "unit_ru": "% (худшее из двух тел)", "better": "lower", "measured_on": "«Проверка в движении»", "run": null, "note_ru": "порог 5 %; у гоблина 0,8 → 2,6 %"},
+    {"what_ru": "Время сборки кафтана в редакторе (живой показ)", "before": 1430, "after": 2800, "unit_ru": "мс", "better": "lower", "measured_on": "Chrome, ноутбук RTX 4060", "run": "repeat", "note_ru": "после: 1,8–3,4 с в разных прогонах (веса со слоя, кайма, бахрома, ромб)"}
+  ],
+  "media": [
+    {"file": "img/01_concept_before_after.jpg", "clean": "src/after_gob_rest_front.png", "kind": "render", "role": "result", "pair": "gob-front", "caption_ru": "Концепт 28, кафтан генератора до правки и после: серо-синяя «ёлочка», руны, ромбы, бахрома, углы полы."},
+    {"file": "img/02_corner_before_after.jpg", "clean": "src/after_gob_rest_q34.png", "kind": "render", "role": "after", "pair": "corner", "caption_ru": "Угол полы: гладкая кайма против рун, золотых линий, ромба и бахромы."},
+    {"file": "img/03_shirt_through.jpg", "clean": "src/mot_after_girl_spear_throw21_front.png", "kind": "render", "role": "result", "pair": "shirt", "caption_ru": "Девушка-гоблин в броске копья и ударе сверху: рубаха сквозь полы до и после."},
+    {"file": "img/04_checks_chart.png", "clean": null, "kind": "chart", "role": "result", "pair": null, "caption_ru": "Худший из 12 клипов, было и стало: рубаха, штаны, кожа сквозь кафтан."},
+    {"file": "img/05_editor_sliders.jpg", "clean": "src/05_editor_sliders.png", "kind": "screenshot", "role": "context", "pair": null, "caption_ru": "Кафтан в редакторе и новые ползунки."},
+    {"file": "img/06_godot.jpg", "clean": null, "kind": "screenshot", "role": "result", "pair": null, "caption_ru": "Комплект в примерочной Godot на обоих телах."},
+    {"file": "img/07_second_body.jpg", "clean": "src/after_girl_rest_front.png", "kind": "render", "role": "result", "pair": "girl-front", "caption_ru": "Девушка-гоблин: кафтан до и после."}
+  ],
+  "models": [
+    {"role": "before", "path": "work/mage_clothes/before/man_muscul_no_segment_no_rig/vest_long_m28.glb", "label_ru": "Кафтан до правки (гоблин)", "height_m": 1.0, "front_yaw_deg": 0, "quirks_ru": "только вещь, без тела; скелет персонажа"},
+    {"role": "after", "path": "work/mage_clothes/export/character/man_muscul_no_segment_no_rig/clothes/vest_long_m28.glb", "label_ru": "Кафтан после (гоблин)", "height_m": 1.0, "front_yaw_deg": 0, "quirks_ru": "только вещь; кайма — материал с вырезом по прозрачности"},
+    {"role": "reference", "path": "work/mage_clothes/refs/28.webp", "label_ru": "Концепт 28", "height_m": 0, "front_yaw_deg": 0, "quirks_ru": "картинка"}
+  ],
+  "beats": [
+    {"n": 1, "seconds": 9, "say_ru": "Мы уже шили сюртук мага вручную и сравнивали с генератором. Ручной вышел красивее и чище в движении.", "sub_ru": "Пилот: сюртук руками", "show": ["img/01_concept_before_after.jpg"]},
+    {"n": 2, "seconds": 8, "say_ru": "Но руками каждую вещь не сделаешь. Поэтому лучшее из ручной работы мы перенесли в генератор.", "sub_ru": "Руками → правилом", "show": ["src/after_gob_rest_front.png"]},
+    {"n": 3, "seconds": 13, "say_ru": "Самая важная находка — невидимая. Это веса: нитки от ткани к костям. Генератор брал их у кожи, а кафтан лежит на рубахе.", "sub_ru": "Веса: с кожи → со слоя под вещью", "show": ["diagram:кожа → рубаха → кафтан, нитки к костям"]},
+    {"n": 4, "seconds": 12, "say_ru": "Рубаха шла за бедром, кафтан — за кожей, и на бегу рубаха прорывала полы пятнами. Теперь кафтан берёт нитки у рубахи и штанов.", "sub_ru": "Рубаха сквозь полы: 12,1 % → 1,2 %", "show": ["img/03_shirt_through.jpg"]},
+    {"n": 5, "seconds": 13, "say_ru": "Остальное видно глазами. Острые углы полы. Кайма с рунами: руны рисуем сами, чёткими штрихами, с картинки они вырезаются кляксами.", "sub_ru": "Руны · углы полы", "show": ["img/02_corner_before_after.jpg"]},
+    {"n": 6, "seconds": 9, "say_ru": "Ромб со звездой в углу. Бахрома из ниток — между ними видно то, что за ними.", "sub_ru": "Ромб · бахрома с прозрачностью", "show": ["src/after_gob_rest_q34.png"]},
+    {"n": 7, "seconds": 10, "say_ru": "Одна ловушка: «натянутый» подол на тонкой девушке лёг на колени, и штаны стали проходить насквозь. Теперь он только расширяет.", "sub_ru": "Штаны: 3,0 → 6,7 % → 3,0 %", "show": ["img/04_checks_chart.png"]},
+    {"n": 8, "seconds": 10, "say_ru": "Всё это — ползунки. Двигаешь — и кафтан меняется прямо на персонаже. А в игре он бегает на обоих телах.", "sub_ru": "Ползунки в редакторе", "show": ["img/05_editor_sliders.jpg", "img/06_godot.jpg"]}
+  ],
+  "reproduce_in_app": [
+    "Экипировка → Процедурная → Повседневная одежда → Жилет → «Длинный распашной, до колена (маг)»",
+    "Надеть под него рубаху и штаны («Надето»), смотреть ползунки «Ширина подола», «Углы полы», «Ширина каймы», «Бахрома», «Ромб в углу», «Веса со слоя под ней»; «Отделка» → «Руны»",
+    "«Сгенерировать», затем «Проверить в движении»"
+  ],
+  "regenerate": [
+    "node work/wear_test/ui/mage/ag_gen.mjs 7893 work/mage_clothes/specs/lw_m28.json work/mage_clothes/shots/fin_7893",
+    "python work/mage_clothes/cmp_render.py gob before|after; python work/mage_clothes/cmp_motion.py girl before|after spear_throw:21+attack_overhead:18+run_loop:12 front,q",
+    "python work/mage_clothes/wu_imgs.py 01|02|03|07; python work/mage_clothes/wu_chart.py fin",
+    "blender -b --factory-startup -P work/mage_clothes/cloth_check.py -- <anim.glb> <shirt|trousers.glb> <coat.glb> <out.json> 3  (через tool/blender_queue.py)"
+  ]
+}
