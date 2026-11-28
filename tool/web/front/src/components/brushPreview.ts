@@ -78,7 +78,7 @@ export class BrushPreview {
     const names = Object.keys(layers);
     const ims = await Promise.all([loadImage(picture), ...names.map((v) => loadImage(layers[v]))]);
     const ls = names.map((v, i) => ({ code: VCODE[v] ?? -9, prio: prio[v] ?? 1, px: pixels(ims[i + 1], W, H).data }));
-    return new BrushPreview(W, H, pixels(ims[0], W, H), pixels(ims[0], W, H, Math.max(4, Math.round(0.006 * W))), ls, sharp, wrap);
+    return new BrushPreview(W, H, pixels(ims[0], W, H), pixels(ims[0], W, H, Math.max(2, Math.round(0.0025 * W))), ls, sharp, wrap);
   }
 
   /** the strokes now (and the pins' field D): only what changed is mixed again -> true when the canvas changed */
@@ -181,7 +181,7 @@ export class BrushPreview {
         const ts = this.toneS[k];
         if (ts > 0) {   // (the tone with the picture's detail; solid even where no picture sees: the texture gets it)
           for (let c = 0; c < 3; c++) {
-            const v = this.tone[3 * k + c] + (this.base[o + c] - this.low[o + c]) * (this.base[o + 3] / 255);
+            const v = this.tone[3 * k + c] + 0.5 * (this.base[o + c] - this.low[o + c]) * (this.base[o + 3] / 255);
             px[o + c] = px[o + c] * (1 - ts) + v * ts;
           }
           px[o + 3] = Math.max(px[o + 3], ts * 255);

@@ -5,7 +5,9 @@
 // detail kept), «erase». A stroke is points on the surface [x, y, z, r] in the model's own units
 // (model_improve.brush3d_apply); with «Mirrored» each stroke gets its mate across x = 0. Shown on the model as painted:
 // a tone as its colour over the texture's own detail (a vertex colour: the tone / the texture's blurred colour there),
-// «only…» as a tint of that picture's colour; «Improve» lays the real result.
+// «only…» as a tint of that picture's colour; «Improve» lays the real result. The tone is drawn per pixel by the
+// material's shader: the tone plus the texture minus its own blur (a mip level), as the projection keeps only the
+// finest detail - a streak or an ear's imprint goes under it.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -25,7 +27,27 @@ const TINT: [number, number, number][] = [[0.62, 0.82, 1.25], [0.85, 0.7, 1.25],
 const lin = (c: number) => { const x = c / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
 
 interface Mesh { obj: THREE.Mesh; pos: Float32Array; uv: Float32Array | null; low: Float32Array; col: THREE.BufferAttribute;
+  toneA: THREE.BufferAttribute; toneSA: THREE.BufferAttribute;
   onlyC: Int8Array; onlyS: Float32Array; tone: Float32Array; toneS: Float32Array }
+
+// the material's shader: «tone from here» per pixel - the tone (linear) plus the texture's finest detail
+const toneShader = (sh: any) => {
+  sh.vertexShader = `attribute vec3 aTone;
+attribute float aToneS;
+varying vec3 vTone;
+varying float vToneS;
+` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  vTone = aTone; vToneS = aToneS;`);
+  sh.fragmentShader = `varying vec3 vTone;
+varying float vToneS;
+` + sh.fragmentShader.replace('#include <map_fragment>', `
+#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+  vec3 lowC = textureLod( map, vMapUv, 1.5 ).rgb;
+  vec3 tc = mix( sampledDiffuseColor.rgb, max( vTone + 0.5 * ( sampledDiffuseColor.rgb - lowC ), 0.0 ), clamp( vToneS, 0.0, 1.0 ) );
+  diffuseColor *= vec4( tc, sampledDiffuseColor.a );
+#endif`);
+};
 
 export default function ModelPaint({ url, strokes: initial, onSave, onClose, pending }: {
   url: string; strokes: Stroke3D[]; onSave: (s: Stroke3D[]) => Promise<void> | void; onClose: () => void;
@@ -120,7 +142,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
         for (let i = 0; i < n; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); pos[3 * i] = v.x; pos[3 * i + 1] = v.y; pos[3 * i + 2] = v.z; }
         const uv = geo.attributes.uv ? (geo.attributes.uv.array as Float32Array) : null;
         const mat = (Array.isArray(o.material) ? o.material[0] : o.material).clone();
-        mat.vertexColors = true; mat.needsUpdate = true;
+        mat.vertexColors = true; mat.onBeforeCompile = toneShader; mat.needsUpdate = true;
         o.material = mat;
         const low = new Float32Array(3 * n).fill(0.2);
         const L = lowOf(mat.map);
@@ -133,7 +155,9 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
         }
         const col = new THREE.BufferAttribute(new Float32Array(3 * n).fill(1), 3);
         geo.setAttribute('color', col);
-        meshes.push({ obj: o, pos, uv, low, col, onlyC: new Int8Array(n).fill(-1), onlyS: new Float32Array(n),
+        const toneA = new THREE.BufferAttribute(new Float32Array(3 * n), 3), toneSA = new THREE.BufferAttribute(new Float32Array(n), 1);
+        geo.setAttribute('aTone', toneA); geo.setAttribute('aToneS', toneSA);
+        meshes.push({ obj: o, pos, uv, low, col, toneA, toneSA, onlyC: new Int8Array(n).fill(-1), onlyS: new Float32Array(n),
           tone: new Float32Array(3 * n).fill(NaN), toneS: new Float32Array(n) });
       });
       c.meshes = meshes;
@@ -185,11 +209,9 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
       r = 1 + (tn[0] - 1) * s; g = 1 + (tn[1] - 1) * s; b = 1 + (tn[2] - 1) * s;
     }
     const ts = m.toneS[i];
-    if (ts > 0) {
-      const q = (k: number) => Math.min(4, lin(m.tone[3 * i + k]) / Math.max(m.low[3 * i + k], 0.01));
-      r = r * (1 - ts) + q(0) * ts; g = g * (1 - ts) + q(1) * ts; b = b * (1 - ts) + q(2) * ts;
-    }
-    m.col.setXYZ(i, r, g, b);
+    m.col.setXYZ(i, r * (1 - ts) + ts, g * (1 - ts) + ts, b * (1 - ts) + ts);   // (a tone hides the tint)
+    m.toneSA.setX(i, ts);
+    if (ts > 0) m.toneA.setXYZ(i, lin(m.tone[3 * i]), lin(m.tone[3 * i + 1]), lin(m.tone[3 * i + 2]));
   };
   const dab = (s: Stroke3D, x: number, y: number, z: number, r: number) => {
     const code = s.kind === 'only' ? VCODE[s.view || ''] ?? -1 : -1;
@@ -204,12 +226,13 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
       }
       colour(m, i);
     });
-    for (const m of ctx.current.meshes as Mesh[]) m.col.needsUpdate = true;
+    for (const m of ctx.current.meshes as Mesh[]) { m.col.needsUpdate = true; m.toneA.needsUpdate = true; m.toneSA.needsUpdate = true; }
   };
   const rebuild = (ss: Stroke3D[]) => {
     for (const m of (ctx.current?.meshes || []) as Mesh[]) {
       m.onlyC.fill(-1); m.onlyS.fill(0); m.tone.fill(NaN); m.toneS.fill(0);
       (m.col.array as Float32Array).fill(1); m.col.needsUpdate = true;
+      (m.toneSA.array as Float32Array).fill(0); m.toneSA.needsUpdate = true;
     }
     for (const s of ss) for (const [x, y, z, r] of s.pts) dab(s, x, y, z, r);
   };

@@ -773,17 +773,28 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
             on = mm > 0
             final[on] = final[on] * (1 - mm[on, None]) + (lowF[on] + hi[on]) * mm[on, None]
             info.setdefault("ai", []).append(view_)
-    if only is not None and (only[3] > 0).any():   # («tone from here»: that colour, the texture's own detail kept)
-        ts = only[3]
-        on = ts > 0
-        low_all = smooth_weighted(M, Tx, final, np.ones(len(final)), 0.015)
-        tl = lab(only[2][on].clip(0, 255))
-        final[on] = final[on] * (1 - ts[on, None]) + (tl + final[on] - low_all[on]) * ts[on, None]
-        info["tone"] = int(on.sum())
     img = np.zeros((R * R, 3), np.uint8)
     img[Tx["idx"]] = rgb(final)
     mask = np.zeros(R * R, bool); mask[Tx["idx"]] = True
-    images = {M["base_img"]: Image.fromarray(grow_fill(img.reshape(R, R, 3), mask.reshape(R, R)))}
+    filled = grow_fill(img.reshape(R, R, 3), mask.reshape(R, R))
+    if only is not None and (only[3] > 0).any():
+        # «tone from here»: that colour, with only the texture's finest detail kept, at half strength (pores, flecks:
+        # a 1.5 px blur at 2048 taken out) - a streak, an ear's imprint, an eye's outline goes under the tone
+        from scipy.ndimage import gaussian_filter
+        ts = only[3]
+        on = ts > 0
+        f = filled.astype(np.float32)
+        sg = 1.5 * R / 2048
+        det = (f - np.stack([gaussian_filter(f[..., c], sg) for c in range(3)], -1)).reshape(-1, 3)
+        k = Tx["idx"][on]
+        cur = f.reshape(-1, 3)[k]
+        new = only[2][on] + 0.5 * det[k]
+        buf = f.reshape(-1, 3).copy()
+        buf[k] = cur * (1 - ts[on, None]) + new * ts[on, None]
+        img = buf.clip(0, 255).astype(np.uint8)
+        filled = grow_fill(img.reshape(R, R, 3), mask.reshape(R, R))
+        info["tone"] = int(on.sum())
+    images = {M["base_img"]: Image.fromarray(filled)}
     if M["mr"] is not None and mr_smooth:
         # the generator's metal/roughness map follows ITS painted features (TRELLIS: glossy wet eyes where it drew
         # them): where the pictures paint, those local spots are smoothed away over the mesh, material zones kept
