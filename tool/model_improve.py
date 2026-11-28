@@ -774,21 +774,15 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
             final[on] = final[on] * (1 - mm[on, None]) + (lowF[on] + hi[on]) * mm[on, None]
             info.setdefault("ai", []).append(view_)
     if only is not None and len(only) > 4 and (only[4] > 0).any():
-        # «blend»: the colour's slow part (over BLEND_R of the height) taken there, its detail (under 0.4 %) kept -
-        # two pictures' shades meeting in a line become a gradient, the skin's texture stays
-        bs = only[4]
-        on = bs > 0
-        wide = smooth_weighted(M, Tx, final, np.ones(len(final)), BLEND_R)
-        narrow = smooth_weighted(M, Tx, final, np.ones(len(final)), 0.004)
-        final[on] = final[on] + (wide[on] - narrow[on]) * bs[on, None]
-        info["blend"] = int(on.sum())
+        final = blend_membrane(M, Tx, final, only[4])
+        info["blend"] = int((only[4] > 0).sum())
     img = np.zeros((R * R, 3), np.uint8)
     img[Tx["idx"]] = rgb(final)
     mask = np.zeros(R * R, bool); mask[Tx["idx"]] = True
     filled = grow_fill(img.reshape(R, R, 3), mask.reshape(R, R))
     if only is not None and (only[3] > 0).any():
-        # «tone from here»: that colour, with only the texture's finest detail kept, at half strength (pores, flecks:
-        # a 1.5 px blur at 2048 taken out) - a streak, an ear's imprint, an eye's outline goes under the tone
+        # «tone from here»: that colour, with only the texture's finest detail kept (pores, flecks: a 1.5 px blur at
+        # 2048 taken out) and that clipped to +-10 levels - a scratch, a streak, an ear's imprint goes under the tone
         from scipy.ndimage import gaussian_filter
         ts = only[3]
         on = ts > 0
@@ -797,7 +791,7 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
         det = (f - np.stack([gaussian_filter(f[..., c], sg) for c in range(3)], -1)).reshape(-1, 3)
         k = Tx["idx"][on]
         cur = f.reshape(-1, 3)[k]
-        new = only[2][on] + 0.5 * det[k]
+        new = only[2][on] + np.clip(det[k], -10, 10)   # (pores stay; a scratch or a streak is clipped away)
         buf = f.reshape(-1, 3).copy()
         buf[k] = cur * (1 - ts[on, None]) + new * ts[on, None]
         img = buf.clip(0, 255).astype(np.uint8)
@@ -2534,7 +2528,46 @@ def set_brush(cat: str, stem: str, cfg: dict, view: str, strokes: list) -> dict:
 # viewer shows it): the same «only this picture» and «tone from here» as on the skins, a texel taking a stroke when it
 # lies within r of one of its points (a soft edge over the outer third; a later stroke wins). No skin needed: they work
 # the same on the head, the ears, the body and across the skins' seams.
-BLEND_R = 0.05   # («blend»: how wide the colour is evened out, in shares of the model's height)
+def blend_membrane(M, Tx, final, bs):
+    """«blend»: under the strokes the colour's slow part (the texture blurred over 0.4 % of the height) is replaced by a
+    membrane stretched from the colours just outside the strokes (Laplace on the mesh's vertices), its detail (pores,
+    flecks) kept: a seam between two pictures becomes a gradient from one side's colour to the other's, lightening or
+    darkening the skin there - nothing is averaged into a band, and the strokes' edges meet the skin round them as is"""
+    import scipy.sparse as sp_
+    from scipy.sparse.linalg import spsolve
+    n = len(final)
+    L = smooth_weighted(M, Tx, final, np.ones(n), 0.004)
+    Lv, known, tri = vertex_field(M, Tx, L, np.ones(n), thresh=1e-6)
+    bv, _, _ = vertex_field(M, Tx, bs[:, None].astype(np.float64), np.ones(n), thresh=1e-6)
+    k = len(Lv)
+    reg = (bv[:, 0] > 1e-3) & known
+    if not reg.any():
+        return final
+    rep, _ = weld(M["V"], 1e-5)
+    Fw = rep[M["F"]]
+    e = np.concatenate([Fw[:, [0, 1]], Fw[:, [1, 2]], Fw[:, [2, 0]]])
+    e = e[e[:, 0] != e[:, 1]]
+    e = np.concatenate([e, e[:, ::-1]])
+    A = sp_.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(k, k)).tocsr()
+    A.data[:] = 1
+    ri = np.nonzero(reg)[0]
+    pos = -np.ones(k, np.int64); pos[ri] = np.arange(len(ri))
+    Arr = A[ri][:, ri]
+    deg = np.asarray(A[ri].sum(1)).ravel()
+    Arb = A[ri][:, ~reg]
+    rhs = Arb @ Lv[~reg]
+    has_b = np.asarray(Arb.sum(1)).ravel() > 0
+    # (a piece of the strokes with no edge outside - a closed part painted whole - keeps its own colour)
+    Lsys = sp_.diags(deg) - Arr + sp_.diags(np.where(has_b, 0.0, 1e-6))
+    H = np.stack([spsolve(Lsys.tocsc(), rhs[:, c] + np.where(has_b, 0.0, 1e-6 * Lv[ri, c])) for c in range(3)], 1)
+    Hv = Lv.copy(); Hv[ri] = H
+    Ht = (Hv[tri] * Tx["bary"][..., None]).sum(1)
+    on = bs > 0
+    out = final.copy()
+    out[on] = final[on] + (Ht[on] - L[on]) * bs[on, None]
+    return out
+
+
 
 
 def brush3d_apply(pos0, strokes, prev=None):

@@ -181,7 +181,7 @@ export class BrushPreview {
         const ts = this.toneS[k];
         if (ts > 0) {   // (the tone with the picture's detail; solid even where no picture sees: the texture gets it)
           for (let c = 0; c < 3; c++) {
-            const v = this.tone[3 * k + c] + 0.5 * (this.base[o + c] - this.low[o + c]) * (this.base[o + 3] / 255);
+            const v = this.tone[3 * k + c] + Math.max(-10, Math.min(10, this.base[o + c] - this.low[o + c])) * (this.base[o + 3] / 255);
             px[o + c] = px[o + c] * (1 - ts) + v * ts;
           }
           px[o + 3] = Math.max(px[o + 3], ts * 255);

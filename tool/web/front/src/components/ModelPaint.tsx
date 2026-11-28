@@ -6,11 +6,11 @@
 // (model_improve.brush3d_apply); with «Mirrored» each stroke gets its mate across x = 0. Shown on the model as painted:
 // a tone as its colour over the texture's own detail (a vertex colour: the tone / the texture's blurred colour there),
 // «only…» as a tint of that picture's colour; «Improve» lays the real result. The tone is drawn per pixel by the
-// material's shader: the tone plus the texture minus its own blur (a mip level), as the projection keeps only the
-// finest detail - a streak or an ear's imprint goes under it. «Blend»: the colour's slow part evened out over 5 % of
-// the height (a seam between two pictures becomes a gradient), its detail kept - shown with each vertex's wide colour
-// (the texture's blurred colour averaged round it, smooth over the triangles) in place of the texture's fine-blurred
-// colour (a low mip level, per pixel). «Unlit»: the texture's
+// material's shader: the tone plus the texture minus its own blur (a mip level) clipped to a few levels, as the
+// projection keeps only pores - a scratch, a streak or an ear's imprint goes under it. «Blend»: under the strokes the colour's slow part becomes a membrane stretched from
+// the colours just outside them (model_improve.blend_membrane): the skin lightened or darkened from one side's colour
+// to the other's, its detail kept - shown per vertex (a Gauss-Seidel solve over the welded vertices, on the texture's
+// blurred colour there) in place of the texture's fine-blurred colour (a low mip level, per pixel). «Unlit»: the texture's
 // colour alone, no light: what is painted in it (a shadow under the chin) is told from what the light makes.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -32,7 +32,7 @@ const lin = (c: number) => { const x = c / 255; return x <= 0.04045 ? x / 12.92 
 
 interface Mesh { obj: THREE.Mesh; pos: Float32Array; uv: Float32Array | null; low: Float32Array; col: THREE.BufferAttribute;
   toneA: THREE.BufferAttribute; toneSA: THREE.BufferAttribute; blendA: THREE.BufferAttribute; blendSA: THREE.BufferAttribute;
-  wide: Float32Array; lit: THREE.Material; flat: THREE.Material;
+  weld: Int32Array; nbr: Int32Array[]; lit: THREE.Material; flat: THREE.Material;
   onlyC: Int8Array; onlyS: Float32Array; tone: Float32Array; toneS: Float32Array }
 
 // the material's shader: «tone from here» per pixel - the tone (linear) plus the texture's finest detail
@@ -56,7 +56,7 @@ varying float vBlendS;
   vec4 sampledDiffuseColor = texture2D( map, vMapUv );
   vec3 lowC = textureLod( map, vMapUv, 1.5 ).rgb;
   vec3 base = max( sampledDiffuseColor.rgb + ( vBlend - textureLod( map, vMapUv, 2.0 ).rgb ) * clamp( vBlendS, 0.0, 1.0 ), 0.0 );
-  vec3 tc = mix( base, max( vTone + 0.5 * ( sampledDiffuseColor.rgb - lowC ), 0.0 ), clamp( vToneS, 0.0, 1.0 ) );
+  vec3 tc = mix( base, max( vTone + clamp( sampledDiffuseColor.rgb - lowC, -0.03, 0.03 ), 0.0 ), clamp( vToneS, 0.0, 1.0 ) );
   diffuseColor *= vec4( tc, sampledDiffuseColor.a );
 #endif`);
 };
@@ -174,7 +174,24 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
         geo.setAttribute('aTone', toneA); geo.setAttribute('aToneS', toneSA);
         const blendA = new THREE.BufferAttribute(new Float32Array(3 * n), 3), blendSA = new THREE.BufferAttribute(new Float32Array(n), 1);
         geo.setAttribute('aBlend', blendA); geo.setAttribute('aBlendS', blendSA);
-        meshes.push({ obj: o, pos, uv, low, col, toneA, toneSA, blendA, blendSA, wide: new Float32Array(3 * n).fill(NaN), lit: mat, flat,
+        // the welded vertices (a UV seam splits a vertex) and their neighbours, for «blend»'s membrane
+        const weld = new Int32Array(n), keyOf = new Map<string, number>();
+        const q = 1e5 / Math.max(1e-6, height.current || 1);
+        for (let i = 0; i < n; i++) {
+          const key = `${Math.round(pos[3 * i] * q)},${Math.round(pos[3 * i + 1] * q)},${Math.round(pos[3 * i + 2] * q)}`;
+          let w = keyOf.get(key); if (w === undefined) { w = keyOf.size; keyOf.set(key, w); } weld[i] = w;
+        }
+        const sets: Set<number>[] = Array.from({ length: keyOf.size }, () => new Set<number>());
+        const idx = geo.index ? (geo.index.array as ArrayLike<number>) : null;
+        const nt = idx ? idx.length / 3 : n / 3;
+        for (let t_ = 0; t_ < nt; t_++) {
+          const a = weld[idx ? idx[3 * t_] : 3 * t_], b = weld[idx ? idx[3 * t_ + 1] : 3 * t_ + 1], c2 = weld[idx ? idx[3 * t_ + 2] : 3 * t_ + 2];
+          if (a !== b) { sets[a].add(b); sets[b].add(a); }
+          if (b !== c2) { sets[b].add(c2); sets[c2].add(b); }
+          if (a !== c2) { sets[a].add(c2); sets[c2].add(a); }
+        }
+        const nbr = sets.map((x) => Int32Array.from(x));
+        meshes.push({ obj: o, pos, uv, low, col, toneA, toneSA, blendA, blendSA, weld, nbr, lit: mat, flat,
           onlyC: new Int8Array(n).fill(-1), onlyS: new Float32Array(n),
           tone: new Float32Array(3 * n).fill(NaN), toneS: new Float32Array(n) });
       });
@@ -238,15 +255,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
   const dab = (s: Stroke3D, x: number, y: number, z: number, r: number) => {
     const code = s.kind === 'only' ? VCODE[s.view || ''] ?? -1 : -1;
     near(x, y, z, r, (m, i, k) => {
-      if (s.kind === 'blend') {   // (the vertex's wide colour: the texture's blurred colour averaged over 5 % of the height)
-        if (Number.isNaN(m.wide[3 * i])) {
-          let a = 0, b = 0, c = 0, w = 0;
-          near(m.pos[3 * i], m.pos[3 * i + 1], m.pos[3 * i + 2], 0.05 * height.current, (m2, j) => {
-            a += m2.low[3 * j]; b += m2.low[3 * j + 1]; c += m2.low[3 * j + 2]; w += 1;
-          });
-          m.wide[3 * i] = a / w; m.wide[3 * i + 1] = b / w; m.wide[3 * i + 2] = c / w;
-          m.blendA.setXYZ(i, m.wide[3 * i], m.wide[3 * i + 1], m.wide[3 * i + 2]);
-        }
+      if (s.kind === 'blend') {   // (its strength; the colours: the membrane, solved when the stroke ends)
         m.blendSA.setX(i, Math.max(m.blendSA.getX(i), k));
         return;
       }
@@ -264,6 +273,36 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
       m.col.needsUpdate = true; m.toneA.needsUpdate = true; m.toneSA.needsUpdate = true; m.blendA.needsUpdate = true; m.blendSA.needsUpdate = true;
     }
   };
+  // «blend»: per mesh, over the welded vertices under the strokes, the membrane from the blurred colours just outside
+  const solveBlend = () => {
+    for (const m of (ctx.current?.meshes || []) as Mesh[]) {
+      const nw = m.nbr.length, n = m.weld.length;
+      const L = new Float32Array(3 * nw), cnt = new Float32Array(nw), inR = new Uint8Array(nw);
+      for (let i = 0; i < n; i++) {
+        const w = m.weld[i];
+        L[3 * w] += m.low[3 * i]; L[3 * w + 1] += m.low[3 * i + 1]; L[3 * w + 2] += m.low[3 * i + 2]; cnt[w] += 1;
+        if (m.blendSA.getX(i) > 0) inR[w] = 1;
+      }
+      for (let w = 0; w < nw; w++) if (cnt[w]) { L[3 * w] /= cnt[w]; L[3 * w + 1] /= cnt[w]; L[3 * w + 2] /= cnt[w]; }
+      const reg: number[] = [];
+      for (let w = 0; w < nw; w++) if (inR[w]) reg.push(w);
+      if (!reg.length) continue;
+      const h = L.slice();
+      for (let it = 0; it < 400; it++) {
+        for (const w of reg) {
+          const nb = m.nbr[w]; if (!nb.length) continue;
+          let a = 0, b = 0, c = 0;
+          for (let j = 0; j < nb.length; j++) { const u = nb[j]; a += h[3 * u]; b += h[3 * u + 1]; c += h[3 * u + 2]; }
+          h[3 * w] = a / nb.length; h[3 * w + 1] = b / nb.length; h[3 * w + 2] = c / nb.length;
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        const w = m.weld[i];
+        if (inR[w]) m.blendA.setXYZ(i, h[3 * w], h[3 * w + 1], h[3 * w + 2]);
+      }
+      m.blendA.needsUpdate = true;
+    }
+  };
   const rebuild = (ss: Stroke3D[]) => {
     for (const m of (ctx.current?.meshes || []) as Mesh[]) {
       m.onlyC.fill(-1); m.onlyS.fill(0); m.tone.fill(NaN); m.toneS.fill(0);
@@ -272,6 +311,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
       (m.blendSA.array as Float32Array).fill(0); m.blendSA.needsUpdate = true;
     }
     for (const s of ss) for (const [x, y, z, r] of s.pts) dab(s, x, y, z, r);
+    if (ss.some((s) => s.kind === 'blend')) solveBlend();
   };
 
   // ---- the mouse
@@ -289,7 +329,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
     const im = map.image, w = im.width, hh = im.height;
     const cv = document.createElement('canvas'); cv.width = 9; cv.height = 9;
     const x = cv.getContext('2d', { willReadFrequently: true })!;
-    const px = h.uv.x * w, py = h.uv.y * hh, rr = Math.max(2, w / 512);
+    const px = h.uv.x * w, py = h.uv.y * hh, rr = Math.max(3, w / 256);
     x.drawImage(im, px - rr, py - rr, 2 * rr, 2 * rr, 0, 0, 9, 9);
     const d = x.getImageData(0, 0, 9, 9).data;
     const med = (c: number) => { const v: number[] = []; for (let i = 0; i < 81; i++) v.push(d[4 * i + c]); v.sort((a, b) => a - b); return v[40]; };
@@ -348,7 +388,10 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
       return s;
     }));
   };
-  const up = () => { drag.current = null; erasing.current = false; };
+  const up = () => {
+    if (drag.current && tool === 'blend') solveBlend();
+    drag.current = null; erasing.current = false;
+  };
   const histStep = (back: boolean) => {
     const from = back ? undo.current : redo.current, to = back ? redo.current : undo.current;
     const x = from.pop(); if (!x) return;
