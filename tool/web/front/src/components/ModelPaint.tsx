@@ -7,7 +7,11 @@
 // a tone as its colour over the texture's own detail (a vertex colour: the tone / the texture's blurred colour there),
 // «only…» as a tint of that picture's colour; «Improve» lays the real result. The tone is drawn per pixel by the
 // material's shader: the tone plus the texture minus its own blur (a mip level), as the projection keeps only the
-// finest detail - a streak or an ear's imprint goes under it.
+// finest detail - a streak or an ear's imprint goes under it. «Blend»: the colour's slow part evened out over 5 % of
+// the height (a seam between two pictures becomes a gradient), its detail kept - shown with each vertex's wide colour
+// (the texture's blurred colour averaged round it, smooth over the triangles) in place of the texture's fine-blurred
+// colour (a low mip level, per pixel). «Unlit»: the texture's
+// colour alone, no light: what is painted in it (a shadow under the chin) is told from what the light makes.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -18,8 +22,8 @@ import { IconArrowLeft } from '@tabler/icons-react';
 import { useT } from '../i18n';
 import UndoButtons from './UndoButtons';
 
-export interface Stroke3D { kind: 'only' | 'tone'; view?: string; rgb?: [number, number, number]; pts: [number, number, number, number][] }
-type Tool = 'front' | 'side' | 'back' | 'tone' | 'erase';
+export interface Stroke3D { kind: 'only' | 'tone' | 'blend'; view?: string; rgb?: [number, number, number]; pts: [number, number, number, number][] }
+type Tool = 'front' | 'side' | 'back' | 'tone' | 'blend' | 'erase';
 const COLLISION = /-(conv)?colonly$/;
 const VCODE: Record<string, number> = { front: 0, back: 1, left: 2, right: 3 };
 // («only…» shown as a tint: the picture's colour in the skins' brush)
@@ -27,24 +31,32 @@ const TINT: [number, number, number][] = [[0.62, 0.82, 1.25], [0.85, 0.7, 1.25],
 const lin = (c: number) => { const x = c / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
 
 interface Mesh { obj: THREE.Mesh; pos: Float32Array; uv: Float32Array | null; low: Float32Array; col: THREE.BufferAttribute;
-  toneA: THREE.BufferAttribute; toneSA: THREE.BufferAttribute;
+  toneA: THREE.BufferAttribute; toneSA: THREE.BufferAttribute; blendA: THREE.BufferAttribute; blendSA: THREE.BufferAttribute;
+  wide: Float32Array; lit: THREE.Material; flat: THREE.Material;
   onlyC: Int8Array; onlyS: Float32Array; tone: Float32Array; toneS: Float32Array }
 
 // the material's shader: «tone from here» per pixel - the tone (linear) plus the texture's finest detail
 const toneShader = (sh: any) => {
   sh.vertexShader = `attribute vec3 aTone;
 attribute float aToneS;
+attribute vec3 aBlend;
+attribute float aBlendS;
 varying vec3 vTone;
 varying float vToneS;
+varying vec3 vBlend;
+varying float vBlendS;
 ` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-  vTone = aTone; vToneS = aToneS;`);
+  vTone = aTone; vToneS = aToneS; vBlend = aBlend; vBlendS = aBlendS;`);
   sh.fragmentShader = `varying vec3 vTone;
 varying float vToneS;
+varying vec3 vBlend;
+varying float vBlendS;
 ` + sh.fragmentShader.replace('#include <map_fragment>', `
 #ifdef USE_MAP
   vec4 sampledDiffuseColor = texture2D( map, vMapUv );
   vec3 lowC = textureLod( map, vMapUv, 1.5 ).rgb;
-  vec3 tc = mix( sampledDiffuseColor.rgb, max( vTone + 0.5 * ( sampledDiffuseColor.rgb - lowC ), 0.0 ), clamp( vToneS, 0.0, 1.0 ) );
+  vec3 base = max( sampledDiffuseColor.rgb + ( vBlend - textureLod( map, vMapUv, 2.0 ).rgb ) * clamp( vBlendS, 0.0, 1.0 ), 0.0 );
+  vec3 tc = mix( base, max( vTone + 0.5 * ( sampledDiffuseColor.rgb - lowC ), 0.0 ), clamp( vToneS, 0.0, 1.0 ) );
   diffuseColor *= vec4( tc, sampledDiffuseColor.a );
 #endif`);
 };
@@ -61,6 +73,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
   const [size, setSize] = useState(2);   // (% of the model's height)
   const [sym, setSym] = useState(true);
   const [tone, setTone] = useState<[number, number, number] | null>(null);
+  const [unlit, setUnlit] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [ready, setReady] = useState(false);
@@ -144,6 +157,8 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
         const mat = (Array.isArray(o.material) ? o.material[0] : o.material).clone();
         mat.vertexColors = true; mat.onBeforeCompile = toneShader; mat.needsUpdate = true;
         o.material = mat;
+        const flat = new THREE.MeshBasicMaterial({ map: mat.map, vertexColors: true, toneMapped: false });
+        flat.onBeforeCompile = toneShader;
         const low = new Float32Array(3 * n).fill(0.2);
         const L = lowOf(mat.map);
         if (L && uv) {
@@ -157,7 +172,10 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
         geo.setAttribute('color', col);
         const toneA = new THREE.BufferAttribute(new Float32Array(3 * n), 3), toneSA = new THREE.BufferAttribute(new Float32Array(n), 1);
         geo.setAttribute('aTone', toneA); geo.setAttribute('aToneS', toneSA);
-        meshes.push({ obj: o, pos, uv, low, col, toneA, toneSA, onlyC: new Int8Array(n).fill(-1), onlyS: new Float32Array(n),
+        const blendA = new THREE.BufferAttribute(new Float32Array(3 * n), 3), blendSA = new THREE.BufferAttribute(new Float32Array(n), 1);
+        geo.setAttribute('aBlend', blendA); geo.setAttribute('aBlendS', blendSA);
+        meshes.push({ obj: o, pos, uv, low, col, toneA, toneSA, blendA, blendSA, wide: new Float32Array(3 * n).fill(NaN), lit: mat, flat,
+          onlyC: new Int8Array(n).fill(-1), onlyS: new Float32Array(n),
           tone: new Float32Array(3 * n).fill(NaN), toneS: new Float32Array(n) });
       });
       c.meshes = meshes;
@@ -185,6 +203,10 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
     });
     return () => { alive = false; };
   }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {   // («unlit»: the texture's colour alone)
+    for (const m of (ctx.current?.meshes || []) as Mesh[]) m.obj.material = unlit ? m.flat : m.lit;
+  }, [unlit, ready]);
 
   // ---- the strokes' look on the vertices
   const near = (x: number, y: number, z: number, r: number, f: (m: Mesh, i: number, k: number) => void) => {
@@ -216,6 +238,18 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
   const dab = (s: Stroke3D, x: number, y: number, z: number, r: number) => {
     const code = s.kind === 'only' ? VCODE[s.view || ''] ?? -1 : -1;
     near(x, y, z, r, (m, i, k) => {
+      if (s.kind === 'blend') {   // (the vertex's wide colour: the texture's blurred colour averaged over 5 % of the height)
+        if (Number.isNaN(m.wide[3 * i])) {
+          let a = 0, b = 0, c = 0, w = 0;
+          near(m.pos[3 * i], m.pos[3 * i + 1], m.pos[3 * i + 2], 0.05 * height.current, (m2, j) => {
+            a += m2.low[3 * j]; b += m2.low[3 * j + 1]; c += m2.low[3 * j + 2]; w += 1;
+          });
+          m.wide[3 * i] = a / w; m.wide[3 * i + 1] = b / w; m.wide[3 * i + 2] = c / w;
+          m.blendA.setXYZ(i, m.wide[3 * i], m.wide[3 * i + 1], m.wide[3 * i + 2]);
+        }
+        m.blendSA.setX(i, Math.max(m.blendSA.getX(i), k));
+        return;
+      }
       if (s.kind === 'tone' && s.rgb) {
         const same = m.tone[3 * i] === s.rgb[0] && m.tone[3 * i + 1] === s.rgb[1] && m.tone[3 * i + 2] === s.rgb[2];
         m.toneS[i] = same ? Math.max(m.toneS[i], k) : k;
@@ -226,13 +260,16 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
       }
       colour(m, i);
     });
-    for (const m of ctx.current.meshes as Mesh[]) { m.col.needsUpdate = true; m.toneA.needsUpdate = true; m.toneSA.needsUpdate = true; }
+    for (const m of ctx.current.meshes as Mesh[]) {
+      m.col.needsUpdate = true; m.toneA.needsUpdate = true; m.toneSA.needsUpdate = true; m.blendA.needsUpdate = true; m.blendSA.needsUpdate = true;
+    }
   };
   const rebuild = (ss: Stroke3D[]) => {
     for (const m of (ctx.current?.meshes || []) as Mesh[]) {
       m.onlyC.fill(-1); m.onlyS.fill(0); m.tone.fill(NaN); m.toneS.fill(0);
       (m.col.array as Float32Array).fill(1); m.col.needsUpdate = true;
       (m.toneSA.array as Float32Array).fill(0); m.toneSA.needsUpdate = true;
+      (m.blendSA.array as Float32Array).fill(0); m.blendSA.needsUpdate = true;
     }
     for (const s of ss) for (const [x, y, z, r] of s.pts) dab(s, x, y, z, r);
   };
@@ -252,12 +289,11 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
     const im = map.image, w = im.width, hh = im.height;
     const cv = document.createElement('canvas'); cv.width = 9; cv.height = 9;
     const x = cv.getContext('2d', { willReadFrequently: true })!;
-    const px = h.uv.x * w, py = h.uv.y * hh, rr = Math.max(4, w / 200);
+    const px = h.uv.x * w, py = h.uv.y * hh, rr = Math.max(2, w / 512);
     x.drawImage(im, px - rr, py - rr, 2 * rr, 2 * rr, 0, 0, 9, 9);
     const d = x.getImageData(0, 0, 9, 9).data;
-    let r = 0, g = 0, b = 0;
-    for (let i = 0; i < 81; i++) { r += d[4 * i]; g += d[4 * i + 1]; b += d[4 * i + 2]; }
-    return [Math.round(r / 81), Math.round(g / 81), Math.round(b / 81)];
+    const med = (c: number) => { const v: number[] = []; for (let i = 0; i < 81; i++) v.push(d[4 * i + c]); v.sort((a, b) => a - b); return v[40]; };
+    return [med(0), med(1), med(2)];
   };
   const drag = useRef<{ idx: number[]; last: THREE.Vector3 } | null>(null);
   const erasing = useRef(false);
@@ -280,7 +316,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
     if (tool === 'erase') { step(strokes); const n = eraseAt(strokes, p, r); setStrokes(n); rebuild(n); setDirty(true); erasing.current = true; return; }
     if (tool === 'tone' && !tone) return;
     const make = (x: number, v?: string): Stroke3D => (tool === 'tone' ? { kind: 'tone', rgb: tone!, pts: [[x, p.y, p.z, r]] }
-      : { kind: 'only', view: v, pts: [[x, p.y, p.z, r]] });
+      : tool === 'blend' ? { kind: 'blend', pts: [[x, p.y, p.z, r]] } : { kind: 'only', view: v, pts: [[x, p.y, p.z, r]] });
     const add = [make(p.x, viewOf(p.x))];
     if (sym && Math.abs(p.x) > r) add.push(make(-p.x, swapLR(viewOf(p.x))));
     step(strokes);
@@ -335,10 +371,12 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
         <SegmentedControl size="xs" value={tool} onChange={(x) => setTool(x as Tool)} data={[
           { value: 'front', label: t('web.imp_br_front') }, { value: 'side', label: t('web.imp_br_side') },
           { value: 'back', label: t('web.imp_br_back') }, { value: 'tone', label: t('web.imp_br_tone') },
-          { value: 'erase', label: t('web.imp_br_erase') }]} />
+          { value: 'blend', label: t('web.imp_br_blend') }, { value: 'erase', label: t('web.imp_br_erase') }]} />
         <Text size="xs" c="dimmed">{t('web.imp_br_size')}</Text>
         <div style={{ width: 110 }}><Slider size="xs" min={0.5} max={8} step={0.25} value={size} onChange={setSize} label={(x) => `${x} %`} /></div>
         <Checkbox size="xs" label={t('web.imp_pe_sym')} checked={sym} onChange={(e) => setSym(e.currentTarget.checked)} />
+        <Tooltip label={t('web.imp_p3_unlit_tip')} multiline w={320}>
+          <Checkbox size="xs" label={t('web.imp_p3_unlit')} checked={unlit} onChange={(e) => setUnlit(e.currentTarget.checked)} /></Tooltip>
         {tool === 'tone' && (tone
           ? <Group gap={6} wrap="nowrap"><span className="tone-swatch" style={{ background: `rgb(${tone.join(',')})` }} />
               <Text size="xs" c="dimmed">{t('web.imp_br_tone_set')}</Text></Group>

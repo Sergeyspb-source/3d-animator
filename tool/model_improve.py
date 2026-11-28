@@ -773,6 +773,15 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
             on = mm > 0
             final[on] = final[on] * (1 - mm[on, None]) + (lowF[on] + hi[on]) * mm[on, None]
             info.setdefault("ai", []).append(view_)
+    if only is not None and len(only) > 4 and (only[4] > 0).any():
+        # «blend»: the colour's slow part (over BLEND_R of the height) taken there, its detail (under 0.4 %) kept -
+        # two pictures' shades meeting in a line become a gradient, the skin's texture stays
+        bs = only[4]
+        on = bs > 0
+        wide = smooth_weighted(M, Tx, final, np.ones(len(final)), BLEND_R)
+        narrow = smooth_weighted(M, Tx, final, np.ones(len(final)), 0.004)
+        final[on] = final[on] + (wide[on] - narrow[on]) * bs[on, None]
+        info["blend"] = int(on.sum())
     img = np.zeros((R * R, 3), np.uint8)
     img[Tx["idx"]] = rgb(final)
     mask = np.zeros(R * R, bool); mask[Tx["idx"]] = True
@@ -2521,18 +2530,22 @@ def set_brush(cat: str, stem: str, cfg: dict, view: str, strokes: list) -> dict:
 
 # ------------------------------------------------------------------ the brush on the model itself
 # Strokes painted on the model in 3D (st["brush3d"]: [{"kind": "only", "view": ..., "pts": [[x, y, z, r], ...]},
-# {"kind": "tone", "rgb": [r, g, b], "pts": ...}] in the model's own coordinates, as model_improve.load reads it and the
+# {"kind": "tone", "rgb": [r, g, b], "pts": ...}, {"kind": "blend", "pts": ...}] in the model's own coordinates, as model_improve.load reads it and the
 # viewer shows it): the same «only this picture» and «tone from here» as on the skins, a texel taking a stroke when it
 # lies within r of one of its points (a soft edge over the outer third; a later stroke wins). No skin needed: they work
 # the same on the head, the ears, the body and across the skins' seams.
+BLEND_R = 0.05   # («blend»: how wide the colour is evened out, in shares of the model's height)
+
+
 def brush3d_apply(pos0, strokes, prev=None):
     """the 3D strokes for project()'s texels, over the skins' strokes (prev: brush_apply's result or None) -> the same
-    (only, strength, tone, tone strength) per texel"""
+    (only, strength, tone, tone strength, blend strength) per texel"""
     from scipy.spatial import cKDTree
     n = len(pos0)
     if prev is None:
         prev = (np.full(n, -1, np.int8), np.zeros(n, np.float32), np.full((n, 3), np.nan, np.float32), np.zeros(n, np.float32))
-    only, strength, tone, tone_s = (x.copy() for x in prev)
+    only, strength, tone, tone_s = (x.copy() for x in prev[:4])
+    blend = prev[4].copy() if len(prev) > 4 else np.zeros(n, np.float32)
     tree = cKDTree(pos0)
     for s in strokes or []:
         pts = np.asarray(s.get("pts") or [], float).reshape(-1, 4)
@@ -2540,7 +2553,7 @@ def brush3d_apply(pos0, strokes, prev=None):
             continue
         code = VCODE.get(s.get("view")) if s.get("kind") == "only" else None
         col = np.asarray(s["rgb"], np.float32) if s.get("kind") == "tone" and s.get("rgb") else None
-        if code is None and col is None:
+        if code is None and col is None and s.get("kind") != "blend":
             continue
         k_all = np.zeros(n, np.float32)
         for x, y, z, r in pts:
@@ -2552,13 +2565,15 @@ def brush3d_apply(pos0, strokes, prev=None):
             k = np.clip((r - dd) / max(r / 3, 1e-9), 0, 1).astype(np.float32)
             k_all[ids] = np.maximum(k_all[ids], k)
         on = k_all > 0
-        if code is not None:
+        if s.get("kind") == "blend":
+            blend[on] = np.maximum(blend[on], k_all[on])
+        elif code is not None:
             only[on] = code
             strength[on] = k_all[on]
         else:
             tone[on] = col
             tone_s[on] = k_all[on]
-    return only, strength, tone, tone_s
+    return only, strength, tone, tone_s, blend
 
 
 def set_brush3d(cat: str, stem: str, cfg: dict, strokes: list) -> dict:
@@ -2574,6 +2589,8 @@ def set_brush3d(cat: str, stem: str, cfg: dict, strokes: list) -> dict:
             keep.append({"kind": "only", "view": s["view"], "pts": pts})
         elif s.get("kind") == "tone" and s.get("rgb") is not None:
             keep.append({"kind": "tone", "rgb": [int(np.clip(round(float(v)), 0, 255)) for v in s["rgb"][:3]], "pts": pts})
+        elif s.get("kind") == "blend":
+            keep.append({"kind": "blend", "pts": pts})
     st["brush3d"] = keep
     save_state(d, st)
     return st

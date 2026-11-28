@@ -3619,7 +3619,10 @@
  "web.imp_br_tone_set": "this tone; Alt+click: another",
  "web.imp_p3": "Paint on the model",
  "web.imp_p3_tip": "Paint right on the 3D model: «Front / Side / Back only» (there one picture paints the texture: a seam between pictures, an ear's imprint, a second brow goes) and «Tone from here» (Alt+click on the model: where to take the colour). The result: after «Improve».",
- "web.imp_p3_help": "Left button: paint; right: turn; middle: pan; wheel: zoom. «Tone from here»: Alt+click on the model takes the colour, then paint; the tone shows at once. «…only» is shown tinted by that picture's colour; the real result after «Improve».",
+ "web.imp_p3_help": "Left button: paint; right: turn; middle: pan; wheel: zoom. «Tone from here»: Alt+click on the model takes the colour, then paint; the tone shows at once. «Blend»: paint across a seam between two colours - it becomes a gradient, the skin's texture stays. «…only» is shown tinted by that picture's colour; the real result after «Improve».",
  "web.imp_p3_save_tip": "The strokes on the model are saved and «Improve» takes them; they are saved too on the way out or on «Improve»",
- "web.imp_p3_saved": "The strokes on the model are saved: press «Improve»"
+ "web.imp_p3_saved": "The strokes on the model are saved: press «Improve»",
+ "web.imp_br_blend": "Blend",
+ "web.imp_p3_unlit": "Unlit",
+ "web.imp_p3_unlit_tip": "Show the texture's colour alone, without the scene's light. Dark that stays without light (a shadow under the chin) is painted in the texture - paint it over with «Tone from here»; dark that goes is the viewer's light, the game's light gives its own."
 }
