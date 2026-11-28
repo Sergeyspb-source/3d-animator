@@ -3616,5 +3616,10 @@
  "web.imp_ai_dropped": "The painted one dropped",
  "web.imp_br_tone": "Tone from here",
  "web.imp_br_tone_need": "Alt+click where to take the colour",
- "web.imp_br_tone_set": "this tone; Alt+click: another"
+ "web.imp_br_tone_set": "this tone; Alt+click: another",
+ "web.imp_p3": "Paint on the model",
+ "web.imp_p3_tip": "Paint right on the 3D model: «Front / Side / Back only» (there one picture paints the texture: a seam between pictures, an ear's imprint, a second brow goes) and «Tone from here» (Alt+click on the model: where to take the colour). The result: after «Improve».",
+ "web.imp_p3_help": "Left button: paint; right: turn; middle: pan; wheel: zoom. «Tone from here»: Alt+click on the model takes the colour, then paint; the tone shows at once. «…only» is shown tinted by that picture's colour; the real result after «Improve».",
+ "web.imp_p3_save_tip": "The strokes on the model are saved and «Improve» takes them; they are saved too on the way out or on «Improve»",
+ "web.imp_p3_saved": "The strokes on the model are saved: press «Improve»"
 }

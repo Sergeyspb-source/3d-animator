@@ -63,6 +63,19 @@ def run_task(p: dict) -> Task:
     return Task("improve", f"{stem}", run, gpu=False, meta={"category": cat, "stem": stem})
 
 
+def brush3d_get(cat: str, stem: str) -> dict:
+    """the strokes painted on the model (3D)"""
+    cfg, _ = _draft(cat, stem)
+    st = MI.load_state(MI.improve_dir(cfg, cat, stem))
+    return {"strokes": st.get("brush3d") or []}
+
+
+def brush3d_set(cat: str, stem: str, strokes: list) -> dict:
+    cfg, _ = _draft(cat, stem)
+    MI.set_brush3d(cat, stem, cfg, strokes)
+    return status(cat, stem)
+
+
 SKINS = ("skin_head", "skin_ears", "skin_torso", "skin_arms", "skin_legs")
 
 

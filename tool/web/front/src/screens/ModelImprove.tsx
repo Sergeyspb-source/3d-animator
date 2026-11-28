@@ -5,12 +5,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, FileButton, Group, ScrollArea, SegmentedControl, Slider, Stack, Switch, Text, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconPin, IconPhotoUp, IconX, IconCheck, IconArrowBackUp, IconSparkles, IconDownload } from '@tabler/icons-react';
+import { IconPin, IconPhotoUp, IconX, IconCheck, IconArrowBackUp, IconSparkles, IconDownload, IconBrush } from '@tabler/icons-react';
 import { fileUrl, get, live, post, upload, useStore, type ModelInfo } from '../api';
 import { useT } from '../i18n';
 import type { Route } from '../nav';
 import Viewer3D from '../components/Viewer3D';
 import PinEditor, { type AlignData, type Pin, type Stroke } from '../components/PinEditor';
+import ModelPaint, { type Stroke3D } from '../components/ModelPaint';
 import { CAT_KEY, ModelList } from './ModelCheck';
 import './ModelImprove.css';
 import { ZoomImage } from '../components/Zoom';
@@ -28,7 +29,7 @@ interface Status {
   codex: Record<string, { path: string; render: string; accepted: boolean; seconds?: number }>; pins: Record<string, number>; marks?: Record<string, number>;
   options: Opts & { codex_missing?: string[] }; defaults: Opts & { codex_missing: string[] }; has_raw: boolean;
   improved: null | { steps: string[]; seconds: Record<string, number>; when: string; fit?: Record<string, number | null> };
-  can_undo: boolean; before: string | null; fit: Record<string, number | null>;
+  can_undo: boolean; before: string | null; fit: Record<string, number | null>; brush3d?: number;
   face?: { available: boolean; found?: boolean; on_picture?: boolean; on_model?: boolean };
 }
 
@@ -41,11 +42,25 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const [opts, setOpts] = useState<Opts | null>(null);
   const [look, setLook] = useState<'after' | 'before'>('after');
   const [pinView, setPinView] = useState<ViewName | SkinView | null>(null);
+  const [paint, setPaint] = useState<Stroke3D[] | null>(null);   // (the brush on the model: its strokes while open)
   const [align, setAlign] = useState<AlignData | null>(null);
   const [aligning, setAligning] = useState(false);
   const [draw, setDraw] = useState<string[]>([]);
   const pinsUnsaved = useRef<(() => Promise<void>) | null>(null);   // (the pins editor's unsaved work: saved before leaving it)
   const savePending = async () => { const f = pinsUnsaved.current; if (f) { pinsUnsaved.current = null; await f(); } };
+  // the brush on the model (3D): its strokes read when it opens, saved through «Save», on the way back, before «Improve»
+  const openPaint = async () => {
+    if (!m) return;
+    await savePending();
+    const r = await get<{ strokes: Stroke3D[] }>(`/api/models/improve/brush3d?category=${encodeURIComponent(m.category)}&stem=${encodeURIComponent(m.stem)}`);
+    setPinView(null); setAlign(null); setLook('after');
+    setPaint(r.strokes || []);
+  };
+  const savePaint = async (strokes: Stroke3D[]) => {
+    if (!m) return;
+    setSt(await post<Status>('/api/models/improve/brush3d', { category: m.category, stem: m.stem, strokes }));
+    notifications.show({ color: 'patina', message: t('web.imp_p3_saved') });
+  };
   const m = items.find((x) => `${x.category}/${x.stem}` === sel);
   const q = m ? `category=${encodeURIComponent(m.category)}&stem=${encodeURIComponent(m.stem)}` : '';
 
@@ -105,10 +120,11 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
       </FileButton>
       {align?.ai && <Button size="compact-xs" variant="subtle" color="gray" onClick={() => aiSet(null)}>{t('web.imp_ai_drop')}</Button>}
     </Group>) : null;
-  const pick = async (x: ModelInfo) => { await savePending(); setPinView(null); setAlign(null); const id = `${x.category}/${x.stem}`; setSel(id); localStorage.setItem('sf3d.improve_sel', id); };
+  const pick = async (x: ModelInfo) => { await savePending(); setPinView(null); setAlign(null); setPaint(null); const id = `${x.category}/${x.stem}`; setSel(id); localStorage.setItem('sf3d.improve_sel', id); };
 
   const openPins = async (v: ViewName | SkinView) => {
     if (!m) return;
+    if (paint) { await savePending(); setPaint(null); }
     setAligning(true); setPinView(v); setAlign(null);
     try {
       const a = await get<AlignData & { ok: boolean }>(`/api/models/improve/align?${q}&view=${v}`);
@@ -176,12 +192,18 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
         <ModelList items={items} sel={sel} onPick={pick} empty={t('web.no_drafts')} />
       </div>
       <div className="stage">
-        {pinView ? (align ? <PinEditor key={`${sel}/${pinView}`} data={align} onSave={savePins} onMark3d={moveMark3d} pending={pinsUnsaved} tools={skinTools} onClose={() => { setPinView(null); setAlign(null); }} />
+        {paint && m ? <ModelPaint key={`${sel}/paint`} url={fileUrl(m.glb, m.time)} strokes={paint} pending={pinsUnsaved}
+          onSave={savePaint} onClose={() => setPaint(null)} /> : pinView ? (align ? <PinEditor key={`${sel}/${pinView}`} data={align} onSave={savePins} onMark3d={moveMark3d} pending={pinsUnsaved} tools={skinTools} onClose={() => { setPinView(null); setAlign(null); }} />
           : <div className="stage-wait"><Text c="dimmed" size="sm">{aligning ? t('web.imp_fitting') : ''}</Text></div>) : (
           <>
             <Viewer3D url={m ? fileUrl(look === 'before' && st?.before ? st.before : m.glb, m.time) : null} empty={t('web.check_empty')} />
-            {st?.can_undo && <div className="stage-look"><SegmentedControl size="xs" value={look} onChange={(x) => setLook(x as any)}
-              data={[{ value: 'after', label: t('web.imp_after') }, { value: 'before', label: t('web.imp_before') }]} /></div>}
+            <div className="stage-look">
+              {m && <Tooltip label={t('web.imp_p3_tip')} multiline w={320}>
+                <Button size="compact-xs" variant="default" leftSection={<IconBrush size={14} />} onClick={openPaint}>
+                  {t('web.imp_p3')}{st?.brush3d ? ` · ${st.brush3d}` : ''}</Button></Tooltip>}
+              {st?.can_undo && <SegmentedControl size="xs" value={look} onChange={(x) => setLook(x as any)}
+                data={[{ value: 'after', label: t('web.imp_after') }, { value: 'before', label: t('web.imp_before') }]} />}
+            </div>
           </>)}
       </div>
       <ScrollArea className="panel">

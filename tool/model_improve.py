@@ -640,6 +640,7 @@ def set_normals(src_glb, out_glb):
 # ------------------------------------------------------------------ A: the pictures projected
 def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, prio=None, delight_k=0.0, pins=None,
             cams=None, mr_smooth=True, detail=0.7, log=None, skin_warp=None, brush=None, face=None, seam=0.06, ai=None,
+            brush3d=None,
             seam_pow=2.0):
     """pics: {view: path or ("flip", path)}; cams: {view: (s, tx, ty)} already fitted (else fitted here);
     pins: {view: [(sx, sy, dx, dy), ...]}. -> info {views: {view: {iou, cam, ...}}, seconds, coverage}"""
@@ -673,6 +674,8 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
                 Tx["pos"] = Tx["pos"].copy(); Tx["nrm"] = Tx["nrm"].copy()
                 Tx["pos"][on], Tx["nrm"][on] = P2, N2
     only = brush_apply(Tx, pos0, nrm0, brush, M) if brush else None   # (the strokes painted on the skins)
+    if brush3d:   # (and those painted on the model itself: over them)
+        only = brush3d_apply(pos0, brush3d, only)
     pics = dict(pics)
     if mirror and "left" in pics and "right" not in pics:
         pics["right"] = ("flip", pics["left"])
@@ -1374,7 +1377,7 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
                          seam=float(opts.get("seam", 0.06)),
                          pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, bool(opts.get("mirror")), sizes),
                          cams=cams, skin_warp=skin_warp_of(d, st, base), brush=brush_of(d, st, base, M), face=face,
-                         ai=skin_ai_of(d, st, base, M))
+                         ai=skin_ai_of(d, st, base, M), brush3d=st.get("brush3d") or None)
         a_info["face"] = bool(face)
         a_info["marks"] = sum(len(v) for v in (st.get("marks") or {}).values())
         secs["project"] = round(time.time() - t, 1)
@@ -1489,7 +1492,7 @@ def codex_sides(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, lo
         sizes = {v: Image.open(x["path"]).size for v, x in pics.items()}
         project(base, d / "codex_base.glb", {v: x["path"] for v, x in pics.items()}, cams=cams,
                 pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, False, sizes), skin_warp=skin_warp_of(d, st, base),
-                brush=brush_of(d, st, base, M), ai=skin_ai_of(d, st, base, M))
+                brush=brush_of(d, st, base, M), ai=skin_ai_of(d, st, base, M), brush3d=st.get("brush3d") or None)
         src = d / "codex_base.glb"
     fw, fh = Image.open(front).size
     w = 864
@@ -2505,6 +2508,66 @@ def set_brush(cat: str, stem: str, cfg: dict, view: str, strokes: list) -> dict:
     return st
 
 
+# ------------------------------------------------------------------ the brush on the model itself
+# Strokes painted on the model in 3D (st["brush3d"]: [{"kind": "only", "view": ..., "pts": [[x, y, z, r], ...]},
+# {"kind": "tone", "rgb": [r, g, b], "pts": ...}] in the model's own coordinates, as model_improve.load reads it and the
+# viewer shows it): the same «only this picture» and «tone from here» as on the skins, a texel taking a stroke when it
+# lies within r of one of its points (a soft edge over the outer third; a later stroke wins). No skin needed: they work
+# the same on the head, the ears, the body and across the skins' seams.
+def brush3d_apply(pos0, strokes, prev=None):
+    """the 3D strokes for project()'s texels, over the skins' strokes (prev: brush_apply's result or None) -> the same
+    (only, strength, tone, tone strength) per texel"""
+    from scipy.spatial import cKDTree
+    n = len(pos0)
+    if prev is None:
+        prev = (np.full(n, -1, np.int8), np.zeros(n, np.float32), np.full((n, 3), np.nan, np.float32), np.zeros(n, np.float32))
+    only, strength, tone, tone_s = (x.copy() for x in prev)
+    tree = cKDTree(pos0)
+    for s in strokes or []:
+        pts = np.asarray(s.get("pts") or [], float).reshape(-1, 4)
+        if not len(pts):
+            continue
+        code = VCODE.get(s.get("view")) if s.get("kind") == "only" else None
+        col = np.asarray(s["rgb"], np.float32) if s.get("kind") == "tone" and s.get("rgb") else None
+        if code is None and col is None:
+            continue
+        k_all = np.zeros(n, np.float32)
+        for x, y, z, r in pts:
+            ids = tree.query_ball_point([x, y, z], r)
+            if not ids:
+                continue
+            ids = np.asarray(ids)
+            dd = np.linalg.norm(pos0[ids] - [x, y, z], axis=1)
+            k = np.clip((r - dd) / max(r / 3, 1e-9), 0, 1).astype(np.float32)
+            k_all[ids] = np.maximum(k_all[ids], k)
+        on = k_all > 0
+        if code is not None:
+            only[on] = code
+            strength[on] = k_all[on]
+        else:
+            tone[on] = col
+            tone_s[on] = k_all[on]
+    return only, strength, tone, tone_s
+
+
+def set_brush3d(cat: str, stem: str, cfg: dict, strokes: list) -> dict:
+    """the strokes painted on the model (kind only + view, or tone + rgb; points [x, y, z, r] in the model's units)"""
+    d = improve_dir(cfg, cat, stem)
+    st = load_state(d)
+    keep = []
+    for s in strokes or []:
+        pts = [[round(float(v), 5) for v in p[:4]] for p in (s.get("pts") or [])[:5000] if len(p) >= 4]
+        if not pts:
+            continue
+        if s.get("kind") == "only" and s.get("view") in VCODE:
+            keep.append({"kind": "only", "view": s["view"], "pts": pts})
+        elif s.get("kind") == "tone" and s.get("rgb") is not None:
+            keep.append({"kind": "tone", "rgb": [int(np.clip(round(float(v)), 0, 255)) for v in s["rgb"][:3]], "pts": pts})
+    st["brush3d"] = keep
+    save_state(d, st)
+    return st
+
+
 # ------------------------------------------------------------------ a skin painted by an AI where no picture sees
 # A skin laid flat is a picture an image AI can paint: its holes (where no picture paints - behind an ear, under the
 # chin) pre-filled with our tone (the skin round them spread in, «tone from here» strokes over it) and outlined in
@@ -3004,6 +3067,7 @@ def status(cat: str, stem: str, cfg: dict, draft_dir: Path) -> dict:
     return {"engine": engine_of(info), "category": info.get("category") or cat, "pictures": pics,
             "codex": st.get("codex") or {}, "pins": {v: len(p) for v, p in (st.get("pins") or {}).items()},
             "marks": {v: len(m) for v, m in (st.get("marks") or {}).items()},
+            "brush3d": len(st.get("brush3d") or []),
             "options": st.get("options") or defaults(info, pics, has_raw), "defaults": defaults(info, pics, has_raw),
             "has_raw": has_raw, "improved": info.get("improved"), "can_undo": (d / "before.glb").exists(),
             "before": str(d / "before.glb") if (d / "before.glb").exists() else None,
