@@ -640,7 +640,7 @@ def set_normals(src_glb, out_glb):
 # ------------------------------------------------------------------ A: the pictures projected
 def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, prio=None, delight_k=0.0, pins=None,
             cams=None, mr_smooth=True, detail=0.7, log=None, skin_warp=None, brush=None, face=None, seam=0.06, ai=None,
-            brush3d=None,
+            brush3d=None, level=True,
             seam_pow=2.0):
     """pics: {view: path or ("flip", path)}; cams: {view: (s, tx, ty)} already fitted (else fitted here);
     pins: {view: [(sx, sy, dx, dy), ...]}. -> info {views: {view: {iou, cam, ...}}, seconds, coverage}"""
@@ -734,6 +734,10 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
     if not per_view:
         raise RuntimeError("no pictures")
     t = time.time()
+    if level and len(per_view) > 1:   # (the pictures' light evened out where they meet)
+        info["level"] = seam_level(M, Tx, per_view)
+        T["level"] = round(time.time() - t, 1)
+        t = time.time()
     # each texel mostly from its best view: an even mix of two pictures whose features sit a little apart doubles them
     ws = np.stack([(prio.get(v, 1.0) * w) ** sharp for v, w, _ in per_view])
     cols = np.stack([c for _, _, c in per_view])
@@ -1062,7 +1066,7 @@ def defaults(info: dict, pics: dict, has_raw: bool) -> dict:
     cat = info.get("category") or ""
     char = cat in ("character", "creature")
     return {"project": True, "mirror": cat == "character", "sharp": 4.0, "delight": 0.0, "face": char,
-            "sym": "auto" if cat == "character" else "off", "relief": bool(has_raw), "seam": 0.06,
+            "sym": "auto" if cat == "character" else "off", "relief": bool(has_raw), "seam": 0.06, "level": True,
             "codex_missing": [v for v in VIEWS if v not in pics and not (v == "right" and "left" in pics and char)
                               and not (v == "left" and "right" in pics and char)] if char else []}
 
@@ -1388,7 +1392,7 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
         sizes = {v: Image.open(x["path"]).size for v, x in pics.items()}
         a_info = project(base, d / "step_a.glb", {v: x["path"] for v, x in pics.items()}, mirror=bool(opts.get("mirror")),
                          sharp=float(opts.get("sharp", 4.0)), delight_k=float(opts.get("delight", 0.0)),
-                         seam=float(opts.get("seam", 0.06)),
+                         seam=float(opts.get("seam", 0.06)), level=bool(opts.get("level", True)),
                          pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, bool(opts.get("mirror")), sizes),
                          cams=cams, skin_warp=skin_warp_of(d, st, base), brush=brush_of(d, st, base, M), face=face,
                          ai=skin_ai_of(d, st, base, M), brush3d=st.get("brush3d") or None)
@@ -2528,6 +2532,78 @@ def set_brush(cat: str, stem: str, cfg: dict, view: str, strokes: list) -> dict:
 # viewer shows it): the same «only this picture» and «tone from here» as on the skins, a texel taking a stroke when it
 # lies within r of one of its points (a soft edge over the outer third; a later stroke wins). No skin needed: they work
 # the same on the head, the ears, the body and across the skins' seams.
+def seam_level(M, Tx, per_view, lam=3.0, mu=1e-3, mu_front=0.05, t=0.05):
+    """The pictures' light evened out where they meet (seam leveling, after Lempitsky & Ivanov 2007 and Waechter et
+    al. 2014): per picture a smooth colour correction on the mesh's vertices g (Lab), solved by least squares so that
+    where two pictures both see the surface their corrected colours agree (weighted by how well each sees it), the
+    correction changes little from vertex to vertex (lam per edge), and stays small (mu; the front picture held more,
+    mu_front: the others come to it). Each picture's colours get its correction (per texel, by the face's corners) -
+    a seam between a lit front and a darker side fades, the pictures' detail stays. per_view's colours changed in place.
+    -> {"pairs": vertices compared, "mean_shift": mean |g| per view}"""
+    import scipy.sparse as sp_
+    from scipy.sparse.linalg import splu
+    rep, k = weld(M["V"], 1e-5)
+    nv = len(per_view)
+    cv, Wv, tri = [], [], None
+    for _, w, col in per_view:
+        vals, _, tri = vertex_field(M, Tx, col, w, thresh=1e-6)
+        wv, _, _ = vertex_field(M, Tx, w[:, None].astype(np.float64), np.ones(len(w)), thresh=1e-6)
+        cv.append(vals)
+        Wv.append(wv[:, 0])
+    act = [W > 0.05 for W in Wv]
+    idx = -np.ones((nv, k), np.int64)
+    n = 0
+    for i in range(nv):
+        ii = np.nonzero(act[i])[0]
+        idx[i, ii] = n + np.arange(len(ii))
+        n += len(ii)
+    if not n:
+        return {}
+    rows, cols, vals, rhs = [], [], [], []
+    r = 0
+    pairs = 0
+    for a in range(nv):
+        for c in range(a + 1, nv):
+            ii = np.nonzero(act[a] & act[c] & (Wv[a] > t) & (Wv[c] > t))[0]
+            if not len(ii):
+                continue
+            wt = np.sqrt(np.minimum(Wv[a][ii], Wv[c][ii]))
+            rr = r + np.arange(len(ii))
+            rows += [rr, rr]; cols += [idx[a, ii], idx[c, ii]]; vals += [wt, -wt]
+            rhs.append(wt[:, None] * (cv[c][ii] - cv[a][ii]))
+            r += len(ii)
+            pairs += len(ii)
+    Fw = rep[M["F"]]
+    e = np.concatenate([Fw[:, [0, 1]], Fw[:, [1, 2]], Fw[:, [2, 0]]])
+    e = e[e[:, 0] != e[:, 1]]
+    e = np.unique(np.sort(e, 1), axis=0)
+    sl = np.sqrt(lam)
+    for a in range(nv):
+        ee = e[act[a][e[:, 0]] & act[a][e[:, 1]]]
+        rr = r + np.arange(len(ee))
+        rows += [rr, rr]; cols += [idx[a, ee[:, 0]], idx[a, ee[:, 1]]]; vals += [np.full(len(ee), sl), np.full(len(ee), -sl)]
+        rhs.append(np.zeros((len(ee), 3)))
+        r += len(ee)
+    for a, (v, _, _) in enumerate(per_view):
+        ii = np.nonzero(act[a])[0]
+        rr = r + np.arange(len(ii))
+        rows.append(rr); cols.append(idx[a, ii]); vals.append(np.full(len(ii), np.sqrt(mu_front if v == "front" else mu)))
+        rhs.append(np.zeros((len(ii), 3)))
+        r += len(ii)
+    A = sp_.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(r, n))
+    B = np.concatenate(rhs)
+    lu = splu((A.T @ A).tocsc())
+    AtB = A.T @ B
+    G = np.stack([lu.solve(AtB[:, ch]) for ch in range(3)], 1)
+    out = {"pairs": int(pairs), "mean_shift": {}}
+    for a, (v, _, col) in enumerate(per_view):
+        gv = np.zeros((k, 3))
+        gv[act[a]] = G[idx[a, act[a]]]
+        col += (gv[tri] * Tx["bary"][..., None]).sum(1)
+        out["mean_shift"][v] = round(float(np.abs(gv[act[a]]).mean()), 2)
+    return out
+
+
 def blend_membrane(M, Tx, final, bs):
     """«blend»: under the strokes the colour's slow part (the texture blurred over 0.4 % of the height) is replaced by a
     membrane stretched from the colours just outside the strokes (Laplace on the mesh's vertices), its detail (pores,

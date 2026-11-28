@@ -3637,5 +3637,7 @@
  "web.imp_p3_saved": "The strokes on the model are saved: press «Improve»",
  "web.imp_br_blend": "Blend",
  "web.imp_p3_unlit": "Unlit",
- "web.imp_p3_unlit_tip": "Show the texture's colour alone, without the scene's light. Dark that stays without light (a shadow under the chin) is painted in the texture - paint it over with «Tone from here»; dark that goes is the viewer's light, the game's light gives its own."
+ "web.imp_p3_unlit_tip": "Show the texture's colour alone, without the scene's light. Dark that stays without light (a shadow under the chin) is painted in the texture - paint it over with «Tone from here»; dark that goes is the viewer's light, the game's light gives its own.",
+ "web.imp_level": "Even out the pictures' light",
+ "web.imp_level_note": "each picture is lightened or darkened smoothly over the surface so that where two pictures meet their colours agree; their detail stays, the front picture changes least"
 }
