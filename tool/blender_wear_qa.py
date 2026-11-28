@@ -66,6 +66,21 @@ def near_key(c):   # the next thousandth too, as the lookups do
     return k in mask or any((k[0] + dx, k[1] + dy, k[2] + dz) in mask for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1))
 
 
+def see_through(o):
+    """The material slots of a piece cut by an alpha (glTF MASK - a fringe's threads, a lozenge's strokes, stubble): their
+    faces hide no skin (2026-11-28: a coat's fringe below its hem counted as cloth, the knees behind it «came through»)."""
+    out = set()
+    for i, ms in enumerate(o.material_slots):
+        m = ms.material
+        b = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if m and m.node_tree else None
+        if b is not None and b.inputs["Alpha"].is_linked:
+            out.add(i)
+    return out
+
+
+SEE = {o.name: see_through(o) for o in pieces}
+
+
 def snapshot():
     """The body's vertices (world, normals) and the piece's tree in the current frame."""
     dg = bpy.context.evaluated_depsgraph_get()
@@ -82,7 +97,7 @@ def snapshot():
         me = ev.to_mesh()
         base = len(pv)
         pv += [ev.matrix_world @ v.co for v in me.vertices]
-        pf += [tuple(base + i for i in p.vertices) for p in me.polygons]
+        pf += [tuple(base + i for i in p.vertices) for p in me.polygons if p.material_index not in SEE[o.name]]
         ev.to_mesh_clear()
     return verts, BVHTree.FromPolygons(pv, pf), pv
 

@@ -89,8 +89,15 @@ def node_mat(name, spec, R, job, pattern=None, unit=1.0):
         img = N("ShaderNodeTexImage"); img.image = pattern; img.extension = "REPEAT"
         L(uvm.outputs[0], img.inputs[0])
         sep = N("ShaderNodeSeparateColor"); L(img.outputs[0], sep.inputs[0])
+        if spec.get("ink"):   # (a border's thread over its band - the editor's trimAtlas: its blue the thread's share)
+            ink = N("ShaderNodeMix"); ink.data_type = "RGBA"; ink.inputs[7].default_value = (*spec["ink"], 1)
+            L(sep.outputs[2], ink.inputs[0]); L(colour, ink.inputs[6])
+            colour = ink.outputs[2]
         mul = N("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"; mul.inputs[0].default_value = 1.0
         L(colour, mul.inputs[6]); L(sep.outputs[1], mul.inputs[7])
+        if spec.get("cut"):   # (cut by the pattern's alpha: a fringe's threads, a lozenge's strokes - baked as the stubble's)
+            al = N("ShaderNodeMath"); al.operation = "GREATER_THAN"; al.inputs[1].default_value = .5; al.name = "stubble_alpha"
+            L(img.outputs["Alpha"], al.inputs[0])
         colour = mul.outputs[2]
         if kind == "stubble":   # (stubble: the hairs only - the pattern's height its alpha, baked into the colour's; the skin between)
             al = N("ShaderNodeMath"); al.operation = "GREATER_THAN"; al.inputs[1].default_value = .5; al.name = "stubble_alpha"

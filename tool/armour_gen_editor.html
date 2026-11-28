@@ -2287,6 +2287,101 @@ function weightsUnder(pos, nrm, fallback, far = MM(60)) {
     return [top.map((x) => x[0]), top.map((x) => x[1] / tot)];
   });
 }
+// an outer piece's weights from the layer under it (the pilot «a coat by hand», 2026-11-28: weighted from the skin, a
+// coat let the shirt under it out through its front panels in a run - 12.7 % of it; the shirt has its own weights, its
+// skirt goes with the thighs, the coat's did not): each point of its cloth within reach of what is worn under it (the
+// nearest surface - a shirt, trousers; the skin where neither is), its normal along that surface's either way, takes
+// the weights there; the rest keep their own, the difference spread into them from the nearest matched point and fading
+// over LAYER_W_FADE (a skirt far off the legs still goes as it was made). Robust Weight Transfer's match and inpaint
+// (Abdrashitov et al. 2023, tool/vendor/rwt), its inpaint a fading fill here. What is not the cloth (a trim, a cord, a
+// button) takes the cloth's under it. Returns the share of the cloth's points matched
+const LAYER_W_ANGLE = 35, LAYER_W_FADE = 60, LAYER_W_SMOOTH = 12;   // degrees; mm; passes over the filled points
+function layerWeights(acc, reach, fadeMM = LAYER_W_FADE) {
+  if (!bodyGeo || !(SKIN_VERTS < Infinity) || !(reach > 0)) return null;   // (nothing worn under it: its weights are the skin's)
+  const n = acc.v.length / 3; if (!n) return null;
+  const P = (i, t) => t.set(acc.v[3 * i], acc.v[3 * i + 1], acc.v[3 * i + 2]);
+  const N = new Float32Array(3 * n), nb = Array.from({ length: n }, () => new Set()), cloth = new Uint8Array(n);
+  const a = new V3(), b = new V3(), c = new V3(), e1 = new V3(), e2 = new V3(), q = new V3(), bc = new V3();
+  acc.f.forEach((f, k) => {
+    const isCloth = acc.role[k] === 'plate' || acc.role[k] === 'quilt';   // (its cloth, the second cloth too)
+    for (let j = 1; j + 1 < f.length; j++) {
+      P(f[0], a); P(f[j], b); P(f[j + 1], c); e1.subVectors(b, a).cross(e2.subVectors(c, a));
+      for (const id of [f[0], f[j], f[j + 1]]) { N[3 * id] += e1.x; N[3 * id + 1] += e1.y; N[3 * id + 2] += e1.z; }
+    }
+    for (let j = 0; j < f.length; j++) { const x = f[j], y = f[(j + 1) % f.length]; if (x !== y) { nb[x].add(y); nb[y].add(x); } if (isCloth) cloth[x] = 1; }
+  });
+  const col = new Map(), cOf = (bn) => { if (!col.has(bn)) col.set(bn, col.size); return col.get(bn); };
+  const ownOf = (i) => { const m = new Map(); for (let k = 0; k < 4; k++) { const w = acc.bw[4 * i + k]; if (w > 0) m.set(acc.bi[4 * i + k], (m.get(acc.bi[4 * i + k]) || 0) + w); } return m; };
+  const norm = (m) => { let s = 0; for (const w of m.values()) s += w; if (s > 1e-9) for (const [k, w] of m) m.set(k, w / s); return m; };
+  // (an arm's, a hand's or the head's weights only where its own are so too: a sleeveless coat's armhole by a shirt's
+  // sleeve went up with the arm)
+  const far = boneNames.map((nm) => /Arm|Hand|Head/.test(nm)), farShare = (m) => { let s = 0; for (const [k, w] of m) if (far[k]) s += w; return s; };
+  const PA = bodyGeo.attributes.position, ix = bodyGeo.index.array, cosA = Math.cos(D_(LAYER_W_ANGLE));
+  const own = [], und = new Array(n).fill(null);
+  let nc = 0, nm = 0;
+  for (let i = 0; i < n; i++) {
+    own.push(norm(ownOf(i)));
+    if (!cloth[i]) continue;
+    nc++;
+    P(i, q); const h = bodyGeo.boundsTree.closestPointToPoint(q, {}, 0, reach);
+    if (!h || !(h.distance <= reach)) continue;
+    const f3 = h.faceIndex, va = ix[3 * f3], vb = ix[3 * f3 + 1], vc = ix[3 * f3 + 2];
+    a.fromBufferAttribute(PA, va); b.fromBufferAttribute(PA, vb); c.fromBufferAttribute(PA, vc);
+    e1.subVectors(b, a).cross(e2.subVectors(c, a)).normalize(); e2.set(N[3 * i], N[3 * i + 1], N[3 * i + 2]).normalize();
+    if (Math.abs(e1.dot(e2)) < cosA) continue;
+    THREE.Triangle.getBarycoord(h.point, a, b, c, bc);
+    const m = new Map();
+    for (const [v, s] of [[va, bc.x], [vb, bc.y], [vc, bc.z]]) for (let k = 0; k < 4; k++) { const w = vW[4 * v + k] * Math.max(0, s); if (w > 0) m.set(vBone[4 * v + k], (m.get(vBone[4 * v + k]) || 0) + w); }
+    norm(m);
+    if (!m.size || farShare(m) > farShare(own[i]) + .5) continue;
+    und[i] = m; nm++;
+  }
+  if (!nm) return 0;
+  for (let i = 0; i < n; i++) { for (const k of own[i].keys()) cOf(k); if (und[i]) for (const k of und[i].keys()) cOf(k); }
+  const NB = col.size, Dl = new Float32Array(n * NB), seen = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (und[i]) {
+    seen[i] = 1;
+    for (const [k, w] of und[i]) Dl[i * NB + col.get(k)] += w;
+    for (const [k, w] of own[i]) Dl[i * NB + col.get(k)] -= w;
+  }
+  // the unmatched cloth: the nearest matched point's difference (along the cloth), fading with the way to it
+  const dist = new Float64Array(n).fill(Infinity), src = new Int32Array(n).fill(-1), heap = [];
+  const push = (d, i) => { heap.push([d, i]); let k = heap.length - 1; while (k) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+  for (let i = 0; i < n; i++) if (seen[i]) { dist[i] = 0; src[i] = i; push(0, i); }
+  const fade = MM(fadeMM), lim = 4 * fade;
+  while (heap.length) {
+    const [d, i] = pop(); if (d > dist[i]) continue;
+    P(i, a);
+    for (const j of nb[i]) { if (!cloth[j]) continue; const dj = d + a.distanceTo(P(j, b)); if (dj < dist[j] && dj < lim) { dist[j] = dj; src[j] = src[i]; push(dj, j); } }
+  }
+  for (let i = 0; i < n; i++) if (cloth[i] && !seen[i] && src[i] >= 0) { const s = Math.exp(-dist[i] / fade); for (let k = 0; k < NB; k++) Dl[i * NB + k] = s * Dl[src[i] * NB + k]; }
+  // smoothed where filled (two matched regions' differences met in a seam: the left thigh's and the right's down a skirt's front)
+  const fill = []; for (let i = 0; i < n; i++) if (cloth[i] && !seen[i] && src[i] >= 0) fill.push(i);
+  for (let it = 0; it < LAYER_W_SMOOTH; it++) {
+    const nx = new Float32Array(fill.length * NB);
+    fill.forEach((i, r) => { let c2 = 0; for (const j of nb[i]) if (cloth[j]) { c2++; for (let k = 0; k < NB; k++) nx[r * NB + k] += Dl[j * NB + k]; }
+      for (let k = 0; k < NB; k++) nx[r * NB + k] = c2 ? .5 * Dl[i * NB + k] + .5 * nx[r * NB + k] / c2 : Dl[i * NB + k]; });
+    fill.forEach((i, r) => { for (let k = 0; k < NB; k++) Dl[i * NB + k] = nx[r * NB + k]; });
+  }
+  const bones = [...col.keys()], W = new Float32Array(n * NB);
+  for (let i = 0; i < n; i++) { for (const [k, w] of own[i]) W[i * NB + col.get(k)] = w; if (cloth[i]) for (let k = 0; k < NB; k++) W[i * NB + k] = Math.max(0, W[i * NB + k] + Dl[i * NB + k]); }
+  // what is not the cloth: the nearest cloth point's (a trim lies on it)
+  const cell = MM(25), grid = new Map(), key = (x, y, z) => x + ',' + y + ',' + z, gk = (v) => [v.x, v.y, v.z].map((x) => Math.floor(x / cell));
+  for (let i = 0; i < n; i++) if (cloth[i]) { const kk = key(...gk(P(i, a))); (grid.get(kk) || grid.set(kk, []).get(kk)).push(i); }
+  for (let i = 0; i < n; i++) {
+    if (cloth[i]) continue;
+    const [x0, y0, z0] = gk(P(i, a)); let best = -1, bd = Infinity;
+    for (let x = x0 - 1; x <= x0 + 1; x++) for (let y = y0 - 1; y <= y0 + 1; y++) for (let z = z0 - 1; z <= z0 + 1; z++) for (const j of grid.get(key(x, y, z)) || []) { const d = a.distanceToSquared(P(j, b)); if (d < bd) { bd = d; best = j; } }
+    if (best >= 0) for (let k = 0; k < NB; k++) W[i * NB + k] = W[best * NB + k];
+  }
+  for (let i = 0; i < n; i++) {   // four bones a point, to one
+    const top = Array.from({ length: NB }, (_, k) => [k, W[i * NB + k]]).sort((x, y) => y[1] - x[1]).slice(0, 4), s = top.reduce((z, x) => z + x[1], 0);
+    if (!(s > 1e-6)) continue;
+    for (let k = 0; k < 4; k++) { acc.bi[4 * i + k] = bones[top[k] ? top[k][0] : top[0][0]]; acc.bw[4 * i + k] = top[k] ? top[k][1] / s : 0; }
+  }
+  return nm / Math.max(1, nc);
+}
 function normalsOfMesh(pos, tris) {
   const n = pos.map(() => new V3()), e1 = new V3(), e2 = new V3(), fn = new V3();
   for (const [a, b, c] of tris) { fn.crossVectors(e1.subVectors(pos[b], pos[a]), e2.subVectors(pos[c], pos[a])); n[a].add(fn); n[b].add(fn); n[c].add(fn); }
@@ -2928,21 +3023,45 @@ const VESTS = {
 // {o, n, w} (row 0 the edge it goes on from)
 // a hem cut to points (the concept sheets' mages: a handkerchief hem, dagged panels): {n} points round, {depth} below the
 // cuts between them (a share of the torso's length), {phase} where the first one is (a share of a point round from the front)
+const CORNER_REACH = 55;   // degrees round from a coat's front edge its hem rises from the corner's point to the side's
 const pointsAt = (pt, a) => { const x = ((a / TAU) * pt.n + (pt.phase ?? 0)) % 1, f = x < 0 ? x + 1 : x; return pt.depth * (1 - Math.abs(2 * f - 1)); };
 function clothSkirt(acc, cols, closed, t0, o) {
   const { limb: tl } = limbOf('cuirass', 'C'), fr = angAt(tl, FRONT), H = HEIGHT, vx = (id) => new V3(acc.v[3 * id], acc.v[3 * id + 1], acc.v[3 * id + 2]);
   const angOfP = (P) => { const d = P.clone().sub(tl.a), t = d.dot(tl.u); d.addScaledVector(tl.u, -t); return tl.angOf(d.normalize()); };
   const relF = (a) => ((a - fr + Math.PI) % TAU + TAU) % TAU - Math.PI;
   const tTop = Math.max(...cols.map((c) => torsoT(vx(c.o))));   // (the body measured from the edge's highest: below a higher stretch of it the seat was not)
-  const NT = 72, NR = 30, far = .6 * H, ts = Array.from({ length: NR + 1 }, (_, i) => tTop + (t0 - tTop) * i / NR);
+  // (o.corner: the hem down to an open run's ends - a coat's pointed front corners - over CORNER_REACH from them; the
+  // body's outline measured down to the lowest)
+  const tEnd = t0 - (o.corner || 0), NT = 72, NR = 30, far = .6 * H, ts = Array.from({ length: NR + 1 }, (_, i) => tTop + (tEnd - tTop) * i / NR);
   let hull = ts.map((t) => Array.from({ length: NT }, (_, j) => { const d = tl.out(j / NT * TAU), h = castOn(bodyGeo, tl.axis(t).addScaledVector(d, far), d.clone().negate(), far); return h ? far - h.distance : 0; }));
   const bare = hull.map((row) => row.slice());   // (the body's own outline, each row)
   hull = hull.map(convexRow);
   for (let i = 1; i <= NR; i++) for (let j = 0; j < NT; j++) hull[i][j] = Math.max(hull[i][j], hull[i - 1][j]);
-  const at = (G, t, a) => { const x = Math.max(0, Math.min(NR - .001, (tTop - t) / Math.max(1e-6, tTop - t0) * NR)), i = Math.floor(x), f = x - i, y = ((a / TAU) % 1 + 1) % 1 * NT, j = Math.floor(y) % NT, g = y - Math.floor(y), j1 = (j + 1) % NT;
+  const at = (G, t, a) => { const x = Math.max(0, Math.min(NR - .001, (tTop - t) / Math.max(1e-6, tTop - tEnd) * NR)), i = Math.floor(x), f = x - i, y = ((a / TAU) % 1 + 1) % 1 * NT, j = Math.floor(y) % NT, g = y - Math.floor(y), j1 = (j + 1) % NT;
     return (G[i][j] * (1 - g) + G[i][j1] * g) * (1 - f) + (G[i + 1][j] * (1 - g) + G[i + 1][j1] * g) * f; };
   const hullAt = (t, a) => at(hull, t, a), bareAt = (t, a) => { const d = tl.out(a), h = castOn(bodyGeo, tl.axis(t).addScaledVector(d, far), d.clone().negate(), far); return Math.max(h ? far - h.distance : 0, at(bare, t, a)); };
   const gap = o.gap, flare = (o.flare ?? .012) * H, fold = (o.folds ?? 1) * MM(13);
+  // (o.hemOf(a): a taut skirt's hem radius each way round - clothPiece's hemW: down each way the upper hull of the body's
+  // outline and the line from the skirt's top to the hem, straight from the widest place)
+  let tautAt = null;
+  if (o.hemOf && !o.floor) {
+    const xs = ts.map((t) => tTop - t), env = hull.map((row) => row.slice());
+    for (let j = 0; j < NT; j++) {
+      const vj = hull.map((row) => row[j] + gap), h2 = [0];
+      vj[NR] = Math.max(vj[NR], vj[0] + (o.hemOf(j / NT * TAU) - vj[0]) * xs[NR] / Math.max(1e-6, tTop - t0));
+      for (let i = 1; i <= NR; i++) {
+        while (h2.length >= 2) { const a2 = h2[h2.length - 2], b2 = h2[h2.length - 1]; if ((vj[b2] - vj[a2]) * (xs[i] - xs[a2]) <= (vj[i] - vj[a2]) * (xs[b2] - xs[a2])) h2.pop(); else break; }
+        h2.push(i);
+      }
+      for (let k = 0; k < h2.length - 1; k++) { const a2 = h2[k], b2 = h2[k + 1]; for (let i = a2; i <= b2; i++) env[i][j] = vj[a2] + (vj[b2] - vj[a2]) * (xs[i] - xs[a2]) / Math.max(1e-9, xs[b2] - xs[a2]); }
+    }
+    tautAt = (t, a) => at(env, t, a);
+  }
+  const cornerAt = (() => {
+    if (!(o.corner > 0) || closed || cols.length < 2) return () => 0;
+    const e = Math.min(Math.abs(relF(angOfP(vx(cols[0].o)))), Math.abs(relF(angOfP(vx(cols[cols.length - 1].o)))));
+    return (a) => { const r = Math.abs(relF(a)); return o.corner * Math.max(0, 1 - Math.max(0, r - e) / D_(CORNER_REACH)) ** 1.5; };
+  })();
   const iH = boneNames.indexOf((PB.hips || PB.spine).name), iL = PB.upleg_L ? boneNames.indexOf(PB.upleg_L.name) : iH, iR = PB.upleg_R ? boneNames.indexOf(PB.upleg_R.name) : iH;
   const iLs = PB.leg_L ? boneNames.indexOf(PB.leg_L.name) : iL, iRs = PB.leg_R ? boneNames.indexOf(PB.leg_R.name) : iR, tKnee = joint('leg_L') ? torsoT(joint('leg_L')) : -1;   // (o.legRide)
   // (rows closer near its top: over the hips and the seat the body curves most - a straight cell cut through it)
@@ -2955,11 +3074,15 @@ function clothSkirt(acc, cols, closed, t0, o) {
     const sv = (k / NV) ** 1.6, row = [];
     for (const c of cols) {
       const Po = vx(c.o), Pn = vx(c.n), a = angOfP(Po), t0j = torsoT(Po);
-      const hem = t0 + (o.ragged ? o.ragged * .06 * jagAt(relF(a) / TAU, 26) : 0) - (o.points ? pointsAt(o.points, relF(a)) : 0), t = t0j + (hem - t0j) * sv;   // (o.points: a hem cut to big points)
+      const hem = t0 + (o.ragged ? o.ragged * .06 * jagAt(relF(a) / TAU, 26) : 0) - (o.points ? pointsAt(o.points, relF(a)) : 0) - cornerAt(a), t = t0j + (hem - t0j) * sv;   // (o.points: a hem cut to big points)
       const r0 = Po.clone().sub(tl.axis(t0j)).addScaledVector(tl.u, -Po.clone().sub(tl.axis(t0j)).dot(tl.u)).length(), th = Po.distanceTo(Pn);
       // (pleats: out only, more going down, fourteen round)
       const rh = Math.max(r0, hullAt(t, a) + gap), e = smooth(0, o.ramp ?? .3, sv);   // (o.ramp: a long coat's skirt eases out over half its length)
-      const r = Math.max(r0 + (rh - r0) * e * e * (3 - 2 * e), lipAt(t0j, hem, k, a) + gap, o.floor ? o.floor(t, a) + gap : 0) + (o.floor ? 0 : MM(12) * smooth(0, o.ramp ?? .3, sv)) + flare * sv ** 1.4 + fold * sv ** 1.2 * (1 - Math.cos(14 * relF(a))) / 2, dir = tl.out(a);   // (o.floor: a coat's line from the chest - clothPiece hangFrom)
+      // (a taut hem only ever wider than the flared one: taut alone, the goblin girl's hem came in to her knees - narrow
+      // at the waist, her hem by the waist was narrower than her hips and legs and their flare; the trousers came through
+      // the coat in a stance, 3.0 -> 6.7 %)
+      const r = Math.max(Math.max(r0 + (rh - r0) * e * e * (3 - 2 * e), lipAt(t0j, hem, k, a) + gap, o.floor ? o.floor(t, a) + gap : 0) + (o.floor ? 0 : MM(12) * smooth(0, o.ramp ?? .3, sv)) + flare * sv ** 1.4,
+        tautAt ? tautAt(t, a) : 0) + fold * sv ** 1.2 * (1 - Math.cos(14 * relF(a))) / 2, dir = tl.out(a);   // (o.floor: a coat's line from the chest - clothPiece hangFrom)
       const LR = o.legRide, kk = CLOTH_LEG_RIDE * Math.min(1, 1.6 * sv) * (LR ? LR.back + (1 - LR.back) * (.5 + .5 * Math.cos(relF(a))) : .5 + .5 * Math.cos(relF(a))), sL = THREE.MathUtils.clamp(.5 + 4 * dir.x, 0, 1);
       // (o.legRide - a robe down the shins: below the knee more and more with the shin of its side too, and at the back with
       // the legs as well - the knee and the shin came through its front as a leg swung forward, the calf through its back)
@@ -2997,13 +3120,13 @@ function clothSkirt(acc, cols, closed, t0, o) {
 }
 // a band along a line of points on a cloth (an embroidered border): pts [{P, n, w}] in order, inward(k) the way into the
 // cloth there; bw wide, its pattern tile once across it and a tile a band's width along it
-function lineBand(acc, pts, inward, bw, lift, th, mat, role, onSurf = null) {   // onSurf(Q, n): Q laid on the surface under it
+function lineBand(acc, pts, inward, bw, lift, th, mat, role, onSurf = null, uvOf = null) {   // onSurf(Q, n): Q laid on the surface under it; uvOf(u, v): a place in an atlas
   if (pts.length < 2) return;
   const len = [0]; for (let k = 1; k < pts.length; k++) len.push(len[k - 1] + pts[k].P.distanceTo(pts[k - 1].P));
   const rows = pts.map((_, k) => k), cols = onSurf ? lin(0, 1, 5) : [0, 1];   // (across it: on a surface, in steps that follow it)
   const at = (k, j) => { const Q = pts[k].P.clone().addScaledVector(inward(k), cols[j] * bw); return onSurf && j ? onSurf(Q, pts[k].n) : Q; };
   solid(acc, rows, cols, false, (k, j, s) => at(k, j).addScaledVector(pts[k].n, lift + s * th), mat, role,
-    (k, j) => [cols[j], len[k] / bw], (k) => ({ direct: pts[k].w }));
+    (k, j) => (uvOf ? uvOf(cols[j], len[k] / bw) : [cols[j], len[k] / bw]), (k) => ({ direct: pts[k].w }));
 }
 // one cloth in several UV maps (round the torso, round each arm), each wrapping round: a face across a map's wrap or
 // between two maps had the texture's whole width across it (a smeared stripe: the cloth looked sewn of pieces). Each
@@ -3136,28 +3259,42 @@ function clothPiece(p, o) {
   // the body needs it); in front pulled back towards what is under it (CHEST_SLACK of the way: off the bust's line), behind
   // and at the sides the whole line (off the shoulder blades, not lying on the seat). The skirt then goes on along it
   let skirtFloor = null;
+  // (o.hemW - the pilot «a coat by hand», 2026-11-28: its skirt over the hips' widest and straight down to a hem so many
+  // times the waist's width, as cloth hangs taut: the hem's ellipse - its depth a third as much wider - each way round,
+  // the line on to it from what it falls from; o.corner: the hem going down to the front edges' corners, a share of the
+  // torso's length - the coat's pointed corners)
+  const hemOf = (() => {
+    if (!(o.hemW > 0)) return null;
+    const wa = (ray(waistT0, fr + D(90)) + ray(waistT0, fr - D(90))) / 2, wb = (ray(waistT0, fr) + ray(waistT0, fr + Math.PI)) / 2;
+    const A = o.hemW * wa, B = (1 + (o.hemW - 1) / 3) * wb;
+    return (a) => { const f = a - fr; return 1 / Math.sqrt((Math.sin(f) / A) ** 2 + (Math.cos(f) / B) ** 2); };
+  })();
   if (o.hangFrom === 'chest') {
     const thighs0 = ['L', 'R'].filter((sd) => PB['upleg_' + sd] && PB['leg_' + sd]).map((sd) => joint('upleg_' + sd).distanceTo(joint('leg_' + sd)));
     const tHem = crotchT(tl) - (o.hem ?? .4) * (thighs0.length ? thighs0.reduce((x, y) => x + y) / thighs0.length : .25 * H) / tl.len;
-    const NE = 36, ts = lin(waistT, tHem, NE);
+    const NE = 36, tEnd = tHem - (o.corner || 0), ts = lin(waistT, tEnd, NE);
     const own = ts.map((t) => { let row = Array.from({ length: NTH }, (_, j) => (t >= tLow ? rayH(t, j / NTH * TAU) : ray(t, j / NTH * TAU)));
       if (t < tLow) row = convexRow(row);   // (below the hips: both legs and between them, as the skirt's hull)
       const md = [...row].sort((x, y) => x - y)[NTH >> 1]; return row.map((x) => Math.min(x, 1.5 * md)); });
     const run = own.map((r) => r.slice()); for (let i = 1; i < NE; i++) for (let j = 0; j < NTH; j++) run[i][j] = Math.max(run[i][j], run[i - 1][j]);
     const env = run.map((r) => r.slice());
     for (let j = 0; j < NTH; j++) {   // the upper hull of (down from the chest, radius) from the chest's point
-      const xs = ts.map((t) => waistT - t), hull = [0];
+      const xs = ts.map((t) => waistT - t), hull = [0], vj = run.map((r) => r[j]);
+      if (hemOf) {   // (and the hem's point, its line from the chest on down to the lowest corner)
+        const xh = waistT - tHem, rh = hemOf(j / NTH * TAU);
+        vj[NE - 1] = Math.max(vj[NE - 1], vj[0] + (rh - vj[0]) * xs[NE - 1] / Math.max(1e-6, xh));
+      }
       for (let i = 1; i < NE; i++) {
         while (hull.length >= 2) { const a2 = hull[hull.length - 2], b2 = hull[hull.length - 1];
-          if ((run[b2][j] - run[a2][j]) * (xs[i] - xs[a2]) <= (run[i][j] - run[a2][j]) * (xs[b2] - xs[a2])) hull.pop(); else break; }
+          if ((vj[b2] - vj[a2]) * (xs[i] - xs[a2]) <= (vj[i] - vj[a2]) * (xs[b2] - xs[a2])) hull.pop(); else break; }
         hull.push(i);
       }
       for (let k = 0; k < hull.length - 1; k++) { const a2 = hull[k], b2 = hull[k + 1];
-        for (let i = a2; i <= b2; i++) env[i][j] = run[a2][j] + (run[b2][j] - run[a2][j]) * (xs[i] - xs[a2]) / Math.max(1e-9, xs[b2] - xs[a2]); }
+        for (let i = a2; i <= b2; i++) env[i][j] = vj[a2] + (vj[b2] - vj[a2]) * (xs[i] - xs[a2]) / Math.max(1e-9, xs[b2] - xs[a2]); }
       const fw = 1 - smooth(D(15), D(65), Math.abs((((j / NTH * TAU) - fr + 3 * Math.PI) % TAU) - Math.PI));   // (in front)
       for (let i = 0; i < NE; i++) env[i][j] = Math.max(own[i][j], env[i][j] - (env[i][j] - own[i][j]) * CHEST_SLACK * fw);
     }
-    const envAt = (t, a) => { const x = Math.max(0, Math.min(NE - 1.001, (waistT - t) / (waistT - tHem) * (NE - 1))), i = Math.floor(x), f = x - i, y = ((a / TAU) % 1 + 1) % 1 * NTH, j = Math.floor(y) % NTH, g = y - Math.floor(y), j1 = (j + 1) % NTH;
+    const envAt = (t, a) => { const x = Math.max(0, Math.min(NE - 1.001, (waistT - t) / (waistT - tEnd) * (NE - 1))), i = Math.floor(x), f = x - i, y = ((a / TAU) % 1 + 1) % 1 * NTH, j = Math.floor(y) % NTH, g = y - Math.floor(y), j1 = (j + 1) % NTH;
       return (env[i][j] * (1 - g) + env[i][j1] * g) * (1 - f) + (env[i + 1][j] * (1 - g) + env[i + 1][j1] * g) * f; };
     hangAt = envAt; skirtFloor = envAt;
   }
@@ -3328,7 +3465,7 @@ function clothPiece(p, o) {
   const thighs = ['L', 'R'].filter((sd) => PB['upleg_' + sd] && PB['leg_' + sd]).map((sd) => joint('upleg_' + sd).distanceTo(joint('leg_' + sd)));
   const thigh = (thighs.length ? thighs.reduce((x, y) => x + y) / thighs.length : .25 * H) / tl.len, t0 = crotchT(tl) - (o.hem ?? .4) * thigh;
   let grid = null;
-  if (cols.length > 3 && t0 < tMin - .02) grid = clothSkirt(acc, cols, closed, t0, { gap: MM(1) + q.gap * .02 * H, folds, slits: o.slits, ragged: o.ragged, flare: o.flare, ramp: o.ramp, points: o.points, legRide: o.legRide, floor: skirtFloor, uv: torsoUV, mat: PLATE, role: 'plate' });
+  if (cols.length > 3 && t0 < tMin - .02) grid = clothSkirt(acc, cols, closed, t0, { gap: MM(1) + q.gap * .02 * H, folds, slits: o.slits, ragged: o.ragged, flare: o.flare, ramp: o.ramp, points: o.points, legRide: o.legRide, floor: skirtFloor, hemOf, corner: o.corner, uv: torsoUV, mat: PLATE, role: 'plate' });
   if (grid) {   // from the waist down over the hips with no step (drapeOut): the body and its skirt's top rows
     const pairs = new Map();
     for (const [, k] of rim.sh.ids) pairs.set(rim.sh.out[k], rim.sh.inn[k]);
@@ -3382,7 +3519,10 @@ function clothPiece(p, o) {
     }
   }
   if (o.border) {
-    const bw = .02 * H, lift = MM(.6), bth = MM(1);
+    const bw = .02 * H * (p.tr_width ?? 100) / 100, lift = MM(.6), bth = MM(1);
+    // (trim 'runes': the bands from trimAtlas - the runes' along the edges, the lines' round the hem)
+    const runes = p.trim === 'runes', inA = (reg, x) => ATLAS_U[reg][0] + .01 + (ATLAS_U[reg][1] - ATLAS_U[reg][0] - .02) * x;
+    const uvRunes = runes ? (u, v) => [inA('runes', u), v / 4] : null, uvHem = runes ? (u, v) => [inA('hem', u), v / 4] : null;
     // the body's edge but its hem (the skirt's run) and the armholes: the front edges and the neck
     const inRun = new Set(grid ? run : []), nb = new Map();
     for (const [a, b, c] of S.tris) for (const [x, y] of [[a, b], [b, c], [c, a]]) { (nb.get(x) || nb.set(x, new Set()).get(x)).add(y); (nb.get(y) || nb.set(y, new Set()).get(y)).add(x); }
@@ -3416,17 +3556,38 @@ function clothPiece(p, o) {
         // (its way in smoothed along it: by a ragged edge it turned point by point, the band's inner edge crossed itself)
         let Wz = W;
         for (let it = 0; it < 4; it++) Wz = Wz.map((w, k) => { const v = w.clone().add(Wz[Math.max(0, k - 1)]).add(Wz[Math.min(Wz.length - 1, k + 1)]); return v.addScaledVector(pts[k].n, -v.dot(pts[k].n)).normalize(); });
-        lineBand(acc, pts, (k) => Wz[k], bw, lift, bth, TRIM, 'trim', onSurf);
+        lineBand(acc, pts, (k) => Wz[k], bw, lift, bth, TRIM, 'trim', onSurf, uvRunes);
       }
     }
     if (grid) {   // the skirt's two front edges and its hem
       const R = grid.length - 1, Ncol = grid[0].length, gp = (g) => ({ P: vx(g.o), n: vx(g.o).sub(vx(g.n)).normalize(), w: g.w });
       if (!closed) for (const [j, j2] of [[0, 1], [Ncol - 1, Ncol - 2]]) {
         const pts = grid.map((row) => gp(row[j]));
-        lineBand(acc, pts, (k) => vx(grid[k][j2].o).sub(vx(grid[k][j].o)).normalize(), bw, lift, bth, TRIM, 'trim');
+        lineBand(acc, pts, (k) => vx(grid[k][j2].o).sub(vx(grid[k][j].o)).normalize(), bw, lift, bth, TRIM, 'trim', null, uvRunes);
       }
       const hemPts = grid[R].map(gp);
-      lineBand(acc, hemPts, (k) => vx(grid[R - 1][k].o).sub(vx(grid[R][k].o)).normalize(), bw, lift * 1.5, bth, TRIM, 'trim');
+      lineBand(acc, hemPts, (k) => vx(grid[R - 1][k].o).sub(vx(grid[R][k].o)).normalize(), bw, lift * 1.5, bth, TRIM, 'trim', null, uvHem);
+      if (runes && p.tr_fringe > 0) {   // a fringe from under the hem's band on down the cloth's way (threads: the atlas's alpha)
+        const L = MM(p.tr_fringe), down = grid[R].map((g2, k) => vx(g2.o).sub(vx(grid[R - 1][k].o)).normalize());
+        const fp = hemPts.map((q2, k) => ({ ...q2, P: q2.P.clone().addScaledVector(down[k], -MM(3)) }));
+        lineBand(acc, fp, (k) => down[k], L + MM(3), lift * .5, MM(.35), TRIM, 'trim', null, (u, v) => [inA('fringe', u), v * (L + MM(3)) / MM(300)]);
+      }
+      if (runes && p.tr_lozenge > 0 && !closed) {   // a lozenge in each front corner: on the panel past the hem's and the front's bands
+        const Lz = MM(p.tr_lozenge), G = (k, j) => vx(grid[k][j].o), Nr = (k, j) => vx(grid[k][j].o).sub(vx(grid[k][j].n)).normalize();
+        for (const [j0, sg] of [[0, 1], [Ncol - 1, -1]]) {
+          // (its column: so far in along the hem from the corner; up that column from the hem - by the corner the hem slopes,
+          // up from the corner itself it lay half under the hem's band)
+          let jc = j0; for (let d = 0; d < bw * 1.2 + .62 * Lz && jc + sg >= 0 && jc + sg < Ncol; jc += sg) d += G(R, jc).distanceTo(G(R, jc + sg));
+          const C0 = G(R, jc), upD = G(Math.max(0, R - 3), jc).sub(C0).normalize(), inD = G(R, jc + sg).sub(G(R, jc - sg));
+          inD.addScaledVector(upD, -inD.dot(upD)).normalize();
+          const C = C0.clone().addScaledVector(upD, bw * 1.3 + .62 * Lz);
+          const near = (Q) => { let b2 = [R, j0], bd = Infinity; for (let k = Math.max(0, R - 12); k <= R; k++) for (let j = j0, c = 0; c < 30 && j >= 0 && j < Ncol; c++, j += sg) { const d = G(k, j).distanceToSquared(Q); if (d < bd) { bd = d; b2 = [k, j]; } } return b2; };
+          const [kw, jw] = near(C), w0 = grid[kw][jw].w, rs = lin(-.5, .5, 5);
+          const at = (i, j, s2) => { const Q = C.clone().addScaledVector(upD, rs[i] * Lz).addScaledVector(inD, rs[j] * Lz), [k2, j2] = near(Q), n2 = Nr(k2, j2);
+            return Q.addScaledVector(n2, G(k2, j2).sub(Q).dot(n2) + lift + bth + MM(.3) + s2 * MM(.35)); };
+          solid(acc, rs, rs, false, at, TRIM, 'trim', (i, j) => [inA('lozenge', j / 4), .01 + .23 * (i / 4)], () => ({ direct: w0 }));
+        }
+      }
     }
   }
   return out;
@@ -3435,7 +3596,7 @@ function tunic(p) {
   const T = TUNICS[String(p.tunic || 'tunic_shirt').replace(/^tunic_/, '')] || TUNICS.shirt;
   // (ease: a goblin's shoulder blades came out through a shirt 3 mm off them as the arms moved)
   const out = clothPiece({ ...p }, { ...T, sleeve: (p.tn_sleeve ?? 100) / 100, hem: (p.tn_hem ?? 45) / 100, ease: (p.tn_ease ?? 8) / 100 * 1.2,
-    ragged: p.tn_ragged ?? 0, folds: p.tn_folds ?? 1 });
+    ragged: p.tn_ragged ?? 0, folds: p.tn_folds ?? 1, hemW: (p.vs_hem_w ?? 0) / 100 });
   if (T.layers && out[0] && out[0].hem) skirtLayers(out[0], T.layers, p);
   return out;
 }
@@ -3461,7 +3622,8 @@ function skirtLayers(part, layers, p) {
 function vest(p) {
   const V = VESTS[String(p.vest || 'vest_embroidered').replace(/^vest_/, '')] || VESTS.embroidered;
   return clothPiece({ ...p }, { ...V, sleeve: 0, hem: (p.tn_hem ?? 25) / 100, ease: (p.tn_ease ?? 10) / 100 * .3, folds: (p.tn_folds ?? 1) * .5,
-    front: V.open ? D_(Math.max(2, (p.vs_gap ?? 34) / 2)) : D_(1.5), border: V.border, buttons: V.buttons, flare: V.flare, ramp: V.ramp });
+    front: V.open ? D_(Math.max(2, (p.vs_gap ?? 34) / 2)) : D_(1.5), border: V.border, buttons: V.buttons, flare: V.flare, ramp: V.ramp,
+    hemW: (p.vs_hem_w ?? 0) / 100, corner: V.open ? (p.vs_corner ?? 0) / 100 : 0 });
 }
 
 // ---- aprons: a smith's canvas one with a bib on straps crossed over the back and a pocket of tools, a leatherworker's
@@ -6574,6 +6736,8 @@ function buildPiece(kind, sides, p) {
   if (kind === 'belt') parts.push(...beltPiece(p));
   if (kind === 'hood') parts.push(...hood(p));
   if (kind === 'wraps') parts.push(...wraps(p));
+  // (an outer one - a coat, a capelet, a vest over a shirt: its weights from what is worn under it, layerWeights)
+  if (['vest', 'apron', 'hood'].includes(kind) && p.w_layers > 0) for (const part of parts) part.layerW = layerWeights(part.acc, MM(p.w_layers), p.w_fade ?? LAYER_W_FADE);
   if (kind === 'codpiece') parts.push(...codpiece(p));
   if (kind === 'gorget') parts.push(...gorget(p));
   if (kind === 'pelerine') parts.push(...pelerine(p));
@@ -7073,9 +7237,74 @@ function vnoise(x, y, per, s) {   // periodic value noise
 function fbm(x, y, per, oct, s) { let a = 0, w = .5, t = 0; for (let k = 0; k < oct; k++) { a += w * vnoise(x, y, per, s + k); t += w; x *= 2; y *= 2; per *= 2; w *= .5; } return a / t; }
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // a pattern tile (8 x 8 cells, seamless): height and how much light gets in (dark gaps between rings, sunk seams)
+// a border's atlas (trim 'runes' - the pilot «a coat by hand», 2026-11-28: the concept's runes cut out of it were blobs,
+// its band 25 pixels wide; drawn here as crisp strokes in its shapes): one tile, across it four strips - the runes' band
+// (two lines by its edges, a rune every two thirds of the band's width along it, six a tile), the hem's band (two
+// lines), a fringe (threads from the hem out, its alpha cut between them), a lozenge (a diamond, a star in it: its alpha
+// the strokes); red: height, green: light, blue: the thread (its colour over the band's), alpha: cut
+const ATLAS_N = 512, ATLAS_U = { runes: [0, .25], hem: [.25, .5], fringe: [.5, .75], lozenge: [.75, 1] };
+// the runes, as strokes (x across the band, y along it, 0..1): stems with branches, arrows, a lozenge with legs, crosses
+const RUNE_GLYPHS = [
+  [[[.5, 0], [.5, 1]], [[.5, .35], [.15, .05]], [[.5, .35], [.85, .05]]],
+  [[[.5, 0], [.5, 1]], [[.15, .35], [.5, 0], [.85, .35]]],
+  [[[.5, 0], [.85, .35], [.5, .7], [.15, .35], [.5, 0]], [[.5, .7], [.15, 1]], [[.5, .7], [.85, 1]]],
+  [[[.5, 0], [.5, 1]], [[.5, .1], [.85, .3]], [[.5, .4], [.85, .6]]],
+  [[[.15, .1], [.85, .9]], [[.85, .1], [.15, .9]]],
+  [[[.5, 0], [.5, 1]], [[.5, 0], [.85, .25], [.5, .5], [.85, .75], [.5, 1]]],
+  [[[.5, 0], [.5, 1]], [[.2, .35], [.8, .6]]],
+  [[[.15, 0], [.15, 1]], [[.85, 0], [.85, 1]], [[.15, 0], [.85, 1]], [[.85, 0], [.15, 1]]],
+  [[[.3, 0], [.7, .35], [.3, .65], [.7, 1]]],
+  [[[.5, 0], [.5, 1]], [[.5, .65], [.15, .95]], [[.5, .65], [.85, .95]]],
+  [[[.5, .15], [.85, .5], [.5, .85], [.15, .5], [.5, .15]], [[.5, 0], [.5, .15]], [[.5, .85], [.5, 1]]],
+];
+function trimAtlas() {
+  const N = ATLAS_N, Q = N / 4, cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const cx = cv.getContext('2d'), X = (reg, x) => (ATLAS_U[reg][0] + (ATLAS_U[reg][1] - ATLAS_U[reg][0]) * x) * N;
+  cx.fillStyle = '#000'; cx.fillRect(0, 0, N, N); cx.strokeStyle = cx.fillStyle = '#fff'; cx.lineCap = cx.lineJoin = 'round';
+  const poly = (pts, w) => { cx.lineWidth = w; cx.beginPath(); pts.forEach(([x, y], k) => (k ? cx.lineTo(x, y) : cx.moveTo(x, y))); cx.stroke(); };
+  for (const lx of [.1, .9]) poly([[X('runes', lx), -4], [X('runes', lx), N + 4]], 4);   // (the band's two lines, along it)
+  const cells = 6, ch = N / cells;
+  for (let c = 0; c < cells; c++) {   // a rune a cell, the cells along v
+    const g = RUNE_GLYPHS[(c * 5 + 2) % RUNE_GLYPHS.length], x0 = X('runes', .27), x1 = X('runes', .73), y0 = c * ch + .14 * ch, y1 = (c + 1) * ch - .14 * ch;
+    for (const pl of g) poly(pl.map(([gx, gy]) => [x0 + gx * (x1 - x0), y0 + gy * (y1 - y0)]), 6);
+  }
+  for (const lx of [.2, .5]) poly([[X('hem', lx), -4], [X('hem', lx), N + 4]], 5);   // (the hem's two lines)
+  { const c0 = X('lozenge', .5), r = Q * .42, cy = N - Q / 2;   // (the lozenge in the strip's first square from v = 0: the image's bottom, as the UVs read it)
+    poly([[c0, cy - r], [c0 + r, cy], [c0, cy + r], [c0 - r, cy], [c0, cy - r]], 7);
+    cx.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 - Math.PI / 2, rr = i % 2 ? .1 * Q : .3 * Q; cx[i ? 'lineTo' : 'moveTo'](c0 + rr * Math.cos(a), cy + rr * Math.sin(a)); } cx.closePath(); cx.fill();
+    for (const a of [1, 3, 5, 7]) { const an = a * Math.PI / 4; poly([[c0 + .33 * Q * Math.cos(an), cy + .33 * Q * Math.sin(an)], [c0 + .46 * Q * Math.cos(an), cy + .46 * Q * Math.sin(an)]], 5); } }
+  const ink = cx.getImageData(0, 0, N, N).data;
+  const h = new Float32Array(N * N), g = new Float32Array(N * N), b = new Float32Array(N * N), a = new Float32Array(N * N);
+  // the fringe's threads: from the hem out (x across the strip), one every 3 to 6 pixels along it, of their own lengths
+  const fx0 = X('fringe', 0), fx1 = X('fringe', 1), thr = [];
+  for (let y = 0, k = 0; y < N; k++) { const w = 1.2 + 1.2 * hash(k, 3, 91), L = .55 + .45 * hash(k, 5, 92); thr.push([y, w, L, .7 + .3 * hash(k, 7, 93)]); y += 3 + 3 * hash(k, 9, 94); }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, iv = ink[4 * i] / 255, u = x / N;
+    const weave = .5 + .5 * Math.sin(Math.PI * x / 2) * Math.sin(Math.PI * y / 2);   // (the band's own cloth, fine)
+    if (u < ATLAS_U.hem[1]) { b[i] = iv; h[i] = Math.max(.3 + .2 * weave, .55 + .45 * iv); g[i] = .84 + .16 * Math.max(weave, iv); a[i] = 1; }
+    else if (u < ATLAS_U.fringe[1]) {
+      const f = (x - fx0) / (fx1 - fx0);
+      let best = 0, shade = 1;
+      for (const [ty, w, L, sh] of thr) { const d = Math.min(Math.abs(y - ty), N - Math.abs(y - ty)); if (d < w && f < L) { const q = 1 - d / w; if (q > best) { best = q; shade = sh; } } }
+      if (f < .12) { best = Math.max(best, .9); shade = Math.min(shade, .85); }   // (the woven edge)
+      a[i] = best > .3 ? 1 : 0; h[i] = best; g[i] = shade * (1 - .3 * f); b[i] = 0;
+    } else { b[i] = iv; h[i] = iv; g[i] = 1; a[i] = y >= N - Q && iv > .45 ? 1 : 0; }
+  }
+  const out = document.createElement('canvas'); out.width = out.height = N;
+  const ox = out.getContext('2d'), im = ox.createImageData(N, N);
+  for (let i = 0; i < N * N; i++) { im.data[4 * i] = 255 * h[i]; im.data[4 * i + 1] = 255 * g[i]; im.data[4 * i + 2] = 255 * b[i]; im.data[4 * i + 3] = 255 * a[i]; }
+  ox.putImageData(im, 0, 0);
+  const bump = document.createElement('canvas'); bump.width = bump.height = N;
+  const bx = bump.getContext('2d'), bi = bx.createImageData(N, N);
+  for (let i = 0; i < N * N; i++) { bi.data[4 * i] = bi.data[4 * i + 1] = bi.data[4 * i + 2] = 255 * h[i]; bi.data[4 * i + 3] = 255; }
+  bx.putImageData(bi, 0, 0);
+  const tx = new THREE.CanvasTexture(bump); tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
+  return { h, g, ink: b, a, n: N, png: out.toDataURL('image/png').split(',')[1], bump: tx };
+}
 const PT = 128, patCache = new Map();
 function patternTile(kind) {
   if (patCache.has(kind)) return patCache.get(kind);
+  if (kind === 'trim_runes') { const r = trimAtlas(); patCache.set(kind, r); return r; }
   const h = new Float32Array(PT * PT), g = new Float32Array(PT * PT);
   for (let y = 0; y < PT; y++) for (let x = 0; x < PT; x++) {
     const u = x / PT * 8, v = y / PT * 8;
@@ -7152,13 +7381,15 @@ function lookTexture(spec, wear, seed, pat, n) {
     const big = fbm(u * 2, v * 2, 2, 4, seed * 7 + 1), fine = fbm(u * 14, v * 14, 14, 3, seed * 7 + 3);
     // Blender's noise keeps close to .5: the blotches stay half way to the dark, rust shows only past its threshold
     const r = smooth(r0, r0 + .08, .5 + (fine - .5) * .35), k = 4 * (y * S + x);
-    const gp = pat ? pat.g[Math.floor((v * n % 1) * PT) * PT + Math.floor((u * n % 1) * PT)] : 1;
+    const PN = pat ? pat.n || PT : PT, pi = pat ? Math.floor((v * n % 1) * PN) * PN + Math.floor((u * n % 1) * PN) : 0;
+    const gp = pat ? pat.g[pi] : 1, iv = pat && pat.ink && spec.ink ? pat.ink[pi] : 0;   // (a border's thread: its colour over the band's)
     for (let c = 0; c < 3; c++) {
-      const base = col[c] + (dark[c] - col[c]) * Math.min(1, Math.max(0, .5 + (big - .5) * .9));
-      im.data[k + c] = 255 * lin2s(Math.min(1, (base + (spot[c] - base) * r) * gp));
+      const base = col[c] + (dark[c] - col[c]) * Math.min(1, Math.max(0, .5 + (big - .5) * .9)), cl = base + (spot[c] - base) * r;
+      im.data[k + c] = 255 * lin2s(Math.min(1, (cl + (spec.ink ? spec.ink[c] - cl : 0) * iv) * gp));
     }
-    // (stubble: the hairs only - the alpha is the pattern's height, the skin seen between them)
-    im.data[k + 3] = spec.kind === 'stubble' && pat ? 255 * pat.h[Math.floor((v * n % 1) * PT) * PT + Math.floor((u * n % 1) * PT)] : 255;
+    // (stubble: the hairs only - the alpha is the pattern's height, the skin seen between them; a border's fringe, its
+    // lozenge: cut by the atlas's alpha)
+    im.data[k + 3] = spec.kind === 'stubble' && pat ? 255 * pat.h[pi] : spec.cut && pat && pat.a ? (pat.a[pi] > .5 ? 255 : 0) : 255;
   }
   cx.putImageData(im, 0, 0);
   const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.anisotropy = 4;
@@ -7361,6 +7592,7 @@ function lookSpecs(p) {   // the seven materials as Blender bakes them (blender_
     { ...metalSpec, pattern: 'mail' }, garb ? { kind: 'leather', col: cloth2, spot: scuff(cloth2), rough: .9, metal: 0, ...(weave ? { pattern: weave } : {}) } : { ...clothSpec, pattern: 'quilt' },
     p.trim === 'embroidery' ? { kind: 'leather', col: thread, spot: thread, rough: .8, metal: 0, pattern: 'embroid' }
       : p.trim === 'band' ? { kind: 'leather', col: cloth2, spot: scuff(cloth2), rough: .9, metal: 0, ...(weave ? { pattern: weave } : {}) }   // (a border of the second cloth)
+      : p.trim === 'runes' ? { kind: 'leather', col: cloth2, spot: scuff(cloth2), rough: .85, metal: 0, pattern: 'trim_runes', ink: thread, cut: true }   // (the second cloth, runes and lines in the thread over it: trimAtlas)
       : p.trim === 'leather' ? { kind: 'leather', col: leather.map((x) => x * .6), spot: scuff(leather), rough: .75, metal: 0 }
       : { kind: 'metal', col: tc, spot: spotOf(tm, tc), rough: tr, metal: tmm, bump: p.hammer * .5 },
     { kind: 'leather', col: wood.map((x) => Math.min(1, x * 1.25)), spot: wood.map((x) => x * .8), rough: .88, metal: 0 }]   // bare boards, unpainted
@@ -7397,8 +7629,8 @@ function applyLook(p, R) {
       m.bumpMap = null; m.alphaTest = 0; m.needsUpdate = true; continue;
     }
     m.normalMap = m.roughnessMap = m.metalnessMap = null;
-    m.map = lookTexture(s, p.wear, p.seed, tile, tile ? LOOK.n : 1);
-    m.alphaTest = s.kind === 'stubble' ? .5 : 0;
+    m.map = lookTexture(s, p.wear, p.seed, tile, tile && !tile.ink ? LOOK.n : 1);   // (an atlas: once over its texture)
+    m.alphaTest = s.kind === 'stubble' || s.cut ? .5 : 0;
     m.roughness = s.rough; m.metalness = s.metal;
     m.bumpMap = tile ? tile.bump : reliefTexture(s.kind, p.seed); m.bumpScale = tile ? 3 : s.kind === 'metal' ? 2.4 * (s.bump ?? .5) : .6;
     m.needsUpdate = true;
@@ -7456,18 +7688,18 @@ Object.assign(STYLES, {
   },
   // everyday clothes (GARB): each style the whole of its look, so another chosen after it leaves nothing of it
   tunic: {
-    tunic_shirt: { tunic: 'tunic_shirt', material: 'cloth', cloth: '#d6c9a8', weave: 'plain', trim: '', tn_hem: 55, tn_sleeve: 100, tn_ease: 9, tn_ragged: 0, tn_folds: 1, gap: 4, thickness: 2 },
-    tunic_short: { tunic: 'tunic_short', material: 'cloth', cloth: '#7d8a78', weave: 'plain', trim: '', tn_hem: 40, tn_sleeve: 30, tn_ease: 9, tn_ragged: 0, tn_folds: 1, gap: 4, thickness: 2 },
-    tunic_sleeveless: { tunic: 'tunic_sleeveless', material: 'cloth', cloth: '#cdbd9c', weave: 'plain', trim: '', tn_hem: 35, tn_sleeve: 0, tn_ease: 8, tn_ragged: .7, tn_folds: 1, gap: 4, thickness: 2 },
-    tunic_long: { tunic: 'tunic_long', material: 'cloth', cloth: '#5f5a3a', weave: 'twill', trim: '', tn_hem: 65, tn_sleeve: 100, tn_ease: 10, tn_ragged: 0, tn_folds: 1, gap: 4, thickness: 2.5 },
-    tunic_layered: { tunic: 'tunic_layered', material: 'cloth', cloth: '#3e2a3c', cloth2: '#3b3a3d', weave: 'twill', trim: '', tn_hem: 150, tn_sleeve: 0, tn_ease: 10, tn_ragged: .4, tn_folds: 1.1, gap: 4, thickness: 2.5 },
-    tunic_dagged: { tunic: 'tunic_dagged', material: 'cloth', cloth: '#7d8696', cloth2: '#3f5070', weave: 'twill', trim: '', tn_hem: 160, tn_sleeve: 60, tn_ease: 10, tn_ragged: .2, tn_folds: 1, gap: 4, thickness: 2.5 },
-    tunic_rolled: { tunic: 'tunic_rolled', material: 'cloth', cloth: '#7a4a2e', weave: 'twill', trim: '', tn_hem: 35, tn_sleeve: 55, tn_ease: 9, tn_ragged: 0, tn_folds: 1, gap: 4, thickness: 2.5 },
+    tunic_shirt: { tunic: 'tunic_shirt', material: 'cloth', cloth: '#d6c9a8', weave: 'plain', trim: '', tn_hem: 55, tn_sleeve: 100, tn_ease: 9, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2 },
+    tunic_short: { tunic: 'tunic_short', material: 'cloth', cloth: '#7d8a78', weave: 'plain', trim: '', tn_hem: 40, tn_sleeve: 30, tn_ease: 9, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2 },
+    tunic_sleeveless: { tunic: 'tunic_sleeveless', material: 'cloth', cloth: '#cdbd9c', weave: 'plain', trim: '', tn_hem: 35, tn_sleeve: 0, tn_ease: 8, tn_ragged: .7, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2 },
+    tunic_long: { tunic: 'tunic_long', material: 'cloth', cloth: '#5f5a3a', weave: 'twill', trim: '', tn_hem: 65, tn_sleeve: 100, tn_ease: 10, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2.5 },
+    tunic_layered: { tunic: 'tunic_layered', material: 'cloth', cloth: '#3e2a3c', cloth2: '#3b3a3d', weave: 'twill', trim: '', tn_hem: 150, tn_sleeve: 0, tn_ease: 10, tn_ragged: .4, tn_folds: 1.1, vs_hem_w: 0, gap: 4, thickness: 2.5 },
+    tunic_dagged: { tunic: 'tunic_dagged', material: 'cloth', cloth: '#7d8696', cloth2: '#3f5070', weave: 'twill', trim: '', tn_hem: 160, tn_sleeve: 60, tn_ease: 10, tn_ragged: .2, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2.5 },
+    tunic_rolled: { tunic: 'tunic_rolled', material: 'cloth', cloth: '#7a4a2e', weave: 'twill', trim: '', tn_hem: 35, tn_sleeve: 55, tn_ease: 9, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2.5 },
   },
   vest: {
-    vest_embroidered: { vest: 'vest_embroidered', material: 'cloth', cloth: '#7a3426', weave: 'herring', trim: 'embroidery', thread: '#c9903a', tn_hem: 45, tn_ease: 14, vs_gap: 34, tn_folds: 1, gap: 3, thickness: 4 },
-    vest_buttons: { vest: 'vest_buttons', material: 'cloth', cloth: '#5a5430', weave: 'herring', trim: '', tint: '#5a3a22', tn_hem: 10, tn_ease: 12, vs_gap: 4, tn_folds: 1, gap: 3, thickness: 4 },
-    vest_long: { vest: 'vest_long', material: 'cloth', cloth: '#3e5072', cloth2: '#27344c', weave: 'twill', trim: 'band', tint: '#5a3a22', tn_hem: 100, tn_ease: 14, vs_gap: 24, tn_folds: 1, gap: 3, thickness: 4 },
+    vest_embroidered: { vest: 'vest_embroidered', material: 'cloth', cloth: '#7a3426', weave: 'herring', trim: 'embroidery', thread: '#c9903a', tn_hem: 45, tn_ease: 14, vs_gap: 34, tn_folds: 1, vs_hem_w: 0, vs_corner: 0, tr_width: 100, tr_fringe: 0, tr_lozenge: 0, gap: 3, thickness: 4 },
+    vest_buttons: { vest: 'vest_buttons', material: 'cloth', cloth: '#5a5430', weave: 'herring', trim: '', tint: '#5a3a22', tn_hem: 10, tn_ease: 12, vs_gap: 4, tn_folds: 1, vs_hem_w: 0, vs_corner: 0, tr_width: 100, tr_fringe: 0, tr_lozenge: 0, gap: 3, thickness: 4 },
+    vest_long: { vest: 'vest_long', material: 'cloth', cloth: '#4b5668', cloth2: '#2c3240', thread: '#b8925a', weave: 'herring', trim: 'runes', tint: '#5a3a22', tn_hem: 100, tn_ease: 14, vs_gap: 24, tn_folds: 1, vs_hem_w: 0, vs_corner: 8, tr_width: 115, tr_fringe: 22, tr_lozenge: 30, gap: 3, thickness: 4 },
   },
   apron: {
     apron_smith: { apron: 'apron_smith', material: 'cloth', cloth: '#a8936e', weave: 'plain', tint: '#5a3a22', trim: '', ap_len: 85, ap_width: 62, ap_bib: 72, ap_bibw: 40, ap_pockets: 1, ap_tools: false, gap: 3, thickness: 4 },
@@ -7789,6 +8021,12 @@ SPEC.push(['{{js:ag.garb_group}}', ['plate', 'quilt', 'trim', 'strap'], [
   ['hd_len', 6, 30, 1, '{{js:ag.hd_len}}', '{{js:ag.hd_len_info}}', 'pc', isG('hood')],
   ['hd_point', 0, 20, 1, '{{js:ag.hd_point}}', '{{js:ag.hd_point_info}}', 'pc', isG('hood')],
   ['hd_cowl', 0, 1.6, .1, '{{js:ag.hd_cowl}}', '{{js:ag.hd_cowl_info}}', '', isG('hood')],
+  ['vs_hem_w', 0, 300, 5, '{{js:ag.vs_hem_w}}', '{{js:ag.vs_hem_w_info}}', 'pc', isG('tunic', 'vest')],
+  ['vs_corner', 0, 30, 1, '{{js:ag.vs_corner}}', '{{js:ag.vs_corner_info}}', 'pc', () => S.piece === 'vest' && S.p.vest !== 'vest_buttons'],
+  ['tr_width', 50, 200, 5, '{{js:ag.tr_width}}', '', 'pc', () => S.piece === 'vest' && !!(VESTS[String(S.p.vest || '').replace(/^vest_/, '')] || {}).border],
+  ['tr_fringe', 0, 50, 1, '{{js:ag.tr_fringe}}', '{{js:ag.tr_fringe_info}}', '', () => S.piece === 'vest' && S.p.trim === 'runes'],
+  ['tr_lozenge', 0, 60, 2, '{{js:ag.tr_lozenge}}', '{{js:ag.tr_lozenge_info}}', '', () => S.piece === 'vest' && S.p.trim === 'runes' && S.p.vest !== 'vest_buttons'],
+  ['w_layers', 0, 60, 5, '{{js:ag.w_layers}}', '{{js:ag.w_layers_info}}', '', isG('vest', 'apron', 'hood')],
   ['wr_from', 0, 60, 1, '{{js:ag.wr_from}}', '{{js:ag.wr_from_info}}', 'pc', isG('wraps')],
   ['wr_to', 50, 100, 1, '{{js:ag.wr_to}}', '', 'pc', isG('wraps')],
   ['wr_turns', 2, 10, 1, '{{js:ag.wr_turns}}', '', '', isG('wraps')],
@@ -7812,7 +8050,7 @@ const DEFAULTS = Object.assign({ gap: 8, thickness: 12, relief: .35, step: 5, ri
   tunic: 'tunic_shirt', vest: 'vest_embroidered', apron: 'apron_smith', belt: 'belt_buckle', hood: 'hood_capelet', wraps: 'wraps_cross',
   tn_hem: 45, tn_sleeve: 100, tn_ease: 8, tn_ragged: 0, tn_folds: 1, vs_gap: 34, ap_len: 70, ap_width: 65, ap_bib: 70, ap_bibw: 38, ap_pockets: 1, ap_tools: false, hem_spring: false,
   bl_at: 22, bl_width: 100, bl_pouch: true, bl_purse: false, bl_satchel: false, bl_rag: false, bl_coil: false, hd_len: 10, hd_point: 2, hd_cowl: 1,
-  wr_from: 6, wr_to: 88, wr_turns: 5, blouse: 0, weave: '', tr_ties: false, cloth2: '#8a3c30', thread: '#c9903a' }, PIECES.bracer.defaults);
+  wr_from: 6, wr_to: 88, wr_turns: 5, blouse: 0, w_layers: 30, vs_hem_w: 0, vs_corner: 0, tr_width: 100, tr_fringe: 0, tr_lozenge: 0, weave: '', tr_ties: false, cloth2: '#8a3c30', thread: '#c9903a' }, PIECES.bracer.defaults);
 // idle: no piece being made (the editor opens so: the character as it is, its worn pieces to tick) until a kind is
 // chosen or a made piece opened - a new bracer shown from the start went on beside the worn one
 const S = { piece: 'bracer', idle: true, sides: ['L', 'R'], name: '', nameTouched: false, p: { ...DEFAULTS }, armour: null };
@@ -7886,7 +8124,7 @@ function buildPanel() {
       '' : '') +
     (gi === 4 ? `<div class="row" style="margin:4px 0 6px"><span class="seg" id="matSeg"><button data-mat="" id="matOwn" title="{{js:ag.mat_own_info}}">{{js:ag.mat_own}}</button>${Object.keys(PRESETS).map((m) => `<button data-mat="${m}">${DATA.mat_labels[m]}</button>`).join('')}</span></div>` +
       `<div class="note">{{js:ag.trim}}</div><div class="row" style="margin:2px 0 6px"><span class="seg" id="trimSeg">` +
-      ['', 'brass', 'gold', 'bronze', 'steel', 'leather', 'embroidery', 'band'].map((m) => `<button data-trim="${m}"${m === 'embroidery' ? ' id="trimEmb"' : m === 'band' ? ' id="trimBand" title="{{js:ag.trim_band_info}}"' : ''}>${m === 'embroidery' ? '{{js:ag.trim_embroidery}}' : m === 'band' ? '{{js:ag.trim_band}}' : m ? DATA.mat_labels[m] : '{{js:ag.trim_none}}'}</button>`).join('') + `</span></div>` +
+      ['', 'brass', 'gold', 'bronze', 'steel', 'leather', 'embroidery', 'band', 'runes'].map((m) => `<button data-trim="${m}"${m === 'embroidery' ? ' id="trimEmb"' : m === 'band' ? ' id="trimBand" title="{{js:ag.trim_band_info}}"' : m === 'runes' ? ' id="trimRunes" title="{{js:ag.trim_runes_info}}"' : ''}>${m === 'embroidery' ? '{{js:ag.trim_embroidery}}' : m === 'band' ? '{{js:ag.trim_band}}' : m === 'runes' ? '{{js:ag.trim_runes}}' : m ? DATA.mat_labels[m] : '{{js:ag.trim_none}}'}</button>`).join('') + `</span></div>` +
       `<div class="row"><span class="note">{{js:ag.leather}}</span><input type="color" id="i_tint"><span class="note" style="margin-left:8px">{{js:ag.cloth}}</span><input type="color" id="i_cloth"></div>` +
       `<div class="row" id="r_garbcols"><span class="note" title="{{js:ag.cloth2_info}}">{{js:ag.cloth2}}</span><input type="color" id="i_cloth2"><span class="note" style="margin-left:8px" id="l_thread">{{js:ag.thread}}</span><input type="color" id="i_thread"></div>` +
       `<div class="row" style="margin-top:6px"><span class="note">{{js:ag.texture}}</span><select id="i_tex"><option>512</option><option>1024</option><option>2048</option></select>` +
@@ -8033,7 +8271,7 @@ function syncPanel() {
     $('r_weave').hidden = !((g || S.piece === 'trousers') && S.p.material === 'cloth');
     for (const b of $('weaveSeg').children) b.classList.toggle('on', b.dataset.weave === (S.p.weave || ''));
     $('r_garbcols').hidden = !g; $('i_cloth2').value = S.p.cloth2 || '#8a3c30'; $('i_thread').value = S.p.thread || '#c9903a';
-    $('i_thread').hidden = $('l_thread').hidden = S.p.trim !== 'embroidery'; $('trimEmb').hidden = $('trimBand').hidden = !g; }
+    $('i_thread').hidden = $('l_thread').hidden = !['embroidery', 'runes'].includes(S.p.trim); $('trimEmb').hidden = $('trimBand').hidden = $('trimRunes').hidden = !g; }
   $('r_s_elbow').hidden = S.piece !== 'shield' || !S.p.s_hand; $('i_s_elbow').checked = S.p.s_elbow !== false;
   $('nodeBox').hidden = !['shield', 'rondel', 'ailette'].includes(S.piece); $('nodeNote').textContent = S.piece === 'shield' ? '{{js:ag.node}}' : '{{js:ag.node_rondel}}';
   for (const b of $('gizmoSeg').children) b.classList.toggle('on', b.dataset.g === gizmoMode);
@@ -8916,6 +9154,7 @@ window.agItem = () => ({ item: itemName(), touched: S.nameTouched, shield: S.p.s
   shown: [...WORN.entries()].filter(([, w]) => w.on && w.root && w.root.visible).map(([k]) => k), brush: PINCH.on });   // (the tests)
 window.agStale = () => staleList().map((x) => x.item);   // (the tests: what «Rebuild by layers» would make again)
 window.agBones = (re) => { const out = {}; for (const part of parts) { const a = part.acc; for (let i = 0; i < a.bi.length; i++) if (a.bw[i] > .05) { const n = boneNames[a.bi[i]]; if (!re || new RegExp(re).test(n)) out[n] = (out[n] || 0) + 1; } } return out; };   // for the tests: vertices per bone
+window.agLayerW = () => parts.map((x) => x.layerW ?? null);   // for the tests: the share of the cloth's points matched to the layer under it
 window.agNaN = () => ({ parts: parts.map((x) => [x.acc.v.length / 3, x.acc.v.filter((v) => !Number.isFinite(v)).length, Math.max(...x.acc.f.flat())]), meshes: pieceGroup.children.map((m) => [m.userData.part, m.geometry.attributes.position.count, [...m.geometry.attributes.position.array].filter((v) => !Number.isFinite(v)).length]) });   // for the tests
 window.agClothPierce = () => {   // for the tests: the arms' skin with the cloth between it and the bone (an arm through the cloth)
   if (!cloth) return null;
@@ -9727,7 +9966,7 @@ function payload() {   // every part in one mesh: positions (glTF axes), faces (
   return { v: b64(Float32Array.from(v)), uv: b64(Float32Array.from(uv)), n: b64(Uint8Array.from(sizes)), f: b64(Uint32Array.from(f)),
     m: b64(Uint8Array.from(m)), g: b64(Uint16Array.from(g)), bi: b64(Uint16Array.from(bi)), bw: b64(Float32Array.from(bw)), bones: boneNames,
     mats: LOOK.specs, patterns: { mail: patternTile('mail').png, quilt: patternTile(quiltTile(S.p)).png, hair: patternTile('hair').png, stubble: patternTile('stubble').png,
-      embroid: patternTile('embroid').png, ...Object.fromEntries(['plain', 'twill', 'herring'].map((k) => ['weave_' + k, patternTile('weave_' + k).png])) }, pattern_unit: LOOK.U,
+      embroid: patternTile('embroid').png, ...(S.p.trim === 'runes' ? { trim_runes: patternTile('trim_runes').png } : {}), ...Object.fromEntries(['plain', 'twill', 'herring'].map((k) => ['weave_' + k, patternTile('weave_' + k).png])) }, pattern_unit: LOOK.U,
     radius: parts.reduce((s, x) => s + x.R, 0) / parts.length, over_clothes: parts.some((x) => x.loose), paint: paintPayload(),
     cloth: (parts.find((x) => x.cloth) || {}).cloth || null,   // (cloth on chains: its cuts, belt, rules)
     // hair, a beard: what they hide is the skin under their base, as on screen (the body's own rule took the ears the
