@@ -640,7 +640,7 @@ def set_normals(src_glb, out_glb):
 # ------------------------------------------------------------------ A: the pictures projected
 def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, prio=None, delight_k=0.0, pins=None,
             cams=None, mr_smooth=True, detail=0.7, log=None, skin_warp=None, brush=None, face=None, seam=0.06, ai=None,
-            brush3d=None, level=True,
+            brush3d=None, level=True, fields=None, ear_fids=None,
             seam_pow=2.0):
     """pics: {view: path or ("flip", path)}; cams: {view: (s, tx, ty)} already fitted (else fitted here);
     pins: {view: [(sx, sy, dx, dy), ...]}. -> info {views: {view: {iou, cam, ...}}, seconds, coverage}"""
@@ -685,6 +685,7 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
     acc_c = np.zeros((len(Tx["idx"]), 3)); acc_w = np.zeros(len(Tx["idx"]))
     per_view = []
     feat = None   # (how much each texel is a feature the face field moved: the other views leave it to the front)
+    is_ear = None
     info = {"views": {}, "sharp": sharp, "delight": delight_k}
     hint = None
     for v in views:
@@ -710,11 +711,24 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
         if flip and not vp and (pins or {}).get("left" if v == "right" else "right"):
             Wp = a.shape[1]   # the mirrored side: the other side's pins mirrored with its picture
             vp = [(Wp - sx, sy, Wp - dx, dy) for sx, sy, dx, dy in pins["left" if v == "right" else "right"]]
-        if v == "front" and face is not None:   # (the face fitted by its points, then the pins over it)
-            # (even where the front sees it badly - a nose wing's side: the skin round fills it, not a side's nostril)
-            feat = field_at(face, xy, "R")
-            xy = reads(xy, face, vp)
+        ffv = (fields or {}).get(v)
+        if ffv is None and v == "front" and face is not None:
+            ffv = [face]
+        if ffv:   # (the face fitted by its points, the ears moved whole, then the pins over them)
+            if v == "front":   # (even where the front sees it badly - a nose wing's side: the skin round fills it)
+                feat = field_at(ffv, xy, "R")
+            xy = reads(xy, ffv, vp)
             w = w * smoothstep(0.3, 0.9, sample(a.astype(np.float32), xy))   # (moved onto the background: not painted)
+            for f_ in ffv:   # (the picture's ear paints the model's ear only: no ear printed on the head round it)
+                em = f_.get("ear_mask") if isinstance(f_, dict) else None
+                if em is not None and ear_fids is not None:
+                    if is_ear is None:
+                        is_ear = np.isin(Tx["fid"], ear_fids)
+                    ix = np.clip((xy[:, 0] / 4).astype(int), 0, em.shape[1] - 1)
+                    iy = np.clip((xy[:, 1] / 4).astype(int), 0, em.shape[0] - 1)
+                    w = w * np.where(is_ear, 1.0, 1.0 - em[iy, ix])
+                    if f_.get("ear_off"):   # (the model's ear seen edge on here: the other views paint it)
+                        w = np.where(is_ear, 0.0, w)
         elif vp:
             xy = xy + pin_field(vp)(xy)
         if feat is not None and v != "front":
@@ -780,6 +794,9 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
     if only is not None and len(only) > 4 and (only[4] > 0).any():
         final = blend_membrane(M, Tx, final, only[4])
         info["blend"] = int((only[4] > 0).sum())
+    if only is not None and len(only) > 5 and only[5]:   # (the stamp: the skin there copied as it is)
+        final = clone_apply(final, pos0, nrm0, only[5])
+        info["clone"] = int(sum(len(c[0]) for c in only[5]))
     img = np.zeros((R * R, 3), np.uint8)
     img[Tx["idx"]] = rgb(final)
     mask = np.zeros(R * R, bool); mask[Tx["idx"]] = True
@@ -1067,6 +1084,7 @@ def defaults(info: dict, pics: dict, has_raw: bool) -> dict:
     char = cat in ("character", "creature")
     return {"project": True, "mirror": cat == "character", "sharp": 4.0, "delight": 0.0, "face": char,
             "sym": "auto" if cat == "character" else "off", "relief": bool(has_raw), "seam": 0.06, "level": True,
+            "unshade": 0.0,
             "codex_missing": [v for v in VIEWS if v not in pics and not (v == "right" and "left" in pics and char)
                               and not (v == "left" and "right" in pics and char)] if char else []}
 
@@ -1114,7 +1132,7 @@ FACE_FEAT = {
     "oval": [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149,
              150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109],
 }
-FACE_VERSION = 6   # (the field's recipe: a change makes the cached fields old)
+FACE_VERSION = 7   # (the field's recipe: a change makes the cached fields old)
 
 
 def facemark_paths(cfg):
@@ -1237,8 +1255,12 @@ def face_field(A, B, W, H, step=2):
 
 
 def field_at(ff, q, what="D"):
-    """the face field's displacement ("D", (n, 2)) or feature strength ("R", (n,)) at picture points q; 0 off its grid"""
+    """the face field's displacement ("D", (n, 2)) or feature strength ("R", (n,)) at picture points q; 0 off its grid.
+    ff may be a list of fields (the face's and the ears'): their displacements add up, the strength is the largest."""
     from scipy.ndimage import map_coordinates
+    if isinstance(ff, (list, tuple)):
+        parts = [field_at(f, q, what) for f in ff]
+        return np.sum(parts, 0) if what == "D" else np.max(parts, 0)
     x0, y0, st, nx, ny = ff["grid"]
     q = np.asarray(q, float)
     gx, gy = (q[:, 0] - x0) / st - 0.5, (q[:, 1] - y0) / st - 0.5
@@ -1309,9 +1331,193 @@ def face_fit(d: Path, st: dict, base: Path, pic: str, cam, cfg, M=None):
     B = pb[:, :2] / k + box[:2]
     ff = face_field(A, B, W, H)
     np.savez_compressed(npz, grid=np.asarray(ff["grid"]), D=ff["D"], R=ff["R"])
-    st["face"] = {"key": key, "found": True, "features": ff["features"]}
+    fm3 = {}   # (the face model's eyes, nose tip and chin on the model: landmarks' first guesses)
+    for n, q in (("eye_R", B[FACE_FEAT["eye_R"]].mean(0)), ("eye_L", B[FACE_FEAT["eye_L"]].mean(0)), ("nose_tip_C", B[1]),
+                 ("chin_C", B[152])):
+        p3 = unproject(M, "front", cam, float(q[0]), float(q[1]), W, H)
+        if p3 is not None:
+            fm3[n] = [round(float(x), 5) for x in p3]
+    st["face"] = {"key": key, "found": True, "features": ff["features"], "marks3d": fm3}
     save_state(d, st)
     return ff
+
+
+def ear_field(M, view, cam, W, H, ears, m3, pic_marks, base_ff=None, step=3):
+    """A view's ears moved whole: for each ear whose landmarks (tip, hole, base) are set on this picture, the model's
+    ear drawn by the view's camera goes by one similarity (shift, turn within 25 degrees, scale within 25 %; one mark:
+    a shift) onto the picture's ear; the skin round it stretches (a membrane, at rest 1.2 ear sizes away). Over base_ff
+    (the face's field) so that the sum is exactly the ear's move. -> a field (grid, D, R = 0) with "ear_mask": where the
+    picture's ears are (H/4 x W/4, the model's ear moved onto the picture, grown a little) - those pixels paint only the
+    model's ears - or None"""
+    import scipy.sparse as sps
+    from scipy.ndimage import binary_dilation, distance_transform_edt
+    from scipy.sparse.linalg import spsolve
+    P2, z = project_pts(M["V"], view, cam)
+    pieces = []
+    mask = np.zeros(((H + 3) // 4, (W + 3) // 4), np.float32)   # (how much a pixel is the picture's ear: 0..1)
+    info = {}
+    for s_, fids in (ears or {}).items():
+        names = [f"{p_}_{s_}" for p_ in EAR_MARKS]
+        pairs = [(mark_model_2d(m3[n], view, cam), pic_marks[n]) for n in names
+                 if n in m3 and n in pic_marks and mark_in_view(n, view)]
+        if not pairs or not len(fids):
+            continue
+        Bm = np.asarray([a_ for a_, _ in pairs], float)
+        Ap = np.asarray([b_ for _, b_ in pairs], float)
+        vid = np.unique(M["F"][fids])
+        if len(pairs) >= 2:
+            sc, R, t = _similarity(Bm, Ap, smax=0.25, rmax=25.0)
+            # the model's ear seen another way than the picture's (a side view of ears that stick out: the model's
+            # edge on, the picture's flat): no move fits - the ear is left where it is (the other views paint it) and
+            # the picture's ear, a band along its landmarks, paints no head
+            sf = _similarity(Bm, Ap, smax=50.0, rmax=180.0)[0]
+            res = float(np.linalg.norm((sc * (R @ Bm.T)).T + t - Ap, axis=1).mean())
+            spread = float(np.linalg.norm(Ap - Ap.mean(0), axis=1).max())
+            if not (0.6 <= sf <= 1.6) or res > 0.5 * max(spread, 8.0):
+                fl = _ear_pic_mask([pic_marks[n] for n in names if n in pic_marks and mark_in_view(n, view)], W, H)
+                if fl is not None:
+                    mask = np.maximum(mask, fl[0])
+                    info[s_] = {"flat": True, "band": fl[1], "fit": round(res, 1), "free_scale": round(float(sf), 2)}
+                continue
+        else:
+            sc, R, t = 1.0, np.eye(2), Ap[0] - Bm[0]
+        size = float(np.ptp(P2[vid], axis=0).max())
+        pieces.append({"side": s_, "s": sc, "R": R, "t": t, "fids": fids, "size": max(size, 4.0),
+                       "lo": P2[vid].min(0), "hi": P2[vid].max(0)})
+    if not pieces:
+        if not (mask > 0).any():
+            return None
+        return {"grid": [0, 0, max(W, H), 2, 2], "D": np.zeros((2, 2, 2), np.float32), "R": np.zeros((2, 2), np.float32),
+                "ear_mask": mask, "ear_off": True, "ears": info}
+    lo = np.min([p_["lo"] - 1.3 * p_["size"] for p_ in pieces], 0)
+    hi = np.max([p_["hi"] + 1.3 * p_["size"] for p_ in pieces], 0)
+    x0, y0 = int(max(0, lo[0])), int(max(0, lo[1]))
+    x1, y1 = int(min(W, hi[0])), int(min(H, hi[1]))
+    nx, ny = max(2, (x1 - x0) // step), max(2, (y1 - y0) // step)
+    Q2 = (P2 - [x0, y0]) / step
+    foot = np.zeros((ny, nx), bool)
+    val = np.zeros((ny, nx, 2))
+    near = np.full((ny, nx), np.inf)
+    GX, GY = np.meshgrid(np.arange(nx) * step + x0 + step / 2, np.arange(ny) * step + y0 + step / 2)
+    Q = np.stack([GX.ravel(), GY.ravel()], 1)
+    base_d = field_at(base_ff, Q).reshape(ny, nx, 2) if base_ff is not None else np.zeros((ny, nx, 2))
+    for p_ in pieces:
+        fid, _, _ = raster(Q2, M["F"][p_["fids"]], nx, ny, z=z, grow=0.0)
+        f = binary_dilation(fid >= 0, iterations=2)
+        tq = (p_["s"] * (p_["R"] @ Q.T)).T + p_["t"]
+        v_ = (tq - Q).reshape(ny, nx, 2) - base_d
+        val[f] = v_[f]
+        foot |= f
+        dist = distance_transform_edt(~f) * step / p_["size"]
+        near = np.minimum(near, dist)
+        # where the picture's ear is: the model's ear moved by its similarity, drawn at a quarter
+        Pm = ((p_["s"] * (p_["R"] @ P2.T)).T + p_["t"]) / 4
+        fm, _, _ = raster(Pm, M["F"][p_["fids"]], mask.shape[1], mask.shape[0])
+        mask = np.maximum(mask, binary_dilation(fm >= 0, iterations=2).astype(np.float32))
+        info[p_["side"]] = {"scale": round(float(p_["s"]), 3), "turn": round(float(np.degrees(np.arctan2(p_["R"][1, 0], p_["R"][0, 0]))), 1),
+                            "shift": [round(float(x), 1) for x in p_["t"]]}
+    fixed = foot | (near > 1.2)
+    if base_ff is not None:   # (the face's features stay where the face's field puts them: the ears' move stretches
+        # only the skin between - else it spreads over the whole face and the face slides with the ears)
+        feat = field_at(base_ff, Q, "R").reshape(ny, nx) > 0.02
+        feat = binary_dilation(feat, iterations=max(1, int(round(6 / step)))) & ~foot
+        fixed |= feat
+        val[feat] = 0.0
+    fl = fixed.ravel()
+    vv = val.reshape(-1, 2)
+    idx = np.arange(nx * ny).reshape(ny, nx)
+    free = np.nonzero(~fl)[0]
+    if len(free):
+        pos = -np.ones(nx * ny, np.int64)
+        pos[free] = np.arange(len(free))
+        rows, cols, data = [], [], []
+        rhs = np.zeros((len(free), 2))
+        fy, fx = np.divmod(free, nx)
+        r_ = np.arange(len(free))
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            ny_, nx_ = fy + dy, fx + dx
+            ok = (ny_ >= 0) & (ny_ < ny) & (nx_ >= 0) & (nx_ < nx)
+            nb = np.where(ok, idx[np.clip(ny_, 0, ny - 1), np.clip(nx_, 0, nx - 1)], 0)
+            rows.append(r_[ok]); cols.append(r_[ok]); data.append(np.ones(int(ok.sum())))
+            nf = ok & ~fl[nb]
+            rows.append(r_[nf]); cols.append(pos[nb[nf]]); data.append(-np.ones(int(nf.sum())))
+            fxd = ok & fl[nb]
+            np.add.at(rhs, r_[fxd], vv[nb[fxd]])
+        Lm = sps.csr_matrix((np.concatenate(data), (np.concatenate(rows), np.concatenate(cols))), shape=(len(free), len(free)))
+        vv[free] = np.stack([spsolve(Lm, rhs[:, 0]), spsolve(Lm, rhs[:, 1])], 1)
+    return {"grid": [x0, y0, step, nx, ny], "D": vv.reshape(ny, nx, 2).astype(np.float32),
+            "R": np.zeros((ny, nx), np.float32), "ear_mask": mask, "ears": info,
+            "ear_off": any(x.get("flat") for x in info.values())}
+
+
+def _ear_pic_mask(pics_, W, H):
+    """where a picture's ear is when the model's ear is seen another way in that view: a band along the picture's ear
+    landmarks (tip -> hole -> base), 0.35 of the ear's length wide each way, its edge soft (full to 0.75 of that,
+    nothing past 1.25: no line where the picture stops painting) - it follows the landmarks the user set, so what it
+    covers is plain -> (mask H/4 x W/4 float 0..1, the band's half width in px) or None"""
+    A = np.asarray(pics_, float)
+    if len(A) < 2:
+        return None
+    ln = float(max(np.linalg.norm(A[0] - A[-1]), np.linalg.norm(A - A.mean(0), axis=1).max() * 2, 8.0))
+    rad = 0.35 * ln
+    hq = ((H + 3) // 4, (W + 3) // 4)
+    GX, GY = np.meshgrid(np.arange(hq[1]) * 4 + 2.0, np.arange(hq[0]) * 4 + 2.0)
+    Q = np.stack([GX.ravel(), GY.ravel()], 1)
+    dist = np.full(len(Q), np.inf)
+    for p0, p1 in zip(A[:-1], A[1:]):
+        e = p1 - p0
+        tt = np.clip(((Q - p0) @ e) / max(float(e @ e), 1e-9), 0, 1)
+        dist = np.minimum(dist, np.linalg.norm(Q - (p0 + tt[:, None] * e), axis=1))
+    m = np.clip((1.25 * rad - dist) / (0.5 * rad), 0, 1).reshape(hq).astype(np.float32)
+    return (m, round(rad, 1)) if (m > 0).any() else None
+
+
+def view_marks(st: dict, v: str, pics: dict, mirror: bool, sizes: dict) -> dict:
+    """a view's landmarks set on its picture {name: [x, y]}; a mirrored side takes the other side's, mirrored"""
+    if v in pics:
+        return dict((st.get("marks") or {}).get(v) or {})
+    o = "left" if v == "right" else "right"
+    if mirror and v in ("left", "right") and o in pics and o in sizes:
+        Wp = sizes[o][0]
+        return {mirror_name(n): [Wp - q[0], q[1]] for n, q in ((st.get("marks") or {}).get(o) or {}).items()}
+    return {}
+
+
+def view_fields(d, st, base, info, cat, cfg, pics, cams, M=None, mirror=False):
+    """every view's field: the front's face (when «Face by its points» is on) and each view's rigid ears (when its ear
+    landmarks are set) -> ({view: list of fields}, the ears' face ids or None)"""
+    out = {}
+    face = _face_on(d, st, base, info, cat, cfg, pics, cams, M)
+    if face is not None:
+        out["front"] = [face]
+    c = info.get("category") or cat
+    if c not in ("character", "creature") or not (st.get("options") or {}).get("ears_rigid", True):
+        return out, None
+    st = load_state(d)
+    m3 = st.get("marks3d") or {}
+    if not any(n.startswith(EAR_MARKS) for n in m3):
+        return out, None
+    M = M or load(base)
+    try:
+        ep = ears_state(d, st, base, M)
+    except Exception:  # noqa: BLE001  (no ears found: nothing to move)
+        ep = None
+    if not ep:
+        return out, None
+    faces = ep[1]
+    sizes = {v: Image.open(x["path"]).size for v, x in pics.items()}
+    for v in ORDER:
+        if v not in cams:
+            continue
+        pm = view_marks(st, v, pics, mirror, sizes)
+        if not any(n.startswith(EAR_MARKS) for n in pm):
+            continue
+        W, H = sizes.get(v) or sizes.get("left" if v == "right" else "right")
+        ef = ear_field(M, v, cams[v], W, H, faces, m3, pm, base_ff=(out.get(v) or [None])[0])
+        if ef is not None:
+            out.setdefault(v, []).append(ef)
+    ear_fids = np.concatenate([f for f in faces.values()]) if faces else None
+    return out, ear_fids
 
 
 def _face_on(d, st, base, info, cat, cfg, pics, cams, M=None):
@@ -1329,9 +1535,25 @@ def _face_on(d, st, base, info, cat, cfg, pics, cams, M=None):
 
 
 def face_for_editor(ff, k=4):
-    """the face field for the pins editor: every k-th cell (the editor interpolates), offsets to 0.1 px"""
+    """the face field for the pins editor: every k-th cell (the editor interpolates), offsets to 0.1 px; a list of
+    fields (the face's and the ears') resampled onto one grid over them all"""
     if ff is None:
         return None
+    if isinstance(ff, (list, tuple)):
+        ff = [f for f in ff if np.any(f["D"])]   # (an ear found but not moved: nothing to show)
+        if not ff:
+            return None
+        if len(ff) == 1:
+            return face_for_editor(ff[0], k)
+        boxes = [(f["grid"][0], f["grid"][1], f["grid"][0] + f["grid"][2] * f["grid"][3], f["grid"][1] + f["grid"][2] * f["grid"][4])
+                 for f in ff]
+        x0, y0 = min(b_[0] for b_ in boxes), min(b_[1] for b_ in boxes)
+        x1, y1 = max(b_[2] for b_ in boxes), max(b_[3] for b_ in boxes)
+        st_ = 2 * k
+        GX, GY = np.meshgrid(np.arange(x0, x1, st_) + st_ / 2, np.arange(y0, y1, st_) + st_ / 2)
+        D = field_at(ff, np.stack([GX.ravel(), GY.ravel()], 1)).reshape(GX.shape[0], GX.shape[1], 2)
+        return {"x0": int(x0), "y0": int(y0), "step": st_, "k": 1, "nx": int(D.shape[1]), "ny": int(D.shape[0]),
+                "d": [round(float(v), 1) for v in D.ravel()]}
     x0, y0, st, nx, ny = ff["grid"]
     D = ff["D"][::k, ::k]
     return {"x0": x0, "y0": y0, "step": st, "k": k, "nx": int(D.shape[1]), "ny": int(D.shape[0]),
@@ -1389,18 +1611,33 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
             except Exception as e:  # noqa: BLE001  (no face fit: the projection goes on as before)
                 say(f"face: {e}")
             st["face"] = load_state(d).get("face")
+        _marks3d(st, base, M, info.get("category") or cat)   # (the face's own landmarks, now found)
+        save_state(d, st)
         sizes = {v: Image.open(x["path"]).size for v, x in pics.items()}
+        fields, ear_fids = view_fields(d, {**st, "options": {**(st.get("options") or {}), **opts}}, base, info, cat, cfg,
+                                       pics, cams, M, bool(opts.get("mirror")))
         a_info = project(base, d / "step_a.glb", {v: x["path"] for v, x in pics.items()}, mirror=bool(opts.get("mirror")),
                          sharp=float(opts.get("sharp", 4.0)), delight_k=float(opts.get("delight", 0.0)),
                          seam=float(opts.get("seam", 0.06)), level=bool(opts.get("level", True)),
-                         pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, bool(opts.get("mirror")), sizes),
-                         cams=cams, skin_warp=skin_warp_of(d, st, base), brush=brush_of(d, st, base, M), face=face,
-                         ai=skin_ai_of(d, st, base, M), brush3d=st.get("brush3d") or None)
+                         pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, bool(opts.get("mirror")), sizes,
+                                        fields),
+                         cams=cams, skin_warp=skin_warp_of(d, st, base), brush=brush_of(d, st, base, M), fields=fields,
+                         ear_fids=ear_fids, ai=skin_ai_of(d, st, base, M), brush3d=st.get("brush3d") or None)
         a_info["face"] = bool(face)
+        a_info["ears"] = {v: [f_.get("ears") for f_ in fs if isinstance(f_, dict) and f_.get("ears")] for v, fs in fields.items()}
         a_info["marks"] = sum(len(v) for v in (st.get("marks") or {}).values())
         secs["project"] = round(time.time() - t, 1)
         steps.append("project")
         cur = d / "step_a.glb"
+    k_un = float(opts.get("unshade", 0.0) or 0.0)
+    un_info = None
+    if k_un > 0:   # (the light baked into the texture taken out: the game's light gives its own)
+        say("unshade")
+        t = time.time()
+        un_info = unshade_glb(cur, d / "step_u.glb", strength=k_un, log=say)
+        cur = d / "step_u.glb"
+        secs["unshade"] = round(time.time() - t, 1)
+        steps.append("unshade")
     bl = []
     if opts.get("relief") and engine_of(info) == "hunyuan" and raw_mesh_of(info):
         say("D")
@@ -1436,7 +1673,7 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
     except Exception as e:  # noqa: BLE001  (an icon is not worth failing the step)
         say(f"icon: {e}")
     secs["total"] = round(time.time() - t0, 1)
-    summary = {"steps": steps, "seconds": secs, "views": {v: x["kind"] for v, x in pics.items()},
+    summary = {"steps": steps, "seconds": secs, "views": {v: x["kind"] for v, x in pics.items()}, "unshade": un_info,
                "when": time.strftime("%Y-%m-%d %H:%M")}
     if opts.get("project", True) and pics:
         summary["fit"] = {v: (st.get("cams") or {}).get(v, {}).get("iou") for v in a_info["views"]}
@@ -1646,7 +1883,8 @@ def skin_guide(xyz, nrm, sp):
     return Image.fromarray(img, "RGBA")
 
 
-def skin_pictures(M, xyz, nrm, sp, pics, cams, pins, sharp=4.0, prio=None, brush=None, wrap=False, face=None,
+def skin_pictures(M, xyz, nrm, sp, pics, cams, pins, sharp=4.0, prio=None, brush=None, wrap=False, face=None, fields=None,
+                  ear_pts=None,
                   layers=None):
     """the pictures as the projection lays them, drawn on the skin (with the picture pins and landmarks): what the skin
     pins then move. brush: this skin's (only, clone) masks (brush_masks), shown as the projection will take them.
@@ -1671,6 +1909,7 @@ def skin_pictures(M, xyz, nrm, sp, pics, cams, pins, sharp=4.0, prio=None, brush
             P[idx], Nn[idx] = Pn[good], Nb[good]
     acc = np.zeros((len(P), 3)); ws = np.zeros(len(P)); cover = np.zeros(len(P))
     feat = None
+    is_ear = None
     for v in sorted(pics, key=lambda x: ORDER.index(x) if x in ORDER else len(ORDER)):   # (the front first)
         pic = pics[v]
         if v not in cams:
@@ -1684,10 +1923,25 @@ def skin_pictures(M, xyz, nrm, sp, pics, cams, pins, sharp=4.0, prio=None, brush
         w, xy = view_weights(Tx, v, cam, zb, a)
         if only_k is not None:
             w = np.where((only_k[0] < 0) | (only_k[0] == VCODE[v]), w, w * (1 - only_k[1]))
-        if v == "front" and face is not None:   # (as project(): the face fitted by its points, the pins over it)
-            feat = field_at(face, xy, "R")
-            xy = reads(xy, face, (pins or {}).get(v))
+        ffv = (fields or {}).get(v)
+        if ffv is None and v == "front" and face is not None:
+            ffv = [face]
+        if ffv:   # (as project(): the face fitted by its points, the ears moved whole, the pins over them)
+            if v == "front":
+                feat = field_at(ffv, xy, "R")
+            xy = reads(xy, ffv, (pins or {}).get(v))
             w = w * smoothstep(0.3, 0.9, sample(a.astype(np.float32), xy))
+            for f_ in ffv:   # (a picture's ear paints the model's ear only)
+                em = f_.get("ear_mask") if isinstance(f_, dict) else None
+                if em is not None and ear_pts is not None and len(ear_pts):
+                    if is_ear is None:
+                        from scipy.spatial import cKDTree
+                        is_ear = cKDTree(ear_pts).query(P, k=1)[0] < 0.004 * float(np.ptp(M["V"][:, 1]))
+                    ix = np.clip((xy[:, 0] / 4).astype(int), 0, em.shape[1] - 1)
+                    iy = np.clip((xy[:, 1] / 4).astype(int), 0, em.shape[0] - 1)
+                    w = w * np.where(is_ear, 1.0, 1.0 - em[iy, ix])
+                    if f_.get("ear_off"):
+                        w = np.where(is_ear, 0.0, w)
         elif (pins or {}).get(v):
             xy = xy + pin_field(pins[v])(xy)
         if feat is not None and v != "front":
@@ -2528,7 +2782,9 @@ def set_brush(cat: str, stem: str, cfg: dict, view: str, strokes: list) -> dict:
 
 # ------------------------------------------------------------------ the brush on the model itself
 # Strokes painted on the model in 3D (st["brush3d"]: [{"kind": "only", "view": ..., "pts": [[x, y, z, r], ...]},
-# {"kind": "tone", "rgb": [r, g, b], "pts": ...}, {"kind": "blend", "pts": ...}] in the model's own coordinates, as model_improve.load reads it and the
+# {"kind": "tone", "rgb": [r, g, b], "pts": ...}, {"kind": "blend", "pts": ...}, {"kind": "clone", "pts": ...,
+# "src": [[x, y, z, nx, ny, nz, dab nx, ny, nz], ...]} - the stamp, the skin at the source copied as it is, its
+# directions on the surface carried from the dab to the source] in the model's own coordinates, as model_improve.load reads it and the
 # viewer shows it): the same «only this picture» and «tone from here» as on the skins, a texel taking a stroke when it
 # lies within r of one of its points (a soft edge over the outer third; a later stroke wins). No skin needed: they work
 # the same on the head, the ears, the body and across the skins' seams.
@@ -2604,6 +2860,87 @@ def seam_level(M, Tx, per_view, lam=3.0, mu=1e-3, mu_front=0.05, t=0.05):
     return out
 
 
+def unshade_glb(src_glb, out_glb, strength=1.0, log=None) -> dict:
+    """The light baked into a texture taken out (the source picture's light: a bright forehead, dark eye sockets, a
+    shadow under the nose and the chin - the game's light then adds it a second time). The texture's broad luminance
+    (linear, blurred over 1 % of the height on the mesh) is fitted, in logs, by the geometry - the surface's direction
+    (spherical harmonics up to the second degree) and its hollowness at two scales (a vertex against its smoothed
+    place, along the normal) - plus one level per colour region (k-means on the blurred chroma: skin, cloth, eyes);
+    what the geometry explains is shading and is divided out (strength x), each region's mean kept. The colour and the
+    fine detail stay. -> info"""
+    import scipy.sparse as sp_
+    from scipy.cluster.vq import kmeans2
+    say = log or (lambda *_: None)
+    M = load(src_glb)
+    if M["tex"] is None:
+        raise RuntimeError("the model has no colour texture")
+    H0, W0 = M["tex"].shape[:2]
+    Tx = texels(M, W0, H0)
+    n = len(Tx["idx"])
+    srgb = M["tex"].reshape(-1, 3)[Tx["idx"]].astype(np.float64) / 255
+    linr = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+    Y = linr @ np.array([0.2126, 0.7152, 0.0722])
+    say("unshade: blur")
+    Ylow = smooth_weighted(M, Tx, Y[:, None], np.ones(n), 0.01)[:, 0]
+    lab_ = lab((srgb * 255).clip(0, 255))
+    ablow = smooth_weighted(M, Tx, lab_[:, 1:], np.ones(n), 0.01)
+    # the geometry per texel: its normal; the hollowness at two scales (welded vertices against their smoothed place)
+    rep, k = weld(M["V"], 1e-5)
+    Vw = np.zeros((k, 3)); np.add.at(Vw, rep, M["V"]); Vw /= np.maximum(np.bincount(rep, minlength=k), 1)[:, None]
+    Fw = rep[M["F"]]
+    Nw = smooth_normals(Vw, Fw)
+    e = np.concatenate([Fw[:, [0, 1]], Fw[:, [1, 2]], Fw[:, [2, 0]]])
+    e = e[e[:, 0] != e[:, 1]]
+    e = np.concatenate([e, e[:, ::-1]])
+    A = sp_.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(k, k)).tocsr()
+    A.data[:] = 1
+    P = sp_.diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
+    h = float(np.ptp(Vw[:, 1]))
+    feats_v = []
+    Vs = Vw.copy()
+    for it in (8, 40):
+        for _ in range(it - (8 if it == 40 else 0)):
+            Vs = 0.5 * Vs + 0.5 * (P @ Vs)
+        feats_v.append(((Vw - Vs) * Nw).sum(1) / (0.01 * h))
+    tri = rep[M["F"]][Tx["fid"]]
+    cv = np.stack([(f[tri] * Tx["bary"]).sum(1) for f in feats_v], 1)
+    nn = Tx["nrm"]
+    x_, y_, z_ = nn[:, 0], nn[:, 1], nn[:, 2]
+    Xs = np.stack([x_, y_, z_, x_ * y_, y_ * z_, x_ * z_, 3 * z_ ** 2 - 1, x_ ** 2 - y_ ** 2,
+                   np.clip(cv[:, 0], -3, 3), np.clip(cv[:, 1], -3, 3)], 1)
+    # colour regions (one level each)
+    rng = np.random.default_rng(0)
+    smp = rng.choice(n, min(n, 60000), replace=False)
+    _, lab_k = kmeans2(ablow[smp], 4, minit="++", seed=1)
+    cent = np.stack([ablow[smp][lab_k == j].mean(0) if (lab_k == j).any() else np.full(2, 1e9) for j in range(4)])
+    seg = np.argmin(((ablow[:, None] - cent[None]) ** 2).sum(-1), 1)
+    y = np.log(np.maximum(Ylow, 1e-4))
+    fit = rng.choice(n, min(n, 300000), replace=False)
+    Xf = np.concatenate([Xs[fit], np.eye(4)[seg[fit]]], 1)
+    w = np.ones(len(fit))
+    beta = None
+    for _ in range(3):   # (reweighted: an odd patch - a painted mark - counts less)
+        beta, *_ = np.linalg.lstsq(Xf * w[:, None], y[fit] * w, rcond=None)
+        r = y[fit] - Xf @ beta
+        sdev = 1.4826 * np.median(np.abs(r)) + 1e-6
+        w = 1 / np.maximum(1, np.abs(r) / (2 * sdev))
+    shade = Xs @ beta[:10]
+    for j in range(4):   # (each region's mean brightness kept)
+        m = seg == j
+        if m.any():
+            shade[m] -= shade[m].mean()
+    S = np.exp(np.clip(strength * shade, -1.5, 1.5))
+    lin2 = linr / S[:, None]
+    srgb2 = np.where(lin2 <= 0.0031308, lin2 * 12.92, 1.055 * np.clip(lin2, 0, None) ** (1 / 2.4) - 0.055)
+    img = M["tex"].copy().reshape(-1, 3)
+    img[Tx["idx"]] = (srgb2 * 255).clip(0, 255).astype(np.uint8)
+    mask = np.zeros(W0 * H0, bool); mask[Tx["idx"]] = True
+    save_images(src_glb, out_glb, {M["base_img"]: Image.fromarray(grow_fill(img.reshape(H0, W0, 3), mask.reshape(H0, W0)))})
+    expl = 1 - np.var(y[fit] - Xf @ beta) / max(np.var(y[fit]), 1e-9)
+    return {"explained": round(float(expl), 3), "shade_sd": round(float(shade.std()), 3), "strength": strength,
+            "beta": [round(float(b_), 3) for b_ in beta[:10]]}
+
+
 def blend_membrane(M, Tx, final, bs):
     """«blend»: under the strokes the colour's slow part (the texture blurred over 0.4 % of the height) is replaced by a
     membrane stretched from the colours just outside the strokes (Laplace on the mesh's vertices), its detail (pores,
@@ -2655,10 +2992,18 @@ def brush3d_apply(pos0, strokes, prev=None):
         prev = (np.full(n, -1, np.int8), np.zeros(n, np.float32), np.full((n, 3), np.nan, np.float32), np.zeros(n, np.float32))
     only, strength, tone, tone_s = (x.copy() for x in prev[:4])
     blend = prev[4].copy() if len(prev) > 4 else np.zeros(n, np.float32)
+    clones = []
     tree = cKDTree(pos0)
     for s in strokes or []:
         pts = np.asarray(s.get("pts") or [], float).reshape(-1, 4)
         if not len(pts):
+            continue
+        if s.get("kind") == "clone":
+            src = np.asarray(s.get("src") or [], float).reshape(-1, 9)
+            if len(src) == len(pts):
+                c_ = clone_texels(pos0, tree, pts, src)
+                if c_ is not None:
+                    clones.append(c_)
             continue
         code = VCODE.get(s.get("view")) if s.get("kind") == "only" else None
         col = np.asarray(s["rgb"], np.float32) if s.get("kind") == "tone" and s.get("rgb") else None
@@ -2679,14 +3024,75 @@ def brush3d_apply(pos0, strokes, prev=None):
         elif code is not None:
             only[on] = code
             strength[on] = k_all[on]
-        else:
-            tone[on] = col
-            tone_s[on] = k_all[on]
-    return only, strength, tone, tone_s, blend
+        else:   # (over an earlier tone by the stroke's strength: its soft edge blends into it, it cuts no ring)
+            a = k_all[on]
+            s0, t0 = tone_s[on], tone[on]
+            b = np.where(np.isfinite(t0).all(1), s0 * (1 - a), 0.0)
+            tone[on] = (col * a[:, None] + np.nan_to_num(t0) * b[:, None]) / np.maximum(a + b, 1e-9)[:, None]
+            tone_s[on] = np.maximum(s0, a)
+    return only, strength, tone, tone_s, blend, clones
+
+
+def surf_frame(n):
+    """a surface point's own directions: (across, up) on its tangent plane - «up» the world's up laid on the plane (the
+    world's forward where the surface faces up or down); the 3D view's stamp builds the same ones"""
+    n = np.asarray(n, float)
+    n = n / max(float(np.linalg.norm(n)), 1e-12)
+    ref = np.array([0.0, 0.0, 1.0]) if abs(n[1]) > 0.95 else np.array([0.0, 1.0, 0.0])
+    t2 = ref - (ref @ n) * n
+    t2 /= max(float(np.linalg.norm(t2)), 1e-12)
+    return np.cross(t2, n), t2
+
+
+def clone_texels(pos0, tree, pts, src):
+    """one stamp stroke's texels: each dab [x, y, z, r] with its source [sx, sy, sz, source normal, dab normal]; a texel
+    within r of a dab is that dab's offset from its centre along the dab's surface directions, laid along the source's
+    -> (texel ids, strength (soft over the outer third, the most any dab gives), the points they copy, those points'
+    normals) or None"""
+    n = len(pos0)
+    best_k = np.zeros(n, np.float32)
+    sp_ = np.full((n, 3), np.nan)
+    sn_ = np.zeros((n, 3))
+    for (x, y, z, r), sv in zip(pts, src):
+        ids = tree.query_ball_point([x, y, z], r)
+        if not ids:
+            continue
+        ids = np.asarray(ids)
+        d = pos0[ids] - [x, y, z]
+        k = np.clip((r - np.linalg.norm(d, axis=1)) / max(r / 3, 1e-9), 0, 1).astype(np.float32)
+        a1, a2 = surf_frame(sv[6:9])
+        b1, b2 = surf_frame(sv[3:6])
+        u, v = d @ a1, d @ a2
+        q = sv[:3] + u[:, None] * b1 + v[:, None] * b2
+        take = k > best_k[ids]
+        ii = ids[take]
+        best_k[ii] = k[take]
+        sp_[ii] = q[take]
+        sn_[ii] = sv[3:6]
+    on = np.nonzero(best_k > 0)[0]
+    if not len(on):
+        return None
+    return on, best_k[on], sp_[on], sn_[on]
+
+
+def clone_apply(final, pos0, nrm0, clones):
+    """the stamp strokes in order: each texel gets the colour (before any stamp) of the surface point it copies (the
+    nearest texel there facing the same way: a thin ear's other side is not taken), over its own by the strength"""
+    from scipy.spatial import cKDTree
+    tree = cKDTree(pos0)
+    src = final.copy()
+    out = final.copy()
+    for ids, k, sp_, sn_ in clones:
+        dd, j = tree.query(sp_, k=6)
+        ok = (nrm0[j] * sn_[:, None, :]).sum(-1) > 0.2
+        pick = np.where(ok.any(1), j[np.arange(len(j)), ok.argmax(1)], j[:, 0])
+        out[ids] = out[ids] * (1 - k[:, None]) + src[pick] * k[:, None]
+    return out
 
 
 def set_brush3d(cat: str, stem: str, cfg: dict, strokes: list) -> dict:
-    """the strokes painted on the model (kind only + view, or tone + rgb; points [x, y, z, r] in the model's units)"""
+    """the strokes painted on the model (kind only + view, tone + rgb, blend, or clone + src: per point its source
+    [x, y, z, its normal, the point's normal]; points [x, y, z, r] in the model's units)"""
     d = improve_dir(cfg, cat, stem)
     st = load_state(d)
     keep = []
@@ -2700,6 +3106,10 @@ def set_brush3d(cat: str, stem: str, cfg: dict, strokes: list) -> dict:
             keep.append({"kind": "tone", "rgb": [int(np.clip(round(float(v)), 0, 255)) for v in s["rgb"][:3]], "pts": pts})
         elif s.get("kind") == "blend":
             keep.append({"kind": "blend", "pts": pts})
+        elif s.get("kind") == "clone":
+            src = [[round(float(v), 5) for v in q[:9]] for q in (s.get("src") or [])[:5000] if len(q) >= 9]
+            if len(src) == len(pts):
+                keep.append({"kind": "clone", "pts": pts, "src": src})
     st["brush3d"] = keep
     save_state(d, st)
     return st
@@ -2769,10 +3179,11 @@ def skin_export(cat: str, stem: str, cfg: dict, draft_dir: Path, view: str) -> d
             cams["left"], _, M = fitted(d, st, base, "left", use["right"], M, flip=True); use["left"] = ("flip", use["right"])
         M = M or load(base)
         sizes = {v: Image.open(x["path"]).size for v, x in pp.items()}
-        vp = view_pins(st, cams, {v: x["path"] for v, x in pp.items()}, bool(mirror), sizes)
-        face = _face_on(d, st, base, info, cat, cfg, pp, cams, M)
+        fields, ear_fids = view_fields(d, st, base, info, cat, cfg, pp, cams, M, bool(mirror))
+        vp = view_pins(st, cams, {v: x["path"] for v, x in pp.items()}, bool(mirror), sizes, fields)
+        ear_pts = M["V"][np.unique(M["F"][ear_fids])] if ear_fids is not None else None
         pics = np.asarray(skin_pictures(M, xyz, nrm, sp, use, cams, vp, brush=brush_masks(strokes, sp["W"], sp["H"]),
-                                        wrap=view == "skin_head", face=face)).astype(np.float32)
+                                        wrap=view == "skin_head", fields=fields, ear_pts=ear_pts)).astype(np.float32)
     al = pics[..., 3] / 255
     holes = ok & (al < 0.5)
     Image.fromarray(pics.clip(0, 255).astype(np.uint8), "RGBA").save(d / f"{view}_ours.png")
@@ -2898,19 +3309,29 @@ def skin_ai_of(d: Path, st: dict, base: Path, M=None):
 # For characters: ear tips, ear holes, elbows, hands (the palm's middle), knees; L = the model's own left (+X). The model
 # point lives in 3D (one for every view: an ear tip marked once lands in the front AND the side picture - the ear fitted
 # in two planes); the picture point is per view. A side view takes only its own side's marks (the far ear is hidden).
-MARK_PARTS = [("ear_tip", "surface"), ("ear_hole", "surface"), ("elbow", "joint"), ("hand", "joint"), ("knee", "joint")]
-MARK_NAMES = [f"{p}_{s}" for p, _ in MARK_PARTS for s in ("L", "R")]
-MARK_KIND = {f"{p}_{s}": k for p, k in MARK_PARTS for s in ("L", "R")}
+MARK_PARTS = [("ear_tip", "surface"), ("ear_hole", "surface"), ("ear_base", "surface"), ("eye", "surface"),
+              ("elbow", "joint"), ("hand", "joint"), ("knee", "joint")]
+MARK_MID = [("nose_tip", "surface"), ("chin", "surface")]   # (one each, in the middle: named _C)
+MARK_NAMES = [f"{p}_{s}" for p, _ in MARK_PARTS for s in ("L", "R")] + [f"{p}_C" for p, _ in MARK_MID]
+MARK_KIND = {**{f"{p}_{s}": k for p, k in MARK_PARTS for s in ("L", "R")}, **{f"{p}_C": k for p, k in MARK_MID}}
+EAR_MARKS = ("ear_tip", "ear_hole", "ear_base")
 
 
 def mirror_name(n: str) -> str:
+    if n.endswith("_C"):
+        return n
     return n[:-1] + ("R" if n.endswith("L") else "L")
 
 
 def mark_in_view(n: str, view: str) -> bool:
-    """front / back: all; a side view: its own side's ears and knee (a T-posed arm points at the camera there)"""
-    if view in ("front", "back"):
+    """front: all; back: all but the face's (eyes, nose, chin); a side view: its own side's ears, eye and knee (a
+    T-posed arm points at the camera there) and the nose and the chin"""
+    if n.endswith("_C"):
+        return view != "back"
+    if view == "front":
         return True
+    if view == "back":
+        return not n.startswith("eye")
     return (view == "left") == n.endswith("_L") and not n.startswith(("elbow", "hand"))
 
 
@@ -2950,7 +3371,20 @@ def guess_marks3d(M) -> dict:
             et = head[np.argmax(sg * head[:, 0])]
             out[f"ear_tip_{s}"] = et
             ear = head[sg * head[:, 0] > 0.6 * sg * et[0]]
-            out[f"ear_hole_{s}"] = ear.mean(0) if len(ear) >= 10 else et
+            eh = ear.mean(0) if len(ear) >= 10 else et
+            out[f"ear_hole_{s}"] = eh
+            # the ear's base: the ear hole drawn a third of the way in toward the head's middle, onto the surface
+            hc = head[np.abs(head[:, 1] - eh[1]) < 0.03 * h]
+            tgt = eh + (np.array([0.0, eh[1], float(np.median(hc[:, 2])) if len(hc) else eh[2]]) - eh) * 0.35
+            out[f"ear_base_{s}"] = side[np.argmin(np.linalg.norm(side - tgt, axis=1))]
+    # the nose's tip: the most forward point in the head's middle; the chin: the most forward point below the mouth
+    mid = V[(np.abs(V[:, 0]) < 0.015 * h) & (V[:, 1] > ymin + 0.72 * h)]
+    if len(mid) >= 10:
+        nt = mid[np.argmax(mid[:, 2])]
+        out["nose_tip_C"] = nt
+        low = mid[(mid[:, 1] < nt[1] - 0.05 * h) & (mid[:, 1] > nt[1] - 0.12 * h)]
+        if len(low) >= 5:
+            out["chin_C"] = low[np.argmax(low[:, 2] - 0.3 * (nt[1] - low[:, 1]))]
     return {k: [round(float(x), 5) for x in v] for k, v in out.items()}
 
 
@@ -2980,15 +3414,24 @@ def mark_model_2d(m3, view, cam):
     return [round(float(xy[0]), 2), round(float(xy[1]), 2)]
 
 
-def view_pins(st: dict, cams: dict, pics: dict, mirror: bool, sizes: dict) -> dict:
+def view_pins(st: dict, cams: dict, pics: dict, mirror: bool, sizes: dict, fields=None) -> dict:
     """every view's pins for the projection: the free ones plus the landmarks (picture point -> the 3D point drawn
-    from that view's camera); a mirrored side (no picture of its own) takes the other side's, mirrored with its picture"""
+    from that view's camera); a mirrored side (no picture of its own) takes the other side's, mirrored with its picture.
+    fields: the ears a view's field moves whole - their landmarks are not pins there."""
     out = {}
     m3 = st.get("marks3d") or {}
+
+    def rigid(v, n):
+        for f_ in (fields or {}).get(v) or []:
+            if isinstance(f_, dict) and n.startswith(EAR_MARKS) and n[-1] in (f_.get("ears") or {}):
+                return True
+        return False
     for v in ORDER:
         if v in pics:
             ps = [tuple(p) for p in (st.get("pins") or {}).get(v, [])]
             for n, sp in ((st.get("marks") or {}).get(v) or {}).items():
+                if rigid(v, n):
+                    continue
                 if n in m3 and mark_in_view(n, v) and v in cams:
                     dx, dy = mark_model_2d(m3[n], v, cams[v])
                     ps.append((sp[0], sp[1], dx, dy))
@@ -2999,6 +3442,8 @@ def view_pins(st: dict, cams: dict, pics: dict, mirror: bool, sizes: dict) -> di
             ps = [(Wp - a, b, Wp - c, e) for a, b, c, e in (st.get("pins") or {}).get(o, [])]
             for n, sp in ((st.get("marks") or {}).get(o) or {}).items():
                 mn = mirror_name(n)
+                if rigid(v, mn):
+                    continue
                 if mn in m3 and mark_in_view(mn, v):
                     dx, dy = mark_model_2d(m3[mn], v, cams[v])
                     ps.append((Wp - sp[0], sp[1], dx, dy))
@@ -3007,9 +3452,17 @@ def view_pins(st: dict, cams: dict, pics: dict, mirror: bool, sizes: dict) -> di
 
 
 def _marks3d(st: dict, base: Path, M=None, cat=""):
-    if st.get("marks3d") is None and cat in ("character", "creature"):
-        st["marks3d"] = guess_marks3d(M or load(base))
-    return st.get("marks3d") or {}
+    """the landmarks' model points: guessed once, the ones added later guessed when missing (what was moved by hand
+    stays); the eyes, the nose and the chin from the face model's points when the face was found"""
+    if cat not in ("character", "creature"):
+        return st.get("marks3d") or {}
+    m3 = st.get("marks3d")
+    face_m3 = (st.get("face") or {}).get("marks3d") or {}
+    if m3 is None or any(n not in m3 for n in MARK_NAMES):
+        g = {**guess_marks3d(M or load(base)), **face_m3}
+        m3 = {**g, **(m3 or {})}
+        st["marks3d"] = m3
+    return m3
 
 
 def guess_pic_ear(alpha, model_xy, mid_x, sg_img, H):
@@ -3134,12 +3587,13 @@ def align(cat: str, stem: str, cfg: dict, draft_dir: Path, view: str) -> dict:
             M = M or load(base)
         st = load_state(d)
         sizes = {v: Image.open(x["path"]).size for v, x in pics.items()}
-        vp = view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, bool(mirror), sizes)
+        fields, ear_fids = view_fields(d, st, base, info, cat, cfg, pics, cams, M, bool(mirror))
+        vp = view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, bool(mirror), sizes, fields)
+        ear_pts = M["V"][np.unique(M["F"][ear_fids])] if ear_fids is not None else None
         strokes = (st.get("brush") or {}).get(view) or []
-        face = _face_on(d, st, base, info, cat, cfg, pics, cams, M)
         # (the pictures without the strokes, and each one's own layer: the editor lays the strokes over them live)
         layers = {}
-        skin_pictures(M, xyz, nrm, sp, use, cams, vp, wrap=view == "skin_head", face=face, layers=layers).save(d / f"{view}_pics.png")
+        skin_pictures(M, xyz, nrm, sp, use, cams, vp, wrap=view == "skin_head", fields=fields, ear_pts=ear_pts, layers=layers).save(d / f"{view}_pics.png")
         for v_, L_ in layers.items():
             Image.fromarray(L_, "RGBA").save(d / f"{view}_layer_{v_}.png")
         aip = d / f"{view}_ai.png"
@@ -3181,13 +3635,19 @@ def align(cat: str, stem: str, cfg: dict, draft_dir: Path, view: str) -> dict:
         save_state(d, st)
     mid = cam[1] if view in ("front", "back") else None
     cat_ = info.get("category") or cat
-    if st.get("marks3d") is None and cat_ in ("character", "creature"):
+    if cat_ in ("character", "creature"):
         _marks3d(st, base, M, cat_)
         save_state(d, st)
-    face = _face_on(d, st, base, info, cat, cfg, pics, {"front": cam}, M) if view == "front" else None
+    cams_ = {}
+    for v_, x_ in pics.items():
+        cams_[v_], _, M = fitted(d, st, base, v_, x_["path"], M)
+    mirror = (st.get("options") or {}).get("mirror", cat_ == "character")
+    fields, _ = view_fields(d, st, base, info, cat, cfg, pics, cams_, M, bool(mirror))
+    face = fields.get(view)
     st = load_state(d)
     return {"ok": True, "view": view, "picture": pic, "model": str(png), "lines": str(lines), "size": [W, H], "cam": list(cam),
             "face": face_for_editor(face),
+            "rigid_ears": sorted({sd for f_ in (face or []) if isinstance(f_, dict) for sd in (f_.get("ears") or {})}),
             "iou": iou, "mid_x": mid, "pins": (st.get("pins") or {}).get(view, []), "kind": pics[view]["kind"],
             "marks": marks_for_editor(st, view, cam, pic, W, H, mid)}
 

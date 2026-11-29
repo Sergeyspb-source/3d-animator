@@ -31,7 +31,7 @@ export interface Stroke { kind: 'only' | 'clone' | 'tone'; view?: string; off?: 
 // the front picture's face fitted by its points (model_improve.face_field, every k-th cell): read before the pins
 export interface FaceGrid { x0: number; y0: number; step: number; k: number; nx: number; ny: number; d: number[] }
 export interface AlignData { picture: string; model: string; lines?: string; size: [number, number]; mid_x: number | null; pins: Pin[]; marks?: Mark[];
-  kind?: string; brush?: Stroke[]; left_x?: number; views?: string[]; ver?: number; face?: FaceGrid | null;
+  kind?: string; brush?: Stroke[]; left_x?: number; views?: string[]; ver?: number; face?: FaceGrid | null; rigid_ears?: string[];
   layers?: Record<string, string>; prio?: Record<string, number>; sharp?: number; wrap?: boolean;
   ai?: { when?: string; source?: string } | null }
 interface State { pins: P[]; marks: Mark[]; strokes: Stroke[] }
@@ -87,7 +87,8 @@ function faceAt(f: FaceGrid) {
   };
 }
 const markPins = (ms: Mark[]): Pin[] => ms.filter((m) => m.set && m.model).map((m) => [m.pic[0], m.pic[1], m.model![0], m.model![1]]);
-const MARK_KEY: Record<string, string> = { ear_tip: 'web.imp_mk_ear_tip', ear_hole: 'web.imp_mk_ear_hole', elbow: 'web.imp_mk_elbow',
+const MARK_KEY: Record<string, string> = { ear_tip: 'web.imp_mk_ear_tip', ear_hole: 'web.imp_mk_ear_hole', ear_base: 'web.imp_mk_ear_base',
+  eye: 'web.imp_mk_eye', nose_tip: 'web.imp_mk_nose_tip', chin: 'web.imp_mk_chin', elbow: 'web.imp_mk_elbow',
   hand: 'web.imp_mk_hand', knee: 'web.imp_mk_knee' };
 
 // pending: the page's handle on unsaved work - set to «save it» while something is unsaved, null when all is saved
@@ -149,7 +150,9 @@ export default function PinEditor({ data, onSave, onClose, onMark3d, pending, to
     return (x: number, y: number): [number, number] => { const [a, b] = F(x, y), [c, e] = D(x, y); return [a + c, b + e]; };
   };
   const freeField = useMemo(() => withFace(toPins(pins)), [pins, F]); // eslint-disable-line react-hooks/exhaustive-deps
-  const field = useMemo(() => withFace([...toPins(pins), ...markPins(marks)]), [pins, marks, F]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (an ear moved whole by the view's field: its landmarks are in that field, not pins)
+  const rigid = (n: string) => /^ear_(tip|hole|base)_/.test(n) && (data.rigid_ears || []).includes(n.slice(-1));
+  const field = useMemo(() => withFace([...toPins(pins), ...markPins(marks.filter((m) => !rigid(m.name)))]), [pins, marks, F]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = mode === 'marks' ? freeField : field;   // (landmarks are placed on the picture bent by the pins only)
   // undo / redo (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y, the ↶ ↷ buttons): a pin or a landmark put, dragged (one step for the
   // drag), removed, «Clear»; the editor is drawn anew for another model or view, its history with it
@@ -456,7 +459,8 @@ export default function PinEditor({ data, onSave, onClose, onMark3d, pending, to
     if (pending) pending.current = null;
     if (dirtyNow.current) Promise.resolve(saveNow.current()).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const markLabel = (n: string) => `${t(MARK_KEY[n.slice(0, -2)] || n)} ${n.endsWith('_L') ? t('web.imp_mk_l') : t('web.imp_mk_r')}`;
+  const markLabel = (n: string) => (n.endsWith('_C') ? t(MARK_KEY[n.slice(0, -2)] || n)
+    : `${t(MARK_KEY[n.slice(0, -2)] || n)} ${n.endsWith('_L') ? t('web.imp_mk_l') : t('web.imp_mk_r')}`);
 
   const v = view.current;
   const sx = (x: number) => (x - v.x) * v.s, sy = (y: number) => (y - v.y) * v.s;
