@@ -40,13 +40,15 @@ const resample = (pts: P[], n: number): P[] => {
 };
 const mirror = (g: FingerGap): FingerGap => ({ top: g.top.map((p) => [-p[0], p[1], p[2], -(p[3] ?? 0), p[4] ?? 0, p[5] ?? 0]),
   bottom: g.bottom.map((p) => [-p[0], p[1], p[2], -(p[3] ?? 0), p[4] ?? 0, p[5] ?? 0]) });
-// how far a point is from a line through points (the nearest of its segments, ends included)
+// how far a point is from a line through points: the nearest of its segments, the first and the last carried on past
+// the ends (a point further along the same gap is on it; the next gap runs beside it)
 const offLine = (p: P, line: P[]) => {
   let best = Infinity;
   for (let i = 0; i + 1 < line.length; i++) {
     const a = line[i], ab = sub(line[i + 1], a), ap = sub(p, a);
     const L2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
-    const u = Math.max(0, Math.min(1, L2 ? (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / L2 : 0));
+    const u0 = L2 ? (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / L2 : 0;
+    const u = Math.max(i === 0 ? -Infinity : 0, Math.min(i + 2 === line.length ? Infinity : 1, u0));
     best = Math.min(best, len([ap[0] - u * ab[0], ap[1] - u * ab[1], ap[2] - u * ab[2]]));
   }
   return best;
@@ -233,24 +235,31 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
     if (!hit || !hit.face) return;
     const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
     const pt: P = [hit.point.x, hit.point.y, hit.point.z, n.x, n.y, n.z];
-    let gp = cuts[active] || { top: [], bottom: [] };
-    let ci = cuts[active] ? active : 0;
-    if (gp.top.length >= 2 && gp.bottom.length >= 2) {   // (a gap marked on both sides: a point well off both its lines is the next gap's)
-      const lines = [order(gp.top, centre.current), order(gp.bottom, centre.current)];
-      if (Math.min(...lines.map((l) => offLine(pt, l))) > 0.007 * height.current) {
-        const empty = cuts.findIndex((x) => !x.top.length && !x.bottom.length);
-        ci = empty >= 0 ? empty : cuts.length;
-        gp = { top: [], bottom: [] };
-        if (empty < 0) setCuts((cs) => [...cs, { top: [], bottom: [] }]);
-        setActive(ci);
-      }
-    }
     const mean = (ps: P[]) => [3, 4, 5].map((j) => ps.reduce((a, p) => a + (p[j] ?? 0), 0));
-    let side: Side;
-    if (gp.top.length && gp.bottom.length) side = dotN(pt, mean(gp.top)) >= dotN(pt, mean(gp.bottom)) ? 'top' : 'bottom';
-    else if (gp.top.length) side = dotN(pt, mean(gp.top)) > 0 ? 'top' : 'bottom';
-    else if (gp.bottom.length) side = dotN(pt, mean(gp.bottom)) > 0 ? 'bottom' : 'top';
-    else side = n.y >= 0 ? 'top' : 'bottom';
+    const sideIn = (g: FingerGap): Side => (g.top.length && g.bottom.length ? (dotN(pt, mean(g.top)) >= dotN(pt, mean(g.bottom)) ? 'top' : 'bottom')
+      : g.top.length ? (dotN(pt, mean(g.top)) > 0 ? 'top' : 'bottom') : g.bottom.length ? (dotN(pt, mean(g.bottom)) > 0 ? 'bottom' : 'top')
+        : n.y >= 0 ? 'top' : 'bottom');
+    // which gap the point is for: the one whose line (2+ points, either side) it lies on; a point well off the chosen gap's
+    // line on its own side is another gap - the next cut starts by itself (no «+» needed); else the gap chosen
+    const thr = 0.007 * height.current;
+    let ci = cuts[active] ? active : 0;
+    let gp = cuts[ci] || { top: [], bottom: [] };
+    let near = -1, nd = thr;
+    cuts.forEach((g2, i) => (['top', 'bottom'] as Side[]).forEach((s) => {
+      if (g2[s].length < 2) return;
+      const d = offLine(pt, order(g2[s], centre.current));
+      if (d <= nd) { nd = d; near = i; }
+    }));
+    let side = sideIn(gp);
+    if (near >= 0 && near !== ci) { ci = near; gp = cuts[near]; side = sideIn(gp); setActive(near); }
+    else if (near < 0 && gp[side].length >= 2) {
+      const empty = cuts.findIndex((x) => !x.top.length && !x.bottom.length);
+      ci = empty >= 0 ? empty : cuts.length;
+      gp = { top: [], bottom: [] };
+      side = sideIn(gp);
+      if (empty < 0) setCuts((cs) => [...cs, { top: [], bottom: [] }]);
+      setActive(ci);
+    }
     setCuts((cs) => (cs.length ? cs : [{ top: [], bottom: [] }]).map((g2, i) => (i === ci ? { ...g2, [side]: [...g2[side], pt] } : g2)));
     hist.current.push({ cut: ci, side });
     setDirty(true);
@@ -312,9 +321,8 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
       </div>
       <div className="pin-canvas" ref={host} onPointerDown={down} onPointerUp={up} onContextMenu={(e) => e.preventDefault()}>
         {!ready && <div className="stage-wait"><Text c="dimmed" size="sm">{t('web.imp_fitting')}</Text></div>}
-        {ready && <div className="fg-next">{nextHint}</div>}
       </div>
-      <div className="pin-help">{t('web.imp_fg_help')}</div>
+      <div className="pin-help">{ready && <div className="fg-next">{nextHint}</div>}{t('web.imp_fg_help')}</div>
     </div>
   );
 }

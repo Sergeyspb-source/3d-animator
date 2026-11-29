@@ -9,8 +9,7 @@
 .stage-look { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: center; }
 .stage:has(> .stage-look) { container-type: inline-size; }
 @container (max-width: 780px) { .stage-look { top: 52px; } }   /* (a narrow stage: under the viewer's bar) */
-.fg-next { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 3; pointer-events: none; padding: 6px 10px; border-radius: 6px;
-  background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--seam); font-size: 13px; line-height: 1.4; }
+.fg-next { font-weight: 600; color: var(--mantine-color-ember-3); margin-bottom: 4px; }   /* (what to mark now, over the help) */
 .stage-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 
 .pin-editor { position: absolute; inset: 0; display: flex; flex-direction: column; }
