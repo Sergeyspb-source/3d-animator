@@ -2047,7 +2047,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === '1') setView('front'); else if (e.key === '3') setView('side');
   else if (k === 'f' || k === 'а') setView('fit');
   else if ((k === 'h' || k === 'р') && S.phase === 'edit') $('vHand').onclick();
-  else if (e.altKey && k === 'z') setXray(!xray);
+  else if (e.altKey && e.code === 'KeyZ') setXray(!xray);
 });
 $('vFront').onclick = () => setView('front'); $('vSide').onclick = () => setView('side'); $('vFree').onclick = () => setView('free'); $('vFit').onclick = () => setView('fit');
 $('xray').onclick = () => setXray(!xray);

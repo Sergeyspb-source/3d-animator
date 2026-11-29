@@ -24,6 +24,7 @@ import { Button, Checkbox, Group, Popover, SegmentedControl, Slider, Stack, Text
 import { IconArrowLeft, IconSparkles } from '@tabler/icons-react';
 import { useT } from '../i18n';
 import UndoButtons from './UndoButtons';
+import { useUndoKeys } from '../undo';
 
 // (a stamp's point keeps its source: [x, y, z, the source's normal, the point's own normal] - model_improve.clone_texels)
 // (heal: the stamp's tone fitted to the skin round the stroke - «blend» laid under it)
@@ -729,6 +730,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
     const x = from.pop(); if (!x) return;
     to.push(strokes); setStrokes(x); rebuild(x); setDirty(true); bump((y) => y + 1);
   };
+  useUndoKeys((redo) => { if (!drag.current) histStep(!redo); });   // (Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y by the keys' place: any layout)
 
   // ---- saving: on «Save», on the way back, before «Improve» (pending), when the screen goes away
   const save = async () => { setSaving(true); try { await onSave(strokes); setDirty(false); } finally { setSaving(false); } };

@@ -278,7 +278,7 @@ export default function Viewer3D({ url, empty, onMeasured, person: personDefault
   useEffect(() => {   // F: the model in the frame again
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) frame();
+      if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) frame();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

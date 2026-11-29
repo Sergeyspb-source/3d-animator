@@ -223,7 +223,7 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
   };
   useEffect(() => {   // (Ctrl+Z: the last point taken away)
     const key = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return;
+      if (!(e.ctrlKey || e.metaKey) || e.code !== 'KeyZ' || e.shiftKey) return;   // (by the key's place: any layout)
       const h = hist.current.pop(); if (!h) return;
       e.preventDefault();
       setCuts((cs) => cs.map((gp, i) => (i === h.cut ? { ...gp, [h.side]: gp[h.side].slice(0, -1) } : gp)));
