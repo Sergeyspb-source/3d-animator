@@ -190,8 +190,8 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_codex_queued') : r.log || '' });
   };
   const runCodex = async () => {
-    if (!m || !draw.length) return;
-    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/codex', { category: m.category, stem: m.stem, views: draw, provider: ai });
+    if (!m || !drawNow.length) return;
+    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/codex', { category: m.category, stem: m.stem, views: drawNow, provider: ai });
     notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_codex_queued') : r.log || '' });
   };
   const undo = async () => {
@@ -205,6 +205,8 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   };
   const set = (k: keyof Opts, v: any) => setOpts((o) => (o ? { ...o, [k]: v } : o));
   const missing = st ? VIEWS.filter((v) => !st.pictures[v]) : [];
+  // (the ticks remembered, but only of sides still missing: a picture put in since takes its side out of the count)
+  const drawNow = draw.filter((v) => (missing as string[]).includes(v));
   const viewRow = (v: string) => {
     if (!st || !opts) return null;
     const p = st.pictures[v], c = st.codex[v];
@@ -289,7 +291,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                 {aiNow && !aiNow.ok && <Text size="xs" c="yellow.5">{t('web.imp_sides_missing', ai === 'codex' ? 'ChatGPT (Codex)' : 'OpenRouter')}</Text>}
                 <Group gap="sm">{missing.map((v) => <Checkbox key={v} size="xs" label={t(VIEW_KEY[v])} checked={draw.includes(v)}
                   onChange={(e) => setDraw((d) => (e.currentTarget.checked ? [...d, v] : d.filter((x) => x !== v)))} />)}</Group>
-                <Button variant="default" leftSection={<IconSparkles size={16} />} disabled={!draw.length || (!!aiNow && !aiNow.ok)} onClick={runCodex}>{t('web.imp_codex_btn', draw.length)}</Button>
+                <Button variant="default" leftSection={<IconSparkles size={16} />} disabled={!drawNow.length || (!!aiNow && !aiNow.ok)} onClick={runCodex}>{t('web.imp_codex_btn', drawNow.length)}</Button>
               </div>)}
 
             {char && st.pictures.front && (   // the head close up through an AI
