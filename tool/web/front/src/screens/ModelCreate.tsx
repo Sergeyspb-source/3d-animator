@@ -138,7 +138,13 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
           <div>
             <Text size="sm" fw={500} mb={4}>{t('ui.engine_2')}</Text>
             <SegmentedControl fullWidth value={f.engine} data={engineData}
-              onChange={(v) => set({ engine: v, color_match: v === 'trellis' ? opt.defaults.trellis_color_match : f.engine === 'trellis' ? 0 : f.color_match })} />
+              onChange={(v) => {
+                // (the pictures go along: the front view into an empty picture list, the first picture into an empty front)
+                const toViews = v === 'hunyuan' || v === 'pixal3d';
+                if (toViews && !views.front && pics.length) setViews((x) => ({ ...x, front: pics[0] }));
+                if (!toViews && !pics.length && views.front) setPics([views.front]);
+                set({ engine: v, color_match: v === 'trellis' ? opt.defaults.trellis_color_match : f.engine === 'trellis' ? 0 : f.color_match });
+              }} />
             <div className="field-note" style={{ marginTop: 6 }}>{engine ? t(engine.key) : ''}</div>
             <Group gap={4} mt={2} wrap="nowrap"><IconCpu size={13} color="var(--ash)" /><span className="field-note">{t('web.gpu_need', ((opt.gpu_needs[f.engine] || 0) / 1024).toFixed(1))}</span></Group>
             {engine && !engine.ok && <Alert color="red" mt={6} p={6}><Text size="xs">{t('web.engine_missing', engine.why || '')}</Text></Alert>}
