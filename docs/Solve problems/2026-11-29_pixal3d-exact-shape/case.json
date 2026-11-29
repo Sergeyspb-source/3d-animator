@@ -16,7 +16,10 @@
     }
   ],
   "commits": [
-    "eae6ba4"
+    "eae6ba4",
+    "5b65770",
+    "31e68f7",
+    "67884e1"
   ],
   "tags": [
     "pixal3d",
@@ -135,6 +138,36 @@
       "measured_on": "RTX 4060 Laptop 8 ГБ, тестовая копия приложения",
       "run": "first",
       "note_ru": "форма 314 с, пик 4,5 ГБ"
+    },
+    {
+      "what_ru": "Чистый клон: сборка страницы (npm install + build)",
+      "before": null,
+      "after": 46,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop 8 ГБ, D:",
+      "run": "first",
+      "note_ru": "сервер отвечает через ~4 с; Pixal3D серый при спрятанном WSL"
+    },
+    {
+      "what_ru": "Чистый клон без WSL: SF3D, щит по одной картинке",
+      "before": null,
+      "after": 42,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop 8 ГБ",
+      "run": "first",
+      "note_ru": "27 812 треугольников"
+    },
+    {
+      "what_ru": "Pixal3D после переноса путей в настройки: 4 вида → черновик с цветом (без ожидания очереди)",
+      "before": 421,
+      "after": 415,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop 8 ГБ, тестовая копия 7893",
+      "run": "first",
+      "note_ru": "форма 323 с, пик 4,44 ГБ; очередь ждали 648 с"
     }
   ],
   "media": [
@@ -217,6 +250,14 @@
       "role": "result",
       "pair": null,
       "caption_ru": "Из приложения: рисунок, модель движка Pixal3D с цветом TRELLIS.2, после «Улучшения» с булавками"
+    },
+    {
+      "file": "img/08_clean_clone_no_wsl.jpg",
+      "clean": "src/08_clean_clone_no_wsl.png",
+      "kind": "screenshot",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Чистый клон без WSL: Pixal3D серый, под кнопками причина «не установлен: нужен WSL, см. README»"
     }
   ],
   "models": [
@@ -262,7 +303,7 @@
     },
     {
       "role": "after",
-      "path": "D:\\conda\tmp\\geo_app\\export\\character\\goblin_armor_ui\\goblin_armor_ui.glb",
+      "path": "D:\\conda\\tmp\\geo_app\\export\\character\\goblin_armor_ui\\goblin_armor_ui.glb",
       "label_ru": "Гоблин из приложения: движок Pixal3D + «Улучшение» + булавки",
       "height_m": 1.8,
       "front_yaw_deg": 0,
@@ -332,7 +373,8 @@
   "reproduce_in_app": [
     "Модели → Создать модель → виды спереди, сзади, слева, справа → движок «Pixal3D» → «Создать модель» (7 мин) → черновик сам открывается в «Улучшении» → «Булавки» на виде спереди → «Улучшить»",
     "Тестовая копия: D:\\conda\\envs\\sf3d\\python.exe work/geo_engines/scripts/app_server.py (порт 7893)",
-    "Модели → Улучшение → черновики goblin_armor_tr1024 и goblin_armor_p3d → редактор булавок, вид спереди"
+    "Модели → Улучшение → черновики goblin_armor_tr1024 и goblin_armor_p3d → редактор булавок, вид спереди",
+    "Чистая установка: D:\\conda\\tmp\\sf3d_clean_test\\run_clean.bat (порт 7894, WSL спрятан переменной SF3D_PIXAL3D_WSL) → Модели → Создать модель"
   ],
   "regenerate": [
     "D:\\conda\\envs\\sf3d\\python.exe -I work/geo_engines/scripts/prep_views.py",
