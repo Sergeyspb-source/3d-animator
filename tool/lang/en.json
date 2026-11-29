@@ -3694,5 +3694,10 @@
  "web.ref_own_tip": "A sample picture: «Generate» redraws it by the type's rules (pose, plain background, angle) with your description; «Take as the front view» takes it as it is",
  "web.ref_own_take": "Take as the front view",
  "web.ref_own_take_tip": "The picture becomes the front view, not redrawn; with «Make these views at once» on, the back and side views start by themselves",
- "web.ref_own_note": "The description may stay empty: the object is then taken from the picture"
+ "web.ref_own_note": "The description may stay empty: the object is then taken from the picture",
+ "web.ref_del": "To the Recycle Bin",
+ "web.ref_del_q": "Put this picture into the Recycle Bin?",
+ "web.ref_deleted": "{} is in the Recycle Bin",
+ "web.ref_del_not_here": "Only Reference pictures (work/refgen) can be deleted here",
+ "web.ref_redo": "Make this view again"
 }

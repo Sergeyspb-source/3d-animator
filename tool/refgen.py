@@ -95,7 +95,8 @@ def save_style(work_dir, text, refs):
     return data
 
 
-def build_prompt(obj, category, style_text, view="front", has_style_refs=False, has_front=False, has_subject=False):
+def build_prompt(obj, category, style_text, view="front", has_style_refs=False, has_front=False, has_subject=False,
+                 frame=None):
     """has_subject: the first attached picture shows the subject (the user's own picture): redrawn by these rules."""
     parts = []
     if has_subject:
@@ -112,6 +113,11 @@ def build_prompt(obj, category, style_text, view="front", has_style_refs=False, 
     if view != "front":
         parts.append(VIEW_RULES[view] + " " + ORTHO + (" The first attached picture is the front view of this object."
                                                          if has_front else ""))
+        parts.append("Draw this one view only: a single figure, never two figures, no turnaround or model sheet with "
+                     "several views side by side."
+                     + (f" Keep exactly the aspect ratio and size of the front picture ({frame[0]}x{frame[1]} pixels, "
+                        f"{'portrait' if frame[1] > frame[0] else 'landscape' if frame[0] > frame[1] else 'square'}), "
+                        "the figure as tall in the frame as there." if frame else ""))
     parts.append(SURFACE_TECH if category == "surface" else TECH)
     return "\n".join(parts)
 
@@ -164,7 +170,38 @@ def codex_describe(images, timeout=600, out_dir=None):
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 
-def _or_call(key, model, prompt, images, want_image, timeout=300):
+RATIOS = ("1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9")
+
+
+def nearest_ratio(w, h) -> str:
+    """The image models' aspect ratio nearest to w:h (OpenRouter image_config.aspect_ratio)."""
+    import math
+    return min(RATIOS, key=lambda r: abs(math.log((int(r.split(":")[0]) / int(r.split(":")[1])) / (w / h))))
+
+
+def fit_frame(png, size):
+    """A picture made in another shape put into the front's: padded with its own corner colour (never cropped) to
+    the front's aspect ratio, then scaled to its size -> True when it changed."""
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    W, H = size
+    if abs(im.width / im.height - W / H) < 0.02 and im.size == (W, H):
+        return False
+    bg = tuple(int(sum(c) / 4) for c in zip(*(im.getpixel(p) for p in ((0, 0), (im.width - 1, 0), (0, im.height - 1),
+                                                                         (im.width - 1, im.height - 1)))))
+    if im.width / im.height > W / H:   # (too wide: rows above and below)
+        nh = round(im.width * H / W)
+        canvas = Image.new("RGB", (im.width, nh), bg)
+        canvas.paste(im, (0, (nh - im.height) // 2))
+    else:
+        nw = round(im.height * W / H)
+        canvas = Image.new("RGB", (nw, im.height), bg)
+        canvas.paste(im, ((nw - im.width) // 2, 0))
+    canvas.resize((W, H), Image.LANCZOS).save(png)
+    return True
+
+
+def _or_call(key, model, prompt, images, want_image, timeout=300, aspect=None):
     content = [{"type": "text", "text": prompt}]
     for im in images:
         b = base64.b64encode(Path(im).read_bytes()).decode()
@@ -174,6 +211,8 @@ def _or_call(key, model, prompt, images, want_image, timeout=300):
     body = {"model": model, "messages": [{"role": "user", "content": content}], "usage": {"include": True}}
     if want_image:
         body["modalities"] = ["image", "text"]
+        if aspect:   # (Gemini's image models honour it; others ignore it)
+            body["image_config"] = {"aspect_ratio": aspect}
     req = urllib.request.Request(OPENROUTER_URL, data=json.dumps(body).encode(),
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
                                           "X-Title": "SF3D game assets"})
@@ -228,10 +267,10 @@ def key_usage(key, timeout=15) -> dict:
     return {k: d.get(k) for k in ("usage", "limit", "limit_remaining", "usage_daily", "usage_monthly")}
 
 
-def openrouter_image(key, model, prompt, images, out_png):
+def openrouter_image(key, model, prompt, images, out_png, aspect=None):
     if not key:
         raise RuntimeError(_t("ref.no_openrouter_key_set_menu_options"))
-    msg = _or_call(key, model, prompt, images, True)
+    msg = _or_call(key, model, prompt, images, True, aspect=aspect)
     for im in msg.get("images") or []:
         url = (im.get("image_url") or {}).get("url", "")
         if url.startswith("data:"):

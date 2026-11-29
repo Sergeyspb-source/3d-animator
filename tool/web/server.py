@@ -824,6 +824,12 @@ async def ref_own(req: Request):
     return EV.ref_own(p)
 
 
+@app.post("/api/ref/delete")
+async def ref_delete(req: Request):
+    p = await req.json()
+    return EV.ref_delete(str(_allowed(p.get("path") or "")))
+
+
 @app.get("/api/ref/spent")
 async def ref_spent():
     return await asyncio.to_thread(EV.ref_spent)

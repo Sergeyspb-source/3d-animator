@@ -1684,14 +1684,19 @@ def ref_describe(provider_label, files):
     return text, _t("ui.the_style_description_is_ready")
 
 
-def _ref_one(provider, prompt, images, out_png):
+def _ref_one(provider, prompt, images, out_png, frame=None):
+    """One picture; frame (w, h): made in that shape (asked for, then padded to it if it came otherwise)."""
     import refgen as RF
     cfg = T.load_config()
     if provider == "codex":
-        return RF.codex_image(prompt, images, out_png)
-    return RF.openrouter_image(cfg.get("openrouter_key", ""),
-                               cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image"),
-                               prompt, images, out_png)
+        out = RF.codex_image(prompt, images, out_png)
+    else:
+        out = RF.openrouter_image(cfg.get("openrouter_key", ""),
+                                  cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image"),
+                                  prompt, images, out_png, aspect=RF.nearest_ratio(*frame) if frame else None)
+    if frame:
+        RF.fit_frame(out, frame)
+    return out
 
 
 def ref_generate(provider_label, obj, cat_label, variants, style_text, style_files, subject=None):
@@ -1755,15 +1760,21 @@ def ref_views(provider_label, front, obj, cat_label, style_text, style_files, wa
     refs = _paths(style_files)
     folder = Path(front).parent
     names = {_t("ui.back"): "back", _t("ui.left"): "left", _t("ui.right"): "right"}
+    try:   # (the views in the front's own shape)
+        from PIL import Image
+        with Image.open(front) as im:
+            frame = im.size
+    except OSError:
+        frame = None
     for label in want or []:
         v = names[label]
         t0 = time.time()
         log.append(_t("ui.view_generating", label))
         yield emit()
         prompt = RF.build_prompt(obj or "the object in the first picture", category, style_text, v,
-                                 has_style_refs=bool(refs), has_front=True)
+                                 has_style_refs=bool(refs), has_front=True, frame=frame)
         try:
-            views[v] = str(_ref_one(provider, prompt, [front] + refs, folder / f"{v}_{int(time.time())}.png"))
+            views[v] = str(_ref_one(provider, prompt, [front] + refs, folder / f"{v}_{int(time.time())}.png", frame))
             log[-1] = _t("ui.view_ready_in_s", label, time.time() - t0)
         except Exception as e:  # noqa: BLE001
             log[-1] = _t("ui.view_error", label, e)

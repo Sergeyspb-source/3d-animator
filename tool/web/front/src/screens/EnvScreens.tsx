@@ -2,10 +2,10 @@
 // panel of the former Gradio tab's settings on the right and its pictures (or the model) on the stage; long jobs are tasks.
 import { useEffect, useState } from 'react';
 import { Anchor, Button, Checkbox, List, ColorInput, FileButton, Group, Image, NumberInput, ScrollArea, Select, Slider, Stack, Switch,
-  Text, TextInput, Textarea, Tooltip, CloseButton, UnstyledButton } from '@mantine/core';
+  Text, TextInput, Textarea, Tooltip, CloseButton, ActionIcon, Modal, UnstyledButton } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { IconPhotoPlus } from '@tabler/icons-react';
+import { IconPhotoPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { fileUrl, get, live, onTaskFinished, post, upload, useStore } from '../api';
 import { plain, useT } from '../i18n';
 import type { Route } from '../nav';
@@ -74,7 +74,8 @@ function useBusy(jobs: string[]) {
   return useStore(live, (s) => Object.values(s.tasks).some((x) => x.kind === 'env' && jobs.includes(x.meta?.job) && (x.status === 'running' || x.status === 'queued')));
 }
 
-export function Gallery({ pics, empty, onPick, picked }: { pics: Pic[]; empty: string; onPick?: (p: Pic) => void; picked?: string | null }) {
+export function Gallery({ pics, empty, onPick, picked, actions }: { pics: Pic[]; empty: string; onPick?: (p: Pic) => void; picked?: string | null;
+  actions?: (p: Pic) => React.ReactNode }) {
   if (!pics.length) return <Text className="viewer-empty">{empty}</Text>;
   return (
     <ScrollArea className="gallery">
@@ -84,6 +85,7 @@ export function Gallery({ pics, empty, onPick, picked }: { pics: Pic[]; empty: s
             onClick={() => (onPick ? onPick(p) : zoom(pics.map((x) => ({ src: x.path, caption: x.caption })), i))}>
             <Image src={fileUrl(p.path)} fit="contain" radius="sm" className={onPick ? '' : 'zoomable'} />
             {onPick && <ZoomButton list={pics.map((x) => x.path)} at={i} />}
+            {actions && <div className="gal-actions" onClick={(e) => e.stopPropagation()}>{actions(p)}</div>}
             {p.caption && <Text size="xs" c="dimmed" ta="center" truncate>{p.caption}</Text>}
           </UnstyledButton>))}
       </div>
@@ -283,8 +285,21 @@ export function Reference({ go }: { go: (r: Route) => void }) {
       setFront(v.front || null);
       setViews(Object.keys(v).length > 1 ? v : {});
     }
-    if (res?.job === 'ref_views') setViews(res.views || {});
+    if (res?.job === 'ref_views') {   // (one view made again: put in among the others of the same front)
+      const v: Record<string, string> = res.views || {};
+      setViews((prev) => (prev.front && prev.front === v.front ? { ...prev, ...v } : v));
+    }
   }, [res]);
+  const [del, setDel] = useState<Pic | null>(null);
+  const dropPic = async (x: Pic) => {   // (the picture into the Recycle Bin, and out of the page)
+    const r = await post<{ ok: boolean; log: string }>('/api/ref/delete', { path: x.path });
+    notifications.show({ color: r.ok ? 'patina' : 'rust', message: r.log });
+    if (!r.ok) return;
+    setDel(null);
+    setVariants((vs) => vs.filter((y) => y.path !== x.path));
+    if (x.path === (views.front || front)) { setFront(null); setViews({}); }
+    else setViews((vs) => Object.fromEntries(Object.entries(vs).filter(([, y]) => y !== x.path)));
+  };
   useEffect(() => { if (o && style === null) { setStyle(o.style.text || ''); setRefs((o.style.refs || []).map((x) => ({ name: x.split(/[\\/]/).pop() || x, path: x }))); } }, [o]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!o) return null;
   const refPaths = (refs || []).map((r) => r.path);
@@ -303,7 +318,20 @@ export function Reference({ go }: { go: (r: Route) => void }) {
     <div className="work two">
       <div className="stage plainstage">
         <Gallery pics={shown} empty={plain(t('ui.1_what_is_needed_describe_the_object'))} picked={front}
-          onPick={Object.keys(views).length > 1 ? undefined : (x) => { setFront(x.path); setViews({}); }} />
+          onPick={Object.keys(views).length > 1 ? undefined : (x) => { setFront(x.path); setViews({}); }}
+          actions={(x) => <>
+            <Tooltip label={t('web.ref_del')}><ActionIcon size="sm" variant="default" aria-label={t('web.ref_del')} onClick={() => setDel(x)}>
+              <IconTrash size={14} /></ActionIcon></Tooltip>
+            {['back', 'left', 'right'].includes(x.caption) && views.front && <Tooltip label={t('web.ref_redo')}>
+              <ActionIcon size="sm" variant="default" aria-label={t('web.ref_redo')} disabled={busy}
+                onClick={() => post('/api/env/ref_views', { ...p, want: [x.caption], front: views.front, style_text: style, style_files: refPaths })}>
+                <IconRefresh size={14} /></ActionIcon></Tooltip>}
+          </>} />
+        <Modal opened={!!del} onClose={() => setDel(null)} title={t('web.ref_del_q')} centered size="sm">
+          {del && <Stack gap="sm"><Image src={fileUrl(del.path)} h={220} fit="contain" />
+            <Group justify="flex-end"><Button variant="default" onClick={() => setDel(null)}>{t('web.cancel')}</Button>
+              <Button color="rust" leftSection={<IconTrash size={14} />} onClick={() => dropPic(del)}>{t('web.ref_del')}</Button></Group></Stack>}
+        </Modal>
       </div>
       <ScrollArea className="panel"><Stack gap="sm" p="sm">
         <div className="panel-title">{t('ui.reference')}</div>

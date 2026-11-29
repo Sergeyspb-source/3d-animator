@@ -145,6 +145,20 @@ def ref_own(p) -> dict:
     return {"ok": True, "front": str(out)}
 
 
+def ref_delete(path: str) -> dict:
+    """A picture made in Reference into the Recycle Bin (only those under work/refgen)."""
+    import remove as RM
+    p = Path(path).resolve()
+    root = (Path(T.load_config()["work_dir"]) / "refgen").resolve()
+    if root not in p.parents or not p.is_file():
+        return {"ok": False, "log": _t("web.ref_del_not_here")}
+    try:
+        RM.to_bin([p])
+    except OSError as e:
+        return {"ok": False, "log": str(e)}
+    return {"ok": True, "log": _t("web.ref_deleted", p.name)}
+
+
 def ref_spent() -> dict:
     """OpenRouter: what the pictures cost here (counted since it began) and the key's own total at OpenRouter."""
     import refgen as RF
