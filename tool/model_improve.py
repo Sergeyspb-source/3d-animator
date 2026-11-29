@@ -1660,6 +1660,11 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
             cams["right"], _, M = fitted(d, st, base, "right", pics["left"]["path"], M, flip=True)
         if opts.get("mirror") and "right" in pics and "left" not in pics:
             cams["left"], _, M = fitted(d, st, base, "left", pics["right"]["path"], M, flip=True)
+        if opts.get("mirror"):   # (an AI close-up of one hand / foot laid on the other too, where that has none)
+            for v, (path_m, cam_m) in mirrored_closeups(d, st, base, pics).items():
+                pics[v] = {"path": path_m, "kind": "codex"}
+                cams[v] = cam_m
+                say(f"mirrored close-up {v}")
         t = time.time()
         _marks3d(st, base, M, info.get("category") or cat)
         face = None
@@ -2743,6 +2748,41 @@ def codex_closeup(cat: str, stem: str, cfg: dict, draft_dir: Path, spec: dict, l
                                         "dir": [float(x) for x in dv], "task": task, "text": spec.get("text") or ""}
     save_state(d, st)
     return {name: {"ok": True, "seconds": round(time.time() - t0, 1)}}
+
+
+def mirrored_closeups(d: Path, st: dict, base: Path, pics: dict) -> dict:
+    """the accepted close-ups (cu*) laid on the other side as well, mirrored across x = 0 - one hand's nails on both
+    hands -, each only where the other side has no close-up of its own (one looking the mirrored way at the mirrored
+    place). Mirrored: the picture flipped left to right, the camera (s, W - tx, ty), the direction's x turned - the
+    view's own axes turn the same way (view_axes), so the flipped picture is what that camera sees.
+    -> {name: (its cut picture, its camera)}"""
+    cx = {v: c for v, c in ((v, (st.get("codex") or {}).get(v)) for v in pics)
+          if str(v).startswith("cu") and not str(v).endswith("m") and c and c.get("cam") and c.get("dir")}
+
+    def centre(c, W):   # (the frame's middle on its own plane)
+        s, tx, ty = c["cam"]
+        _, r, u = view_axes(tuple(c["dir"]))
+        return r * (W / 2 - tx) / s + u * (ty - W / 2) / s
+    out = {}
+    for v, c in cx.items():
+        src = Path(c["path"])
+        if not src.exists():
+            continue
+        im = Image.open(src).convert("RGB")
+        W = im.size[0]
+        s, tx, ty = c["cam"]
+        dm = np.asarray(c["dir"], float) * [-1, 1, 1]
+        cm = centre(c, W) * [-1, 1, 1]
+        if any(np.asarray(e["dir"], float) @ dm > 0.95 and np.linalg.norm(centre(e, W) - cm) < 0.25 * W / s
+               for w, e in cx.items() if w != v):
+            continue
+        name = f"{v}m"
+        VIEWS[name] = tuple(float(x) for x in dm)
+        flipped = d / f"codex_{name}.png"
+        im.transpose(Image.FLIP_LEFT_RIGHT).save(flipped)
+        cam_m = (float(s), float(W - tx), float(ty))
+        out[name] = (str(closeup_picture(d, base, name, str(flipped), cam_m)), cam_m)
+    return out
 
 
 def closeup_picture(d: Path, base: Path, view: str, src: str, cam) -> Path:

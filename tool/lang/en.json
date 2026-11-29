@@ -3787,7 +3787,7 @@
  "web.imp_cu_col_concept": "Colour as on the picture",
  "web.imp_cu_col_note": "«As on the model»: only the AI's detail is taken (nails, creases, pores), the broad tone stays the one the model has now - the piece does not stand out in shade among its neighbours. «As on the picture»: the AI's colour as it is (may differ from the rest of the body). The AI's answer without the correction is kept beside (_raw).",
  "web.imp_cu_block": "AI on views (hands, feet, spots)",
- "web.imp_cu_block_note": "The pictures made with «AI on this view» in the brush on the model. ✓ - take it: «Improve» paints the frame's middle with it; ✗ - throw it away. Not taken, «Improve» leaves it out.",
+ "web.imp_cu_block_note": "The pictures made with «AI on this view» in the brush on the model. ✓ - take it: «Improve» paints the frame's middle with it; ✗ - throw it away. Not taken, «Improve» leaves it out. With «No view from one side - mirror the other» a taken view is laid mirrored on the other hand / foot too, when that has none of its own.",
  "web.imp_waiting": "AI pictures waiting for a decision: {0} - until taken (✓), «Improve» leaves them out",
  "web.imp_waiting_go": "Show them",
  "web.imp_fr_pick": "Frame: pick a body part",
