@@ -155,7 +155,7 @@ flowchart LR
 - Файлы: `tool/armour_gen_editor.html` (`TUNICS.rags/wrap/ragskirt/loincloth`, `clothPiece`: `o.oneShoulder`,
   `o.crop`, `o.skirtTop`, `o.raw`; `clothSkirt`: `o.tatter`; `ragsFinish`, `blob`; пояс `belt_cord` в `beltPiece`),
   `tool/armour_gen_ui.py` (список фасонов), `tool/lang/*.json`.
-- Коммит: `COMMIT` — лохмотья, дыры, заплатки, верёвка с кистями, разбор.
+- Коммит: `74c2122` — лохмотья, дыры, заплатки, верёвка с кистями, разбор.
 - Ветки: одежда магов и пояса; «Правки проекта» (`local_e34b3455`).
 - Как повторить: «Экипировка → Мастерская» → «Туника» → «Лохмотья на одно плечо (нищий)»; ползунки «Дыры», «Заплатки»;
   «Пояс» → «Верёвка в два оборота с кистями». Стенд: `work/rag_clothes` (`godot_set.py`, спеки `specs/rg_*.json`).

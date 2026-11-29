@@ -7,7 +7,7 @@
   "date": "2026-11-29",
   "sessions": [{"name": "Одежда магов и пояса (ветка, запущенная координатором)", "id": "local_1013af94"},
                {"name": "Правки проекта (координатор)", "id": "local_e34b3455"}],
-  "commits": ["COMMIT"],
+  "commits": ["74c2122"],
   "tags": ["clothes", "armour", "godot", "goblin"],
   "video": {
     "potential": 4,
