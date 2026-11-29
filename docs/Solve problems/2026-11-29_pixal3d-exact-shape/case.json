@@ -6,84 +6,331 @@
   "status": "solved",
   "date": "2026-11-29",
   "sessions": [
-    {"name": "Точные движки формы", "id": "запущена из local_e34b3455"},
-    {"name": "Правки проекта (координатор)", "id": "local_e34b3455"}
+    {
+      "name": "Точные движки формы",
+      "id": "запущена из local_e34b3455"
+    },
+    {
+      "name": "Правки проекта (координатор)",
+      "id": "local_e34b3455"
+    }
   ],
-  "commits": ["eae6ba4"],
-  "tags": ["pixal3d", "trellis", "hunyuan", "geometry", "comparison"],
+  "commits": [
+    "eae6ba4"
+  ],
+  "tags": [
+    "pixal3d",
+    "trellis",
+    "hunyuan",
+    "geometry",
+    "comparison"
+  ],
   "video": {
     "potential": 4,
     "why_ru": "Наглядное «до/после» сбоку (сутулый и прямой гоблин), понятная цифра совпадения силуэта, находка с памятью и честный провал нейросети на одной картинке.",
     "wow_moment_ru": "Два гоблина сбоку рядом с рисунком: сутулый от TRELLIS.2 и прямой от Pixal3D.",
     "length_seconds": 85,
-    "thumbnail": {"image": "src/armor_p3d_after_tex_side.png", "text_ru": "ПОЧЕМУ СУТУЛИТСЯ?"}
+    "thumbnail": {
+      "image": "src/armor_p3d_after_tex_side.png",
+      "text_ru": "ПОЧЕМУ СУТУЛИТСЯ?"
+    }
   },
   "numbers": [
-    {"what_ru": "Совпадение силуэта сбоку, среднее по трём персонажам (TRELLIS.2 → Pixal3D 4 вида)", "before": 0.80, "after": 0.86,
-     "unit_ru": "IoU", "better": "higher", "measured_on": "рендер меша тем же ракурсом, что рисунок", "run": null, "note_ru": "Hunyuan3D-2mv 0,82"},
-    {"what_ru": "Совпадение силуэта спереди, среднее", "before": 0.87, "after": 0.88, "unit_ru": "IoU", "better": "higher",
-     "measured_on": "рендер меша тем же ракурсом, что рисунок", "run": null, "note_ru": "Pixal3D по одной картинке 0,89"},
-    {"what_ru": "Гоблин в броне справа", "before": 0.82, "after": 0.90, "unit_ru": "IoU", "better": "higher",
-     "measured_on": "рендер меша тем же ракурсом, что рисунок", "run": null, "note_ru": "Hunyuan3D 0,83"},
-    {"what_ru": "Рыцарь сзади", "before": 0.84, "after": 0.92, "unit_ru": "IoU", "better": "higher",
-     "measured_on": "рендер меша тем же ракурсом, что рисунок", "run": null, "note_ru": "Hunyuan3D 0,87"},
-    {"what_ru": "Сдвиг булавок на лице при «Улучшении»", "before": 27, "after": 12, "unit_ru": "пикселей", "better": "lower",
-     "measured_on": "рисунок 1086×1448, 5 булавок", "run": null, "note_ru": "1,9 % и 0,8 % роста рисунка"},
-    {"what_ru": "Память Pixal3D: как есть → признаки только занятых клеток", "before": 8.3, "after": 4.4, "unit_ru": "ГБ", "better": "lower",
-     "measured_on": "RTX 4060 Laptop 8 ГБ, PyTorch", "run": "first", "note_ru": "как есть Windows подкачивала из обычной памяти"},
-    {"what_ru": "Время Pixal3D по 3 видам: как есть → оптимизация", "before": 347, "after": 241, "unit_ru": "секунд", "better": "lower",
-     "measured_on": "RTX 4060 Laptop 8 ГБ", "run": "first", "note_ru": "из них ~150 с чтение весов с диска"},
-    {"what_ru": "Наклон рыцаря вперёд у Pixal3D по одной картинке", "before": 0, "after": 12, "unit_ru": "градусов", "better": "lower",
-     "measured_on": "линия «стопы → голова» меша", "run": null, "note_ru": "по 4 видам −0,8°"}
+    {
+      "what_ru": "Совпадение силуэта сбоку, среднее по трём персонажам (TRELLIS.2 → Pixal3D 4 вида)",
+      "before": 0.8,
+      "after": 0.86,
+      "unit_ru": "IoU",
+      "better": "higher",
+      "measured_on": "рендер меша тем же ракурсом, что рисунок",
+      "run": null,
+      "note_ru": "Hunyuan3D-2mv 0,82"
+    },
+    {
+      "what_ru": "Совпадение силуэта спереди, среднее",
+      "before": 0.87,
+      "after": 0.88,
+      "unit_ru": "IoU",
+      "better": "higher",
+      "measured_on": "рендер меша тем же ракурсом, что рисунок",
+      "run": null,
+      "note_ru": "Pixal3D по одной картинке 0,89"
+    },
+    {
+      "what_ru": "Гоблин в броне справа",
+      "before": 0.82,
+      "after": 0.9,
+      "unit_ru": "IoU",
+      "better": "higher",
+      "measured_on": "рендер меша тем же ракурсом, что рисунок",
+      "run": null,
+      "note_ru": "Hunyuan3D 0,83"
+    },
+    {
+      "what_ru": "Рыцарь сзади",
+      "before": 0.84,
+      "after": 0.92,
+      "unit_ru": "IoU",
+      "better": "higher",
+      "measured_on": "рендер меша тем же ракурсом, что рисунок",
+      "run": null,
+      "note_ru": "Hunyuan3D 0,87"
+    },
+    {
+      "what_ru": "Сдвиг булавок на лице при «Улучшении»",
+      "before": 27,
+      "after": 12,
+      "unit_ru": "пикселей",
+      "better": "lower",
+      "measured_on": "рисунок 1086×1448, 5 булавок",
+      "run": null,
+      "note_ru": "1,9 % и 0,8 % роста рисунка"
+    },
+    {
+      "what_ru": "Память Pixal3D: как есть → признаки только занятых клеток",
+      "before": 8.3,
+      "after": 4.4,
+      "unit_ru": "ГБ",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop 8 ГБ, PyTorch",
+      "run": "first",
+      "note_ru": "как есть Windows подкачивала из обычной памяти"
+    },
+    {
+      "what_ru": "Время Pixal3D по 3 видам: как есть → оптимизация",
+      "before": 347,
+      "after": 241,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop 8 ГБ",
+      "run": "first",
+      "note_ru": "из них ~150 с чтение весов с диска"
+    },
+    {
+      "what_ru": "Наклон рыцаря вперёд у Pixal3D по одной картинке",
+      "before": 0,
+      "after": 12,
+      "unit_ru": "градусов",
+      "better": "lower",
+      "measured_on": "линия «стопы → голова» меша",
+      "run": null,
+      "note_ru": "по 4 видам −0,8°"
+    },
+    {
+      "what_ru": "Загрузка одной модели формы Pixal3D",
+      "before": 50,
+      "after": 14,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop, WSL, веса на D:",
+      "run": "first",
+      "note_ru": "без случайной инициализации + bf16; модель та же до бита"
+    },
+    {
+      "what_ru": "Вся задача «Создать модель» в Pixal3D: 4 вида → черновик с цветом",
+      "before": null,
+      "after": 421,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop 8 ГБ, тестовая копия приложения",
+      "run": "first",
+      "note_ru": "форма 314 с, пик 4,5 ГБ"
+    }
   ],
   "media": [
-    {"file": "img/01_ref_now_new.jpg", "clean": "src/armor_tr_after_tex_side.png", "kind": "render", "role": "before", "pair": "armor-side",
-     "caption_ru": "Нынешний путь: TRELLIS.2 + «Улучшение» + булавки, сбоку гоблин сутулится"},
-    {"file": "img/01_ref_now_new.jpg", "clean": "src/armor_p3d_after_tex_side.png", "kind": "render", "role": "after", "pair": "armor-side",
-     "caption_ru": "Pixal3D по 4 видам + «Улучшение» + булавки: стоит прямо, как на рисунке"},
-    {"file": "img/01_ref_now_new.jpg", "clean": "src/armor_tr_after_tex_front.png", "kind": "render", "role": "before", "pair": "armor-front",
-     "caption_ru": "Спереди: нынешний путь"},
-    {"file": "img/01_ref_now_new.jpg", "clean": "src/armor_p3d_after_tex_front.png", "kind": "render", "role": "after", "pair": "armor-front",
-     "caption_ru": "Спереди: Pixal3D"},
-    {"file": "img/02_iou_chart.png", "clean": null, "kind": "chart", "role": "result", "pair": null,
-     "caption_ru": "Совпадение силуэтов спереди, сбоку и сзади у пяти нейросетей"},
-    {"file": "img/03_silhouettes_armor.jpg", "clean": null, "kind": "render", "role": "result", "pair": null,
-     "caption_ru": "Силуэт модели поверх рисунка: зелёное совпало, красное лишнее, синее недостаёт"},
-    {"file": "img/04_knight_side.jpg", "clean": "src/knight_pixal3d_mv_clay_side.png", "kind": "render", "role": "attempt", "pair": null,
-     "caption_ru": "Рыцарь сбоку у пяти нейросетей; Pixal3D по одной картинке наклонён"},
-    {"file": "img/05_pins.jpg", "clean": null, "kind": "render", "role": "result", "pair": null,
-     "caption_ru": "Булавки: у TRELLIS.2 лицо модели ниже рисунка, тянуть дальше"},
-    {"file": "img/06_heads.jpg", "clean": null, "kind": "render", "role": "result", "pair": null,
-     "caption_ru": "Лица до и после «Улучшения»"}
+    {
+      "file": "img/01_ref_now_new.jpg",
+      "clean": "src/armor_tr_after_tex_side.png",
+      "kind": "render",
+      "role": "before",
+      "pair": "armor-side",
+      "caption_ru": "Нынешний путь: TRELLIS.2 + «Улучшение» + булавки, сбоку гоблин сутулится"
+    },
+    {
+      "file": "img/01_ref_now_new.jpg",
+      "clean": "src/armor_p3d_after_tex_side.png",
+      "kind": "render",
+      "role": "after",
+      "pair": "armor-side",
+      "caption_ru": "Pixal3D по 4 видам + «Улучшение» + булавки: стоит прямо, как на рисунке"
+    },
+    {
+      "file": "img/01_ref_now_new.jpg",
+      "clean": "src/armor_tr_after_tex_front.png",
+      "kind": "render",
+      "role": "before",
+      "pair": "armor-front",
+      "caption_ru": "Спереди: нынешний путь"
+    },
+    {
+      "file": "img/01_ref_now_new.jpg",
+      "clean": "src/armor_p3d_after_tex_front.png",
+      "kind": "render",
+      "role": "after",
+      "pair": "armor-front",
+      "caption_ru": "Спереди: Pixal3D"
+    },
+    {
+      "file": "img/02_iou_chart.png",
+      "clean": null,
+      "kind": "chart",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Совпадение силуэтов спереди, сбоку и сзади у пяти нейросетей"
+    },
+    {
+      "file": "img/03_silhouettes_armor.jpg",
+      "clean": null,
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Силуэт модели поверх рисунка: зелёное совпало, красное лишнее, синее недостаёт"
+    },
+    {
+      "file": "img/04_knight_side.jpg",
+      "clean": "src/knight_pixal3d_mv_clay_side.png",
+      "kind": "render",
+      "role": "attempt",
+      "pair": null,
+      "caption_ru": "Рыцарь сбоку у пяти нейросетей; Pixal3D по одной картинке наклонён"
+    },
+    {
+      "file": "img/05_pins.jpg",
+      "clean": null,
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Булавки: у TRELLIS.2 лицо модели ниже рисунка, тянуть дальше"
+    },
+    {
+      "file": "img/06_heads.jpg",
+      "clean": null,
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Лица до и после «Улучшения»"
+    },
+    {
+      "file": "img/07_app_ref_made_pins.jpg",
+      "clean": "src/app_ui_pins_tex_side.png",
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Из приложения: рисунок, модель движка Pixal3D с цветом TRELLIS.2, после «Улучшения» с булавками"
+    }
   ],
   "models": [
-    {"role": "reference", "path": "work/geo_engines/cases/goblin_armor/ref_front.png", "label_ru": "Рисунок гоблина в броне спереди (фон вырезан)",
-     "height_m": null, "front_yaw_deg": 0, "quirks_ru": ""},
-    {"role": "before", "path": "D:\\conda\\tmp\\geo_app\\work\\web_drafts\\export\\character\\goblin_armor_tr1024\\goblin_armor_tr1024.glb",
-     "label_ru": "Гоблин: TRELLIS.2 1024 + «Улучшение» + булавки", "height_m": 1.8, "front_yaw_deg": 0, "quirks_ru": ""},
-    {"role": "after", "path": "D:\\conda\\tmp\\geo_app\\work\\web_drafts\\export\\character\\goblin_armor_p3d\\goblin_armor_p3d.glb",
-     "label_ru": "Гоблин: форма Pixal3D (4 вида), цвет с TRELLIS.2, «Улучшение» + булавки", "height_m": 1.8, "front_yaw_deg": 0, "quirks_ru": ""},
-    {"role": "attempt", "path": "work/geo_engines/out/pixal3d/knight/pixal3d_single_1024_clean200k.glb",
-     "label_ru": "Рыцарь от Pixal3D по одной картинке (наклонён)", "height_m": null, "front_yaw_deg": 0,
-     "quirks_ru": "нет нормалей и цвета; размер около 1, центр — середина объёма"},
-    {"role": "attempt", "path": "work/geo_engines/out/pixal3d/knight/pixal3d_mv_1024_clean200k.glb",
-     "label_ru": "Рыцарь от Pixal3D по 4 видам", "height_m": null, "front_yaw_deg": 0, "quirks_ru": "нет нормалей и цвета; размер около 1"}
+    {
+      "role": "reference",
+      "path": "work/geo_engines/cases/goblin_armor/ref_front.png",
+      "label_ru": "Рисунок гоблина в броне спереди (фон вырезан)",
+      "height_m": null,
+      "front_yaw_deg": 0,
+      "quirks_ru": ""
+    },
+    {
+      "role": "before",
+      "path": "D:\\conda\\tmp\\geo_app\\work\\web_drafts\\export\\character\\goblin_armor_tr1024\\goblin_armor_tr1024.glb",
+      "label_ru": "Гоблин: TRELLIS.2 1024 + «Улучшение» + булавки",
+      "height_m": 1.8,
+      "front_yaw_deg": 0,
+      "quirks_ru": ""
+    },
+    {
+      "role": "after",
+      "path": "D:\\conda\\tmp\\geo_app\\work\\web_drafts\\export\\character\\goblin_armor_p3d\\goblin_armor_p3d.glb",
+      "label_ru": "Гоблин: форма Pixal3D (4 вида), цвет с TRELLIS.2, «Улучшение» + булавки",
+      "height_m": 1.8,
+      "front_yaw_deg": 0,
+      "quirks_ru": ""
+    },
+    {
+      "role": "attempt",
+      "path": "work/geo_engines/out/pixal3d/knight/pixal3d_single_1024_clean200k.glb",
+      "label_ru": "Рыцарь от Pixal3D по одной картинке (наклонён)",
+      "height_m": null,
+      "front_yaw_deg": 0,
+      "quirks_ru": "нет нормалей и цвета; размер около 1, центр — середина объёма"
+    },
+    {
+      "role": "attempt",
+      "path": "work/geo_engines/out/pixal3d/knight/pixal3d_mv_1024_clean200k.glb",
+      "label_ru": "Рыцарь от Pixal3D по 4 видам",
+      "height_m": null,
+      "front_yaw_deg": 0,
+      "quirks_ru": "нет нормалей и цвета; размер около 1"
+    },
+    {
+      "role": "after",
+      "path": "D:\\conda\tmp\\geo_app\\export\\character\\goblin_armor_ui\\goblin_armor_ui.glb",
+      "label_ru": "Гоблин из приложения: движок Pixal3D + «Улучшение» + булавки",
+      "height_m": 1.8,
+      "front_yaw_deg": 0,
+      "quirks_ru": ""
+    }
   ],
   "beats": [
-    {"n": 1, "seconds": 14, "say_ru": "Наша программа делает трёхмерных героев по рисункам. Спереди всё похоже. Но поверните гоблина боком: он сутулится, голова уехала вперёд, на спине выросла грива.",
-     "sub_ru": "спереди похоже, сбоку — нет", "show": ["src/armor_ref_left.png", "src/armor_tr_after_tex_side.png"]},
-    {"n": 2, "seconds": 15, "say_ru": "Мы нашли новую нейросеть Pixal3D от Тенсент. Она не вспоминает, а проецирует: каждый пиксель рисунка светит внутрь объёма. Дайте ей четыре рисунка, и каждую точку видно с четырёх сторон.",
-     "sub_ru": "Pixal3D: пиксели → объём", "show": ["diagram:4 рисунка → пиксели в объёме → форма → цвет → «Улучшение»"]},
-    {"n": 3, "seconds": 14, "say_ru": "Официально ей нужно больше памяти, чем у нашей видеокарты. Она готовила данные для двухсот шестидесяти тысяч клеток, а нужны были четыре тысячи. Считаем только нужные — и памяти хватило.",
-     "sub_ru": "8,3 → 4,4 ГБ", "show": ["diagram:куб 64³ → только занятые клетки"]},
-    {"n": 4, "seconds": 13, "say_ru": "Сравнили силуэты. Сбоку новая нейросеть совпала с рисунком на восемьдесят шесть процентов, нынешние на восемьдесят. Рыцарь сзади — девяносто два.",
-     "sub_ru": "сбоку 0,80 → 0,86 · рыцарь сзади 0,92", "show": ["img/02_iou_chart.png", "img/03_silhouettes_armor.jpg"]},
-    {"n": 5, "seconds": 12, "say_ru": "Потом натянули рисунок на модель булавками. Старой модели лицо пришлось тянуть на двадцать семь пикселей, новой — на двенадцать.",
-     "sub_ru": "булавки: 27 → 12 px", "show": ["img/05_pins.jpg", "img/06_heads.jpg"]},
-    {"n": 6, "seconds": 12, "say_ru": "Но по одной картинке новая нейросеть ошибается: рыцарь у неё клонится вперёд. Поэтому вывод простой: четыре рисунка — Pixal3D, и гоблин стоит прямо.",
-     "sub_ru": "1 картинка: наклон 12°", "show": ["img/04_knight_side.jpg", "src/armor_p3d_after_tex_side.png"]}
+    {
+      "n": 1,
+      "seconds": 14,
+      "say_ru": "Наша программа делает трёхмерных героев по рисункам. Спереди всё похоже. Но поверните гоблина боком: он сутулится, голова уехала вперёд, на спине выросла грива.",
+      "sub_ru": "спереди похоже, сбоку — нет",
+      "show": [
+        "src/armor_ref_left.png",
+        "src/armor_tr_after_tex_side.png"
+      ]
+    },
+    {
+      "n": 2,
+      "seconds": 15,
+      "say_ru": "Мы нашли новую нейросеть Pixal3D от Тенсент. Она не вспоминает, а проецирует: каждый пиксель рисунка светит внутрь объёма. Дайте ей четыре рисунка, и каждую точку видно с четырёх сторон.",
+      "sub_ru": "Pixal3D: пиксели → объём",
+      "show": [
+        "diagram:4 рисунка → пиксели в объёме → форма → цвет → «Улучшение»"
+      ]
+    },
+    {
+      "n": 3,
+      "seconds": 14,
+      "say_ru": "Официально ей нужно больше памяти, чем у нашей видеокарты. Она готовила данные для двухсот шестидесяти тысяч клеток, а нужны были четыре тысячи. Считаем только нужные — и памяти хватило.",
+      "sub_ru": "8,3 → 4,4 ГБ",
+      "show": [
+        "diagram:куб 64³ → только занятые клетки"
+      ]
+    },
+    {
+      "n": 4,
+      "seconds": 13,
+      "say_ru": "Сравнили силуэты. Сбоку новая нейросеть совпала с рисунком на восемьдесят шесть процентов, нынешние на восемьдесят. Рыцарь сзади — девяносто два.",
+      "sub_ru": "сбоку 0,80 → 0,86 · рыцарь сзади 0,92",
+      "show": [
+        "img/02_iou_chart.png",
+        "img/03_silhouettes_armor.jpg"
+      ]
+    },
+    {
+      "n": 5,
+      "seconds": 12,
+      "say_ru": "Потом натянули рисунок на модель булавками. Старой модели лицо пришлось тянуть на двадцать семь пикселей, новой — на двенадцать.",
+      "sub_ru": "булавки: 27 → 12 px",
+      "show": [
+        "img/05_pins.jpg",
+        "img/06_heads.jpg"
+      ]
+    },
+    {
+      "n": 6,
+      "seconds": 12,
+      "say_ru": "Но по одной картинке новая нейросеть ошибается: рыцарь у неё клонится вперёд. Поэтому вывод простой: четыре рисунка — Pixal3D, и гоблин стоит прямо.",
+      "sub_ru": "1 картинка: наклон 12°",
+      "show": [
+        "img/04_knight_side.jpg",
+        "src/armor_p3d_after_tex_side.png"
+      ]
+    }
   ],
   "reproduce_in_app": [
+    "Модели → Создать модель → виды спереди, сзади, слева, справа → движок «Pixal3D» → «Создать модель» (7 мин) → черновик сам открывается в «Улучшении» → «Булавки» на виде спереди → «Улучшить»",
     "Тестовая копия: D:\\conda\\envs\\sf3d\\python.exe work/geo_engines/scripts/app_server.py (порт 7893)",
     "Модели → Улучшение → черновики goblin_armor_tr1024 и goblin_armor_p3d → редактор булавок, вид спереди"
   ],

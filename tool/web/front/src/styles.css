@@ -199,6 +199,8 @@ body { overflow: hidden; font-variant-numeric: tabular-nums; background: var(--r
 .gal-item { position: relative; }
 .gal-item .zoom-btn { position: absolute; top: 6px; right: 6px; opacity: 0; transition: opacity .12s; }
 .gal-item:hover .zoom-btn, .gal-item .zoom-btn:focus-visible { opacity: 1; }
+.mat-group { border-radius: 4px; padding: 2px 4px; margin: 0 -4px; border-left: 2px solid transparent; }
+.mat-group.on { background: var(--lift); border-left-color: var(--mantine-color-ember-5); }
 .gal-item .gal-actions { position: absolute; top: 6px; left: 6px; display: flex; gap: 4px; opacity: .55; transition: opacity .12s; }
 .gal-item:hover .gal-actions, .gal-item .gal-actions:focus-within { opacity: 1; }
 .zoom-host { position: fixed; inset: 0; z-index: 400; background: rgba(8, 9, 11, .92); display: flex; align-items: center; justify-content: center;

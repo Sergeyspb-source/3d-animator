@@ -397,13 +397,14 @@ export function ModelMaterials() {
   const o = useOpts();
   const [asset, setAsset] = useLocalStorage<string | null>({ key: 'sf3d.mat_asset', defaultValue: null });
   const [model, setModel] = useState<string | null>(null);
-  const [an, setAn] = useState<{ overlay: string | null; log: string; groups: { value: string; label: string; color?: string }[] } | null>(null);
+  const [an, setAn] = useState<{ overlay: string | null; log: string; groups: { value: string; label: string; color?: string }[]; labels?: string | null } | null>(null);
+  const [hover, setHover] = useState<number | null>(null);   // (the group row under the mouse: lit up on the model)
   const [vals, setVals] = useState<string[]>([]);
   const [v, setV] = useState(0);
   const [analyzing, wait] = useWait();
   const [res] = useJobResult(['mat']);
   const busy = useBusy(['mat']);
-  useEffect(() => { setAn(null); if (asset) get<{ model: string | null }>(`/api/env/asset_model?asset=${encodeURIComponent(asset)}`).then((r) => setModel(r.model)); }, [asset]);
+  useEffect(() => { setAn(null); setHover(null); if (asset) get<{ model: string | null }>(`/api/env/asset_model?asset=${encodeURIComponent(asset)}`).then((r) => setModel(r.model)); }, [asset]);
   useEffect(() => { if (res) setV(Date.now()); }, [res]);
   if (!o) return null;
   const analyze = () => wait(async () => {
@@ -414,7 +415,8 @@ export function ModelMaterials() {
   return (
     <div className="work two">
       <div className="stage">
-        <Viewer3D url={model ? fileUrl(model, v) : null} empty={plain(t('ui.1_choose_a_model_2_analyse_the'))} />
+        <Viewer3D url={model ? fileUrl(model, v) : null} empty={plain(t('ui.1_choose_a_model_2_analyse_the'))}
+          tint={an?.labels && hover != null ? { labels: fileUrl(an.labels, v), group: hover + 1, color: an.groups[hover]?.color } : null} />
         {an?.overlay && <div className="stage-strip"><div className="thumb" title={t('web.mat_overlay_note')}>
           <ZoomImage src={an.overlay} url={fileUrl(an.overlay, v)} w={240} fit="contain" />
           <Text size="xs" c="dimmed" maw={240}>{t('web.mat_overlay_note')}</Text></div></div>}
@@ -434,10 +436,14 @@ export function ModelMaterials() {
         <Select label={t('ui.model_category_name')} searchable value={asset} data={o.mat_assets} onChange={setAsset} />
         <Button variant="default" disabled={!asset || busy} loading={analyzing} onClick={analyze}>{t('ui.analyse')}</Button>
         {an && <div className="field-note">{plain(an.log)}</div>}
+        {an?.groups.length ? <div className="field-note">{t('web.mat_hover_note')}</div> : null}
         {an?.groups.map((g, i) => (
-          <Select key={i} size="xs" value={vals[i]}
-            label={<span className="group-label"><i className="swatch" style={{ background: g.color }} />{g.label}</span>} allowDeselect={false} data={o.mat_choices.map((c) => ({ value: c.id, label: c.label }))}
-            onChange={(x) => setVals(vals.map((y, k) => (k === i ? x || y : y)))} />))}
+          <div key={i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover((h) => (h === i ? null : h))}
+            className={'mat-group' + (hover === i ? ' on' : '')}>
+            <Select size="xs" value={vals[i]}
+              label={<span className="group-label"><i className="swatch" style={{ background: g.color }} />{g.label}</span>} allowDeselect={false} data={o.mat_choices.map((c) => ({ value: c.id, label: c.label }))}
+              onChange={(x) => setVals(vals.map((y, k) => (k === i ? x || y : y)))} onDropdownOpen={() => setHover(i)} />
+          </div>))}
         <Button disabled={analyzing || !an?.groups.length} loading={busy} onClick={() => post('/api/mat/apply', { asset, values: vals })}>{t('ui.apply_the_materials')}</Button>
         {res?.pics?.length > 0 && <>
           <Text size="sm" fw={600} mt="xs">{t('web.mat_previews')}</Text>

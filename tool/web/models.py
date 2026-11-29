@@ -1,6 +1,7 @@
-"""«Models» chain of the web UI: picture -> model (SF3D / Hunyuan3D / TRELLIS.2) -> check -> release.
+"""«Models» chain of the web UI: picture -> model (SF3D / Hunyuan3D / TRELLIS.2 / Pixal3D) -> check -> release.
 
-The generators are the app's own (sf3d_ui.generate, generate_hy, generate_trellis): called with the same
+The generators are the app's own (sf3d_ui.generate, generate_hy, generate_trellis, pixal3d_engine.generate_pixal3d):
+called with the same
 arguments its tab gives them. One difference: a model is made as a DRAFT - the run sees export_dir pointed at
 <work_dir>/web_drafts/export (a thread-local config override), and «Release» moves the draft's folder into the real
 export (a model there already is moved aside to web_drafts/replaced, never deleted)."""
@@ -10,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+import pixal3d_engine as P3
 import sf3d_tool as T
 import sf3d_ui as UI
 from i18n import t as _t
@@ -56,7 +58,7 @@ COLLISIONS = {"auto": ("ui.by_category", None), "none": ("ui.none", "none"), "co
 NAMINGS = {"mixamo": "lm.mixamo_for_mixamo_animations", "godot": "lm.godot_humanoid_profile"}
 VEG = {"tree": "mat.wood", "bush": "ui.bush", "grass": "ui.grass_flowers"}
 ENGINES = {"sf3d": "ui.sf3d_one_picture_about_20_seconds", "hunyuan": "ui.hunyuan3d_1_4_pictures_the_best",
-           "trellis": "ui.trellis_one_picture"}
+           "trellis": "ui.trellis_one_picture", "pixal3d": "web.p3_engine"}
 
 
 def _label(table: dict, value):
@@ -72,7 +74,8 @@ def engines_ready(cfg) -> dict:
     return {"sf3d": {"ok": True},
             "hunyuan": {"ok": Path(UI.HY_PY).exists(), "why": "" if Path(UI.HY_PY).exists() else UI.HY_PY},
             "trellis": {"ok": tr_exe.exists() and not tr_missing,
-                        "why": "" if tr_exe.exists() and not tr_missing else (str(tr_exe) if not tr_exe.exists() else ", ".join(tr_missing))}}
+                        "why": "" if tr_exe.exists() and not tr_missing else (str(tr_exe) if not tr_exe.exists() else ", ".join(tr_missing))},
+            "pixal3d": P3.ready(cfg)}
 
 
 def options(cfg) -> dict:
@@ -87,7 +90,7 @@ def options(cfg) -> dict:
         "veg": [{"id": k, "key": v} for k, v in VEG.items()],
         "hy_fast_categories": sorted(UI.HY_FAST_CATEGORIES),
         "defaults": {"foreground_ratio": cfg.get("foreground_ratio", 0.85), "trellis_color_match": UI.TRELLIS_COLOR_MATCH},
-        "gpu_needs": {"sf3d": 6400, "hunyuan": 7000, "trellis": UI.TRELLIS_VRAM_MB},
+        "gpu_needs": {"sf3d": 6400, "hunyuan": 7000, "trellis": UI.TRELLIS_VRAM_MB, "pixal3d": P3.VRAM_MB},
     }
 
 
@@ -131,6 +134,10 @@ def generate_task(p: dict):
             if engine == "trellis":
                 gen = UI.generate_trellis(files, **args, tr_faces=int(_num(p, "tr_faces", 50000)), tr_seed=int(_num(p, "tr_seed", 42)),
                                            tr_res=int(_num(p, "tr_res", 0)) or None)
+            elif engine == "pixal3d":
+                gen = P3.generate_pixal3d(p.get("views") or {}, **args, p3_faces=int(_num(p, "p3_faces", 50000)),
+                                          p3_seed=int(_num(p, "p3_seed", 42)), paint=bool(p.get("p3_paint", True)),
+                                          paint_res=int(_num(p, "p3_paint_res", 512)) or 512)
             elif engine == "hunyuan":
                 v = p.get("views") or {}
                 gen = UI.generate_hy(v.get("front"), v.get("back"), v.get("left"), v.get("right"), **args,

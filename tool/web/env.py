@@ -205,10 +205,18 @@ def mat_analyze(asset: str) -> dict:
         d.mkdir(parents=True, exist_ok=True)
         path = d / f"mat_overlay_{T.slug(asset)}.png"
         (img if hasattr(img, "save") else Image.fromarray(np.asarray(img))).save(path)
+    labels = None   # (each texel's group + 1 in the red channel, 0 where no UV: the page tints the model's texture by it)
+    if img is not None and UI.MAT_LAST.get("asset") == asset:
+        import numpy as np
+        from PIL import Image
+        lab = np.where(UI.MAT_LAST["mask"], UI.MAT_LAST["labels"] + 1, 0).astype(np.uint8)
+        labels = Path(T.load_config()["work_dir"]) / "web_tmp" / f"mat_labels_{T.slug(asset)}.png"
+        Image.fromarray(lab, "L").save(labels)
     pal = ["#e6194b", "#3cb44b", "#ffe119", "#0082c8", "#f58230", "#911eb4", "#46f0f0", "#f032e6"]   # (materials.overlay's, in its order)
     gs = [{"value": g.get("value"), "label": g.get("label", ""), "color": pal[i % len(pal)]}
           for i, g in enumerate(x for x in groups if isinstance(x, dict) and x.get("visible"))]
-    return {"overlay": path.as_posix() if path else None, "log": note, "groups": gs}
+    return {"overlay": path.as_posix() if path else None, "log": note, "groups": gs,
+            "labels": labels.as_posix() if labels else None}
 
 
 def mat_apply_task(asset: str, values: list):

@@ -2241,20 +2241,137 @@ def _hidden_groups():
     return [dict(visible=False, value=None) for _ in range(MAX_GROUPS)]
 
 
+MAT_LAST: dict = {}
+
+
+def _mat_model(d) -> Path:
+    """The model the materials are read from and written into: the asset as it is now (the draft or the export file,
+    with whatever Improve or a hand made of it), the generator's raw output only when that is gone."""
+    final = Path(d["final"])
+    return final if final.exists() else Path(d["src"])
+
+
+def _mat_textured(path):
+    """(texture, uv, faces) of the model's first textured mesh, or None."""
+    import trimesh
+    scene = trimesh.load(str(path), force="scene")
+    g = next((g for g in scene.geometry.values()
+              if getattr(getattr(g.visual, "material", None), "baseColorTexture", None) is not None
+              and getattr(g.visual, "uv", None) is not None), None)
+    return None if g is None else (g.visual.material.baseColorTexture, g.visual.uv, g.faces)
+
+
+def mat_write_glb(glb, mr_image):
+    """The metal/roughness map put into the GLB as it is (nothing else rebuilt: its texture, mesh and everything Improve
+    made stay): every material with a colour texture gets it, factors 1; the map it had before is dropped."""
+    import io
+    import rescale_character as RC
+    j, binary = RC.read_glb(glb)
+    buf = io.BytesIO()
+    mr_image.convert("RGB").save(buf, "PNG")
+    png = buf.getvalue()
+    binary = bytearray(binary) + b"\0" * (-len(binary) % 4)
+    j.setdefault("bufferViews", []).append({"buffer": 0, "byteOffset": len(binary), "byteLength": len(png)})
+    binary += png
+    j.setdefault("images", []).append({"bufferView": len(j["bufferViews"]) - 1, "mimeType": "image/png"})
+    for m in j.get("materials", []):
+        pbr = m.get("pbrMetallicRoughness") or {}
+        base = pbr.get("baseColorTexture")
+        if base is None:
+            continue
+        tex = {"source": len(j["images"]) - 1}
+        if "sampler" in j["textures"][base["index"]]:
+            tex["sampler"] = j["textures"][base["index"]]["sampler"]
+        j["textures"].append(tex)
+        pbr["metallicRoughnessTexture"] = {"index": len(j["textures"]) - 1}
+        pbr["metallicFactor"] = pbr["roughnessFactor"] = 1.0
+        m["pbrMetallicRoughness"] = pbr
+    _glb_compact(j, binary)
+    if j.get("buffers"):
+        j["buffers"][0]["byteLength"] = len(j["_bin"])
+    RC.write_glb(glb, {k: v for k, v in j.items() if k != "_bin"}, j["_bin"])
+
+
+def _glb_compact(j, binary):
+    """Textures, images and buffer views nothing uses any more taken out (a map applied again does not pile up);
+    the new binary in j["_bin"]. Left as it is when an extension may point into the buffer."""
+    if any("draco" in x.lower() or "meshopt" in x.lower() for x in j.get("extensionsUsed", [])):
+        j["_bin"] = bytes(binary)
+        return
+    def tex_refs(o):   # (every {index} under a «...Texture» key, at any depth: extensions too)
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k.endswith("Texture") and isinstance(v, dict) and isinstance(v.get("index"), int):
+                    yield v
+                else:
+                    yield from tex_refs(v)
+        elif isinstance(o, list):
+            for v in o:
+                yield from tex_refs(v)
+    used_tex = {r["index"] for m in j.get("materials", []) for r in tex_refs(m)}
+    tex_map = {}
+    textures = []
+    for i, t in enumerate(j.get("textures", [])):
+        if i in used_tex:
+            tex_map[i] = len(textures)
+            textures.append(t)
+    for m in j.get("materials", []):
+        for r in tex_refs(m):
+            r["index"] = tex_map[r["index"]]
+    used_img = {t["source"] for t in textures if "source" in t}
+    img_map, images = {}, []
+    for i, im in enumerate(j.get("images", [])):
+        if i in used_img:
+            img_map[i] = len(images)
+            images.append(im)
+    for t in textures:
+        if "source" in t:
+            t["source"] = img_map[t["source"]]
+    if "textures" in j:
+        j["textures"] = textures
+    if "images" in j:
+        j["images"] = images
+    used_bv = {a["bufferView"] for a in j.get("accessors", []) if "bufferView" in a}
+    for a in j.get("accessors", []):
+        sp = a.get("sparse")
+        if sp:
+            used_bv |= {sp["indices"]["bufferView"], sp["values"]["bufferView"]}
+    used_bv |= {im["bufferView"] for im in images if "bufferView" in im}
+    bv_map, views, out = {}, [], bytearray()
+    for i, bv in enumerate(j.get("bufferViews", [])):
+        if i not in used_bv:
+            continue
+        out += b"\0" * (-len(out) % 4)
+        chunk = binary[bv.get("byteOffset", 0):bv.get("byteOffset", 0) + bv["byteLength"]]
+        nb = dict(bv, byteOffset=len(out))
+        out += chunk
+        bv_map[i] = len(views)
+        views.append(nb)
+    for a in j.get("accessors", []):
+        if "bufferView" in a:
+            a["bufferView"] = bv_map[a["bufferView"]]
+        sp = a.get("sparse")
+        if sp:
+            sp["indices"]["bufferView"] = bv_map[sp["indices"]["bufferView"]]
+            sp["values"]["bufferView"] = bv_map[sp["values"]["bufferView"]]
+    for im in images:
+        if "bufferView" in im:
+            im["bufferView"] = bv_map[im["bufferView"]]
+    j["bufferViews"] = views
+    j["_bin"] = bytes(out)
+
+
 def mat_analyze(asset):
     work, d = _mat_params(asset)
     if d is None:
         return (None, _t("ui.choose_an_asset_from_the_list_press"), *_hidden_groups())
-    import trimesh
-
-    scene = trimesh.load(d["src"], force="scene")
-    g = next((g for g in scene.geometry.values()
-              if getattr(getattr(g.visual, "material", None), "baseColorTexture", None) is not None
-              and getattr(g.visual, "uv", None) is not None), None)
-    if g is None:
+    found = _mat_textured(_mat_model(d))   # (the model as it is now: an improved texture is the one grouped)
+    if found is None:
         return None, _t("ui.this_model_has_no_colour_texture"), *_hidden_groups()
-    tex = g.visual.material.baseColorTexture
-    an = MT.analyze(tex, g.visual.uv, g.faces, k=6, category=d["category"])
+    tex, uv, faces = found
+    an = MT.analyze(tex, uv, faces, k=6, category=d["category"])
+    MAT_LAST.clear()   # (the texels' groups, for the web page's highlight on the model)
+    MAT_LAST.update(asset=asset, labels=an["labels"], mask=an["mask"])
     groups = []
     for j in range(MAX_GROUPS):
         if j < an["k"]:
@@ -2280,7 +2397,18 @@ def mat_apply(asset, *values):
     cfg = T.load_config()
     preset = cfg["categories"][d["category"]]
     final = Path(d["final"])
-    stats = pp_call(d["src"], final, preset, d["pp"], materials=assign)
+    if final.exists():   # (the map written into the model as it is: Improve's texture and the rest stay)
+        found = _mat_textured(final)
+        if found is None:
+            return _t("ui.this_model_has_no_colour_texture"), None, []
+        tex, uv, faces = found
+        an = MT.analyze(tex, uv, faces, k=6, category=d["category"])
+        names = (list(assign) + [assign[-1]] * an["k"])[:an["k"]]
+        mat_write_glb(final, MT.build_maps(an, names))
+        stats = {"materials": [dict(cluster=k + 1, share=round(s["share"], 3), material=names[k], label=MT.MATERIALS[names[k]][0],
+                                    confidence=round(an["suggestions"][k][1], 2)) for k, s in enumerate(an["stats"])]}
+    else:
+        stats = pp_call(d["src"], final, preset, d["pp"], materials=assign)
     try:  # keep the sidecar JSON in step with the new GLB
         side = final.parent / f"{d['name']}.json"
         info = json.loads(side.read_text(encoding="utf-8-sig")) if side.exists() else {}

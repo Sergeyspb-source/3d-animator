@@ -1,5 +1,6 @@
-// Models → Create a model: SF3D / Hunyuan3D (fast shape) / TRELLIS.2, the same options as the former Gradio tab, the
-// result straight in the 3D view. It is made as a draft; «Release» puts it into export.
+// Models → Create a model: SF3D / Hunyuan3D (fast shape) / TRELLIS.2 / Pixal3D (the exact shape by 4 views, colour
+// from TRELLIS.2), the result straight in the 3D view. It is made as a draft; «Release» puts it into export.
+// Pixal3D is offered once every side is given (or it is the chosen engine); a Pixal3D draft opens in «Improve».
 import { useEffect, useMemo, useState } from 'react';
 import { Accordion, Alert, Button, CloseButton, Group, Kbd, NumberInput, ScrollArea, SegmentedControl, Select, SimpleGrid,
   Slider, Stack, Switch, Text, TextInput } from '@mantine/core';
@@ -30,6 +31,7 @@ const FORM0 = {
   tex_res: '1024', fg_ratio: 0.85, remove_bg: true, remesh: 'none',
   paint: true, hy_tex: '2048', hy_faces: 50000, hy_steps: 50, hy_fast: false, hy_fast_set: false,   // (set: flipped by hand)
   tr_faces: 50000, tr_seed: 42, tr_res: '1024',
+  p3_faces: 50000, p3_seed: 42, p3_paint: true, p3_paint_res: '512',
   preview: true, overwrite: false, auto_rig: false, naming: 'mixamo', rig_tries: 3,
 };
 type Form = typeof FORM0;
@@ -58,6 +60,7 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
   const [views, setViews] = useState<Record<string, Pic | undefined>>({});
   const [busyUp, setBusyUp] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
+  const [taskEngine, setTaskEngine] = useState<string>('');
   const [result, setResult] = useState<{ glb: string; stem: string; category: string; v: number } | null>(null);
   const task = useStore(live, (s) => (taskId ? s.tasks[taskId] : undefined));
 
@@ -79,10 +82,11 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
     if (tk.status === 'done' && r.last) {
       setResult({ glb: r.last, stem: (r.made || [])[0] || '', category: r.category, v: Date.now() });
       notifications.show({ color: 'teal', title: tk.title, message: (r.made || []).length ? t('web.made_drafts', (r.made || []).join(', ')) : t('web.made_none') });
+      if (taskEngine === 'pixal3d' && (r.made || []).length) openImprove(r.category, r.made[0]);   // (made to be laid over)
     } else if (tk.status === 'error') {
       notifications.show({ color: 'red', title: tk.title, message: tk.error || '' });
     }
-  }), [taskId, t]);
+  }), [taskId, taskEngine, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addFiles = async (files: File[], slot?: string) => {
     setBusyUp(true);
@@ -98,7 +102,13 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
 
   const engine = opt?.engines.find((e) => e.id === f.engine);
   const cat = opt?.categories.find((c) => c.id === f.category);
-  const canGo = !!engine?.ok && (f.engine === 'hunyuan' ? !!views.front : pics.length > 0) && !busyUp;
+  const usesViews = f.engine === 'hunyuan' || f.engine === 'pixal3d';
+  const allSides = !!views.front && !!views.back && !!(views.left || views.right);
+  const canGo = !!engine?.ok && (usesViews ? !!views.front : pics.length > 0) && !busyUp;
+  const openImprove = (category: string, stem: string) => {
+    try { localStorage.setItem('sf3d.improve_sel', `${category}/${stem}`); localStorage.setItem('sf3d.check_sel', `${category}/${stem}`); } catch { /* */ }
+    go({ section: 'models', step: 'improve' });
+  };
   const submit = async () => {
     if (!canGo) return;
     const body = { ...f, files: pics.map((p) => p.path), views: Object.fromEntries(VIEWS.map((k) => [k, views[k]?.path || null])),
@@ -106,13 +116,16 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
     const r = await post<{ ok: boolean; log?: string; task?: TaskSummary }>('/api/models/generate', body);
     if (!r.ok || !r.task) { notifications.show({ color: 'red', message: r.log || 'error' }); return; }
     setTaskId(r.task.id);
+    setTaskEngine(f.engine);
     live.set((s) => ({ ...s, selected: r.task!.id }));
   };
   useHotkeys([['mod+Enter', submit]], []);
 
   const choices = (list: Choice[] | undefined) => (list || []).map((c) => ({ value: c.id, label: t(c.key) }));
-  const engineData = useMemo(() => (opt?.engines || []).map((e) => ({ value: e.id, disabled: !e.ok,
-    label: { sf3d: 'SF3D', hunyuan: 'Hunyuan3D', trellis: 'TRELLIS.2' }[e.id] || e.id })), [opt]);
+  // Pixal3D only once every side is given (front, back and a side) - or when it is the chosen engine already
+  const engineData = useMemo(() => (opt?.engines || []).filter((e) => e.id !== 'pixal3d' || allSides || f.engine === 'pixal3d')
+    .map((e) => ({ value: e.id, disabled: !e.ok,
+      label: { sf3d: 'SF3D', hunyuan: 'Hunyuan3D', trellis: 'TRELLIS.2', pixal3d: 'Pixal3D' }[e.id] || e.id })), [opt, allSides, f.engine]);
   const preset = cat?.preset || {};
   const running = task && (task.status === 'running' || task.status === 'queued');
 
@@ -123,14 +136,16 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
         <Viewer3D url={result ? fileUrl(result.glb, result.v) : null} empty={t('web.create_empty')} />
         {(pics.length > 0 || Object.values(views).some(Boolean)) && (
           <Group className="stage-strip" gap={6}>
-            {(f.engine === 'hunyuan' ? VIEWS.filter((k) => views[k]).map((k) => ({ ...views[k]!, tag: t(VIEW_KEY[k]) })) : pics.map((p) => ({ ...p, tag: '' }))).map((p) => (
-              <div key={p.path} className="thumb"><ZoomImage src={p.path} group={(f.engine === 'hunyuan' ? VIEWS.filter((k) => views[k]).map((k) => views[k]!.path) : pics.map((x) => x.path))} caption={p.tag} h={64} w={64} fit="contain" />{p.tag && <Text size="xs" ta="center">{p.tag}</Text>}</div>))}
+            {(usesViews ? VIEWS.filter((k) => views[k]).map((k) => ({ ...views[k]!, tag: t(VIEW_KEY[k]) })) : pics.map((p) => ({ ...p, tag: '' }))).map((p) => (
+              <div key={p.path} className="thumb"><ZoomImage src={p.path} group={(usesViews ? VIEWS.filter((k) => views[k]).map((k) => views[k]!.path) : pics.map((x) => x.path))} caption={p.tag} h={64} w={64} fit="contain" />{p.tag && <Text size="xs" ta="center">{p.tag}</Text>}</div>))}
           </Group>
         )}
-        {result && task?.status === 'done' && (
+        {result && task?.status === 'done' && (taskEngine === 'pixal3d' ? (
+          <Button className="stage-next" variant="default" onClick={() => openImprove(result.category, result.stem)}>{t('web.to_improve')}</Button>
+        ) : (
           <Button className="stage-next" variant="default" onClick={() => { localStorage.setItem('sf3d.check_sel', `${result.category}/${result.stem}`); go({ section: 'models', step: 'check' }); }}>
             {t('web.to_check')}
-          </Button>)}
+          </Button>))}
       </div>
       <ScrollArea className="panel">
         <Stack gap="sm" p="sm">
@@ -143,14 +158,14 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
                 const toViews = v === 'hunyuan' || v === 'pixal3d';
                 if (toViews && !views.front && pics.length) setViews((x) => ({ ...x, front: pics[0] }));
                 if (!toViews && !pics.length && views.front) setPics([views.front]);
-                set({ engine: v, color_match: v === 'trellis' ? opt.defaults.trellis_color_match : f.engine === 'trellis' ? 0 : f.color_match });
+                set({ engine: v, color_match: v === 'trellis' || v === 'pixal3d' ? opt.defaults.trellis_color_match : f.engine === 'trellis' || f.engine === 'pixal3d' ? 0 : f.color_match });
               }} />
             <div className="field-note" style={{ marginTop: 6 }}>{engine ? t(engine.key) : ''}</div>
             <Group gap={4} mt={2} wrap="nowrap"><IconCpu size={13} color="var(--ash)" /><span className="field-note">{t('web.gpu_need', ((opt.gpu_needs[f.engine] || 0) / 1024).toFixed(1))}</span></Group>
             {engine && !engine.ok && <Alert color="red" mt={6} p={6}><Text size="xs">{t('web.engine_missing', engine.why || '')}</Text></Alert>}
           </div>
 
-          {f.engine === 'hunyuan' ? (
+          {usesViews ? (
             <div>
               <Text size="sm" fw={500} mb={4}>{t('web.views')}</Text>
               <SimpleGrid cols={2} spacing={6}>
@@ -160,6 +175,9 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
                 ) : <Drop key={k} label={t(VIEW_KEY[k])} onFiles={(fs) => addFiles(fs.slice(0, 1), k)} />)}
               </SimpleGrid>
               <Text size="xs" c="dimmed" mt={4}>{t('web.views_hint')}</Text>
+              {f.engine === 'pixal3d' && Object.values(views).some(Boolean) && (allSides
+                ? <Text size="xs" c="teal" mt={4}>{t('web.p3_views_ok')}</Text>
+                : <Alert color="yellow" variant="light" mt={6} p={6}><Text size="xs">{t(views.back || views.left || views.right ? 'web.p3_more_views_note' : 'web.p3_one_view_note')}</Text></Alert>)}
             </div>
           ) : (
             <div>
@@ -224,7 +242,7 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
               </Stack></Accordion.Panel>
             </Accordion.Item>
             <Accordion.Item value="engine">
-              <Accordion.Control>{t(f.engine === 'hunyuan' ? 'ui.hunyuan3d_options' : f.engine === 'trellis' ? 'ui.trellis_options' : 'ui.sf3d_generation_options')}</Accordion.Control>
+              <Accordion.Control>{t(f.engine === 'hunyuan' ? 'ui.hunyuan3d_options' : f.engine === 'trellis' ? 'ui.trellis_options' : f.engine === 'pixal3d' ? 'web.p3_options' : 'ui.sf3d_generation_options')}</Accordion.Control>
               <Accordion.Panel><Stack gap="xs">
                 {f.engine === 'hunyuan' && <>
                   <Switch label={t('ui.hy_fast_shape')} description={t('ui.hy_fast_shape_info')} checked={f.hy_fast} onChange={(e) => set({ hy_fast: e.currentTarget.checked, hy_fast_set: true })} />
@@ -242,6 +260,16 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
                   <Text size="xs">{t('ui.target_face_count_after_simplifying')}: {f.tr_faces.toLocaleString()}</Text>
                   <Slider min={10000} max={150000} step={5000} value={f.tr_faces} onChange={(v) => set({ tr_faces: v })} />
                   <NumberInput label={t('ui.trellis_seed')} description={t('ui.trellis_seed_info')} value={f.tr_seed} min={0} step={1} onChange={(v) => set({ tr_seed: Number(v) || 0 })} />
+                </>}
+                {f.engine === 'pixal3d' && <>
+                  <Text size="xs">{t('ui.target_face_count_after_simplifying')}: {f.p3_faces.toLocaleString()}</Text>
+                  <Slider min={10000} max={150000} step={5000} value={f.p3_faces} onChange={(v) => set({ p3_faces: v })} />
+                  <NumberInput label={t('web.p3_seed')} value={f.p3_seed} min={0} step={1} onChange={(v) => set({ p3_seed: Number(v) || 0 })} />
+                  <Switch label={t('web.p3_paint_switch')} checked={f.p3_paint} onChange={(e) => set({ p3_paint: e.currentTarget.checked })} />
+                  {f.p3_paint && <>
+                    <Text size="xs">{t('web.p3_paint_res')}</Text>
+                    <SegmentedControl data={[{ value: '512', label: '512' }, { value: '1024', label: '1024' }]} value={f.p3_paint_res ?? '512'} onChange={(v) => set({ p3_paint_res: v })} />
+                  </>}
                 </>}
                 {f.engine === 'sf3d' && <>
                   <Select label={t('ui.texture_size_2048_may_not_fit_into_8')} data={['512', '1024', '2048']} value={f.tex_res} allowDeselect={false} onChange={(v) => v && set({ tex_res: v })} />

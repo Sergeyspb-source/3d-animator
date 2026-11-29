@@ -296,7 +296,7 @@ async def object_current(req: Request):
 
 
 # ------------------------------------------------------------------ «Models»
-ENGINE_NAMES = {"sf3d": "SF3D", "hunyuan": "Hunyuan3D", "trellis": "TRELLIS.2"}
+ENGINE_NAMES = {"sf3d": "SF3D", "hunyuan": "Hunyuan3D", "trellis": "TRELLIS.2", "pixal3d": "Pixal3D"}
 
 
 @app.get("/api/models/options")
@@ -313,9 +313,10 @@ async def model_generate(req: Request):
     for f in [*(p.get("files") or []), *((p.get("views") or {}).values())]:
         if f:
             _allowed(f)
-    if engine == "hunyuan" and not (p.get("views") or {}).get("front"):
+    by_views = engine in ("hunyuan", "pixal3d")   # (front / back / left / right slots)
+    if by_views and not (p.get("views") or {}).get("front"):
         return JSONResponse({"ok": False, "log": _t("ui.at_least_the_front_picture_is_needed")})
-    if engine != "hunyuan" and not p.get("files"):
+    if not by_views and not p.get("files"):
         return JSONResponse({"ok": False, "log": _t("ui.add_at_least_one_picture_first")})
     name = (p.get("name") or "").strip() or Path((p.get("files") or [None])[0] or (p.get("views") or {}).get("front") or "model").stem
     title = f"{ENGINE_NAMES[engine]} · {name}"
