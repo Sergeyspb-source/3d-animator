@@ -126,7 +126,7 @@ def codex_task(p: dict) -> Task:
     cat, stem = p.get("category") or "", p.get("stem") or ""
     views = [v for v in (p.get("views") or []) if v in MI.VIEWS]
     provider = "openrouter" if p.get("provider") == "openrouter" else "codex"
-    colour = "concept" if p.get("color") == "concept" else "model"
+    colour = "model" if p.get("color") == "model" else "concept"   # (the head: the concept's colours unless asked)
 
     def run(task):
         cfg, d = _draft(cat, stem)
@@ -190,6 +190,13 @@ def picture(cat: str, stem: str, view: str, path) -> dict:
 def codex_accept(cat: str, stem: str, view: str, accept: bool) -> dict:
     cfg, _ = _draft(cat, stem)
     MI.codex_accept(cat, stem, cfg, view, accept)
+    return status(cat, stem)
+
+
+def codex_colour(cat: str, stem: str, view: str, colour: str) -> dict:
+    """an AI close-up's colour: as the AI gave it, or on the model's broad colour (model_improve.codex_colour)"""
+    cfg, _ = _draft(cat, stem)
+    MI.codex_colour(cat, stem, cfg, view, colour)
     return status(cat, stem)
 
 

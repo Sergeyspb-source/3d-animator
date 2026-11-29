@@ -542,20 +542,42 @@ def pin_field(pins, sigma_min=12.0, sigma_max=160.0):
     return D
 
 
-def delight(rgb, alpha, strength=0.6, sigma_frac=0.02):
-    """the picture's painted light taken out: its lightness minus (strength x) its own blurred lightness around the mean
-    (blur inside the object only, sigma = sigma_frac x the picture's height); colour (a, b) kept"""
+def delight(rgb, alpha, strength=0.6, sigma_frac=0.02, groups=5, soft=10.0):
+    """the picture's painted light taken out: within each colour of it, the lightness minus (strength x) its own blurred
+    lightness around that colour's mean (blur inside that colour, sigma = sigma_frac x the picture's height); colour
+    (a, b) kept. The colours: the object's pixels' Lab a, b in `groups` (k-means) - a shadow darkens a colour, it does
+    not turn it into another - each pixel belonging to them softly (by its distance to each, `soft` units of a, b; the
+    shares smoothed over a few pixels): dark hair stays dark, light skin light, only the shading on each goes, and no
+    edge where a cheek's tone turns into the chin's (the whole picture's mean once made dark hair pale and bright skin
+    dull)"""
+    from scipy.cluster.vq import kmeans2
     from scipy.ndimage import gaussian_filter
     from skimage import color
     if strength <= 0:
         return rgb
     lab_ = color.rgb2lab(rgb.astype(np.float64) / 255.0)
-    m = (alpha > 0.5).astype(np.float64)
+    obj = alpha > 0.5
     s = sigma_frac * rgb.shape[0]
-    num = gaussian_filter(lab_[..., 0] * m, s); den = gaussian_filter(m, s)
-    blur = num / np.maximum(den, 1e-6)
-    mean = (lab_[..., 0] * m).sum() / max(m.sum(), 1)
-    lab_[..., 0] = np.clip(lab_[..., 0] - strength * (blur - mean) * m, 0, 100)
+    L = lab_[..., 0]
+    ab = lab_[..., 1:][obj]
+    if len(ab) < groups * 50:
+        return rgb
+    rng = np.random.default_rng(0)
+    cent, _ = kmeans2(ab[rng.choice(len(ab), min(len(ab), 20000), replace=False)], groups, minit="++", seed=0)
+    d2 = ((lab_[..., None, 1:] - cent[None, None]) ** 2).sum(-1)   # (H, W, k)
+    w = np.exp(-(d2 - d2.min(-1, keepdims=True)) / (2 * soft ** 2)) * obj[..., None]
+    w = np.stack([gaussian_filter(w[..., k], 2.0) for k in range(len(cent))], -1)
+    w /= np.maximum(w.sum(-1, keepdims=True), 1e-9)
+    w *= obj[..., None]
+    corr = np.zeros_like(L)
+    for k in range(len(cent)):
+        wk = w[..., k]
+        tot = wk.sum()
+        if tot < 50:
+            continue
+        blur = gaussian_filter(L * wk, s) / np.maximum(gaussian_filter(wk, s), 1e-6)
+        corr += wk * (blur - (L * wk).sum() / tot)
+    lab_[..., 0] = np.clip(L - strength * corr * obj, 0, 100)
     return (np.clip(color.lab2rgb(lab_), 0, 1) * 255 + 0.5).astype(np.uint8)
 
 
@@ -2403,7 +2425,7 @@ def head_cam(view, c, size, W):
 
 
 def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log=None, provider: str = "codex",
-               colour: str = "model") -> dict:
+               colour: str = "concept") -> dict:
     """the head close up from each side asked - the draft as it is now, rendered square (its camera known), repainted
     by an AI after the front picture's head -> state["codex"][head_*] = {path, render, cam, accepted: False}"""
     import refgen as RF
@@ -2465,7 +2487,7 @@ def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log
             if colour == "model":   # (the AI's detail on the model's own colour)
                 unlit, cov = unlit_view(Mclean, v, head_cam(v, c, size, W), W)
                 keep_model_colour(png, unlit, cov)
-            st.setdefault("codex", {})[v] = {"path": str(png), "render": str(d / f"codex_head_{v}.png"), "accepted": False,
+            st.setdefault("codex", {})[v] = {"path": str(png), "render": str(d / f"codex_head_{v}.png"), "accepted": False, "color": colour,
                                              "seconds": round(time.time() - t, 1), "provider": provider,
                                              "cam": [float(x) for x in head_cam(v, c, size, W)]}
             out[v] = {"ok": True, "seconds": round(time.time() - t, 1)}
@@ -2714,6 +2736,34 @@ def head_picture(d: Path, base: Path, view: str, src: str, cam) -> Path:
     out = d / f"pic_{view}.png"
     Image.fromarray(np.dstack([rgb, (np.minimum(a, m) * 255).astype(np.uint8)]), "RGBA").save(out)
     return out
+
+
+def codex_colour(cat: str, stem: str, cfg: dict, view: str, colour: str) -> dict:
+    """an AI close-up's colour switched without asking the AI again: «concept» - its own answer as it came
+    (<png>_raw.png); «model» - that answer's detail on the model's broad colour (keep_model_colour, from the clean
+    projection the close-up was rendered from). An accepted one is cut again"""
+    d = improve_dir(cfg, cat, stem)
+    st = load_state(d)
+    c = (st.get("codex") or {}).get(view)
+    if not c or not is_closeup(view):
+        return st
+    png = Path(c["path"])
+    raw = png.with_name(png.stem + "_raw.png")
+    if not raw.exists():   # (made before the colour was kept: the picture is the AI's own)
+        shutil.copy2(png, raw)
+    shutil.copy2(raw, png)
+    if colour == "model":
+        base = d / ("codex_head_base.glb" if view in HEAD_VIEWS else "codex_cu_base.glb")
+        if c.get("dir"):
+            VIEWS[view] = tuple(float(x) for x in c["dir"])
+        W = Image.open(raw).size[0]
+        unlit, cov = unlit_view(load(base), view, tuple(c["cam"]), W)
+        keep_model_colour(png, unlit, cov)
+    c["color"] = "model" if colour == "model" else "concept"
+    save_state(d, st)
+    if c.get("accepted"):
+        return codex_accept(cat, stem, cfg, view, True)
+    return st
 
 
 def codex_accept(cat: str, stem: str, cfg: dict, view: str, accept: bool) -> dict:
@@ -4661,8 +4711,11 @@ def status(cat: str, stem: str, cfg: dict, draft_dir: Path) -> dict:
     st = load_state(d) if d.exists() else load_state(Path("."))
     pics = pictures(st, info)
     has_raw = engine_of(info) == "hunyuan" and raw_mesh_of(info) is not None
+    codex = {v: ({**c, "color": c.get("color") or ("model" if Path(Path(c["path"]).with_name(Path(c["path"]).stem + "_raw.png")).exists()
+                                                    else "concept")} if is_closeup(v) and c.get("path") else c)
+             for v, c in (st.get("codex") or {}).items()}
     return {"engine": engine_of(info), "category": info.get("category") or cat, "pictures": pics,
-            "codex": st.get("codex") or {}, "pins": {v: len(p) for v, p in (st.get("pins") or {}).items()},
+            "codex": codex, "pins": {v: len(p) for v, p in (st.get("pins") or {}).items()},
             "marks": {v: len(m) for v, m in (st.get("marks") or {}).items()},
             "brush3d": len(st.get("brush3d") or []), "brush3d_head": len(head_strokes(st)),
             "options": st.get("options") or defaults(info, pics, has_raw), "defaults": defaults(info, pics, has_raw),

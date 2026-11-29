@@ -191,7 +191,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_queued') : r.log || '' });
   };
   const [heads, setHeads] = useState<string[]>(['head_front']);
-  const [headColour, setHeadColour] = useState('model');
+  const [headColour, setHeadColour] = useState('concept');   // (the head: the concept's hair and skin colours)
   // the fingers cut apart: the gaps marked on the model, saved, cut (a task), the uncut model back
   const fBusy = !!m && Object.values(liveTasks).some((x) => x.kind === 'improve_fingers' && (x.status === 'queued' || x.status === 'running')
     && x.meta?.stem === m.stem && x.meta?.category === m.category);
@@ -265,6 +265,11 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const missing = st ? VIEWS.filter((v) => !st.pictures[v]) : [];
   // (the ticks remembered, but only of sides still missing: a picture put in since takes its side out of the count)
   const drawNow = draw.filter((v) => (missing as string[]).includes(v));
+  const setColour = async (v: string, color: string) => {
+    if (!m) return;
+    setSt(await post<Status>('/api/models/improve/codex_colour', { category: m.category, stem: m.stem, view: v, color }));
+    notifications.show({ color: 'patina', message: t('web.imp_cu_col_done') });
+  };
   const viewRow = (v: string) => {
     if (!st || !opts) return null;
     const p = st.pictures[v], c = st.codex[v];
@@ -278,6 +283,10 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
             <span className={'tag' + (p?.kind === 'codex' ? ' warm' : '')}>{p ? t(KIND_KEY[p.kind] || p.kind) : mirrored ? t('web.imp_kind_mirror') : c ? t('web.imp_kind_candidate') : t('web.imp_kind_none')}</span></Group>
           <Text size="xs" c="dimmed">{[st.fit[v] != null ? t('web.imp_fit', Math.round((st.fit[v] as number) * 100)) : null,
             st.pins[v] ? t('web.imp_pins_n', st.pins[v]) : null, st.marks?.[v] ? t('web.imp_marks_n', st.marks[v]) : null].filter(Boolean).join(' · ') || ' '}</Text>
+          {c && (v.startsWith('head_') || v.startsWith('cu')) && (   // (an AI close-up's colour, switched without asking the AI again)
+            <Tooltip label={t('web.imp_cu_col_note')} multiline w={320}>
+              <SegmentedControl size="xs" mt={2} value={(c as any).color || 'model'} onChange={(x) => setColour(v, x)} data={[
+                { value: 'concept', label: t('web.imp_cu_col_concept_s') }, { value: 'model', label: t('web.imp_cu_col_model_s') }]} /></Tooltip>)}
         </div>
         <Group gap={4} wrap="nowrap">
           {p && <Tooltip label={t('web.imp_fit_by_hand')}><Button size="compact-xs" variant="default" onClick={() => openPins(v)} leftSection={<IconPin size={14} />}>{t('web.imp_pins')}</Button></Tooltip>}

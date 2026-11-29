@@ -464,6 +464,12 @@ async def improve_codex_accept(req: Request):
     return IM.codex_accept(p["category"], p["stem"], p["view"], bool(p.get("accept")))
 
 
+@app.post("/api/models/improve/codex_colour")
+async def improve_codex_colour(req: Request):
+    p = await req.json()
+    return await asyncio.to_thread(IM.codex_colour, p["category"], p["stem"], p["view"], p.get("color") or "concept")
+
+
 @app.post("/api/models/improve/fingers")
 async def improve_fingers_save(req: Request):
     p = await req.json()
