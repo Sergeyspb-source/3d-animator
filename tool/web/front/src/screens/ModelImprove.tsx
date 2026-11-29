@@ -24,7 +24,7 @@ const KIND_KEY: Record<string, string> = { concept: 'web.imp_kind_concept', code
 // the skins laid flat (a character's): the view the pins editor opens, the texts' key (web.imp_<key>, _note, _tip)
 const SKINS = [['skin_head', 'skin'], ['skin_ears', 'ears'], ['skin_torso', 'torso'], ['skin_arms', 'arms'], ['skin_legs', 'legs']] as const;
 type SkinView = typeof SKINS[number][0];
-interface Opts { project: boolean; mirror: boolean; sharp: number; delight: number; sym: string; relief: boolean; face?: boolean; seam?: number; level?: boolean; unshade?: number }
+interface Opts { project: boolean; mirror: boolean; sharp: number; delight: number; sym: string; relief: boolean; face?: boolean; seam?: number; level?: boolean; unshade?: number; uv?: boolean }
 interface Status {
   engine: string; category: string; pictures: Record<string, { path: string; kind: string }>;
   codex: Record<string, { path: string; render: string; accepted: boolean; seconds?: number }>; pins: Record<string, number>; marks?: Record<string, number>;
@@ -295,6 +295,8 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                   { value: 'pos', label: t('web.imp_sym_left') }, { value: 'neg', label: t('web.imp_sym_right') }]} /></div>
               <Switch label={t('web.imp_relief')} description={st.has_raw ? t('web.imp_relief_note') : t('web.imp_relief_none')} checked={opts.relief && st.has_raw}
                 disabled={!st.has_raw} onChange={(e) => set('relief', e.currentTarget.checked)} />
+              {char && <Switch label={t('web.imp_uv')} description={t('web.imp_uv_note')} checked={!!opts.uv}
+                onChange={(e) => set('uv', e.currentTarget.checked)} />}
               <div><Text size="sm">{t('web.imp_sharp')}</Text><div className="field-note">{t('web.imp_sharp_note')}</div>
                 <Slider size="sm" min={1} max={8} step={0.5} value={opts.sharp} onChange={(x) => set('sharp', x)} disabled={!opts.project} /></div>
               <Switch label={t('web.imp_level')} description={t('web.imp_level_note')} checked={opts.level ?? true} disabled={!opts.project}
@@ -309,7 +311,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                 <Slider size="sm" min={0} max={1} step={0.05} value={opts.delight} onChange={(x) => set('delight', x)} disabled={!opts.project} /></div>
             </div>
 
-            <Button onClick={runImprove} disabled={!opts.project && opts.sym === 'off' && !(opts.relief && st.has_raw)}>{t('web.imp_run')}</Button>
+            <Button onClick={runImprove} disabled={!opts.project && opts.sym === 'off' && !(opts.relief && st.has_raw) && !opts.uv}>{t('web.imp_run')}</Button>
             <Button variant="default" leftSection={<IconArrowBackUp size={16} />} disabled={!st.can_undo} onClick={undo}>{t('web.imp_undo')}</Button>
             <div className="field-note">{t('web.imp_time_note')}</div>
             {st.improved && <div className="field-note">{t('web.imp_last', st.improved.when, st.improved.seconds?.total ?? '—', st.improved.steps.join(', '))}</div>}

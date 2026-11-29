@@ -1,9 +1,13 @@
 """Blender side of the «Improve» step (model_improve.py): one Blender run for the steps that need it.
 
-blender -b --factory-startup -P blender_improve.py -- <in.glb> <out> [bake=<dense.ply>] [sym=pos|neg]
+blender -b --factory-startup -P blender_improve.py -- <in.glb> <out> [bake=<dense.ply>] [sym=pos|neg] [uv=<npz>]
                                                      [size=2048] [cage=0.004] [ray=0.012]
   bake  (D) the dense mesh's relief baked into a tangent-space normal map of the model's own unwrap (Cycles on the CPU,
         selected -> active; cage / ray in parts of the model's size), hooked into its material
+  uv    (F) a clear unwrap: each face's piece (uv=<npz>: the pieces' face centres and labels, model_improve.uv_parts)
+        cut between the pieces and where the surface folds back (a hem: over 155 degrees), unwrapped (angle based; uvmethod=MINIMUM_STRETCH for SLIM) - squeezed or folded runs (a skirt over the legs) cut off
+        into pieces of their own and unwrapped again -, scales evened, each piece turned upright (the model's up
+        along the picture's up; a sole: its toes up), packed without turning; the textures baked across
   sym   (C) the mirror plane x = x0 found from the mesh (each vertex's mirror image against its nearest vertex,
         golden-section), the model moved so it is x = 0, then Symmetrize keeping the +X half (pos: the model's own left)
         or the -X half (neg); the mirrored half takes the kept half's UVs, so its texture (and normal map) too
@@ -201,6 +205,325 @@ if "sym" in opt:   # ---- C
     bpy.ops.object.mode_set(mode="OBJECT")
     info["sym"] = {"x0": round(x0, 5), "mirror_err": round(err / size, 5), "kept": opt["sym"],
                    "seconds": round(time.time() - t, 1)}
+
+if "uv" in opt:   # ---- F: a clear unwrap by the body's parts
+    import bmesh
+    import numpy as np
+    t = time.time()
+    z = np.load(opt["uv"])
+    cen, labs = z["centres"], z["labels"]
+    kd = KDTree(len(cen))   # (the pieces were found on the glTF mesh: y up -> Blender's z up)
+    for i, c in enumerate(cen):
+        kd.insert(Vector((float(c[0]), -float(c[2]), float(c[1]))), i)
+    kd.balance()
+    mw = ob.matrix_world
+    flab = [int(labs[kd.find(mw @ p.center)[1]]) for p in me.polygons]
+    old = me.uv_layers.active
+    old.name = "UVold"
+    new = me.uv_layers.new(name="UVnew")
+    bb = [mw @ Vector(c) for c in ob.bound_box]
+    diag = max((a - b).length for a in bb for b in bb)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    li = bm.faces.layers.int.new("uvpart")
+    bm.faces.ensure_lookup_table()
+    for f, lb in zip(bm.faces, flab):
+        f[li] = lb
+    # (one surface where the old unwrap had split its vertices; the cuts: between the pieces and the open edges)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5 * diag)
+    # (a cut where the surface folds back on itself - a hem, a cloth's edge, the outer and the inner layer meeting:
+    # each layer then lies flat on its own instead of the fold being squeezed)
+    refine = opt.get("uvrefine", "1") != "0"   # (0: the plain cut by the pieces, nothing cut off after)
+    fold = math.radians(float(opt.get("uvfold", 155))) if refine else 10.0
+    nfold = 0
+    for e in bm.edges:
+        fs = e.link_faces
+        cut = len(fs) != 2 or fs[0][li] != fs[1][li]
+        if not cut and fs[0].normal.length > 0 and fs[1].normal.length > 0 and e.calc_face_angle(0.0) > fold:
+            cut = True
+            nfold += 1
+        e.seam = cut
+    bm.to_mesh(me)
+    bm.free()
+    me.uv_layers.active = me.uv_layers["UVnew"]
+    me.uv_layers["UVnew"].active_render = True
+
+    def unwrap():   # (least stretch - SLIM -, no face turned over; angle based when asked)
+        m_ = opt.get("uvmethod", "ANGLE_BASED")
+        if m_ == "MINIMUM_STRETCH":
+            bpy.ops.uv.unwrap(method=m_, margin=0.0, no_flip=True, iterations=int(opt.get("uviters", 20)))
+        else:
+            bpy.ops.uv.unwrap(method=m_, margin=0.0)
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    sc.tool_settings.use_uv_select_sync = True
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    unwrap()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # a piece unwrapped with something hanging on it (a skirt over the legs, a strand of hair) comes out squeezed or
+    # folded there: those faces (their unwrap area under a fifth of the whole model's, the pieces' scales evened; or turned over; runs of 50 faces or more) are cut off into
+    # their own pieces and everything unwrapped again - up to three times
+    refined = 0
+    for it in range(5 if refine else 0):
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.average_islands_scale()   # (each piece's area as its surface's: one density to judge by)
+        bpy.ops.object.mode_set(mode="OBJECT")
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        uvl = bm.loops.layers.uv["UVnew"]
+        li = bm.faces.layers.int.get("uvpart")
+        bm.faces.ensure_lookup_table()
+        seen = set()
+        bad_all = []
+        dens = []
+        for f in bm.faces:
+            uv = [lp[uvl].uv for lp in f.loops]
+            a_uv = sum((uv[k].x - uv[0].x) * (uv[k + 1].y - uv[0].y) - (uv[k + 1].x - uv[0].x) * (uv[k].y - uv[0].y)
+                       for k in range(1, len(uv) - 1))
+            dens.append(abs(a_uv) / 2 / max(f.calc_area(), 1e-12))
+        gmed = float(np.median(dens))
+        for f0 in bm.faces:
+            if f0.index in seen:
+                continue
+            isl, stack = [], [f0]
+            seen.add(f0.index)
+            while stack:
+                f = stack.pop()
+                isl.append(f)
+                for e in f.edges:
+                    if not e.seam:
+                        for g in e.link_faces:
+                            if g.index not in seen:
+                                seen.add(g.index)
+                                stack.append(g)
+            if len(isl) < 40:
+                continue
+            r, sg = [], []
+            for f in isl:
+                uv = [lp[uvl].uv for lp in f.loops]
+                a_uv = 0.0
+                for k in range(1, len(uv) - 1):
+                    a_uv += (uv[k].x - uv[0].x) * (uv[k + 1].y - uv[0].y) - (uv[k + 1].x - uv[0].x) * (uv[k].y - uv[0].y)
+                a3 = f.calc_area()
+                r.append(abs(a_uv) / 2 / max(a3, 1e-12))
+                sg.append(1 if a_uv >= 0 else -1)
+            r = np.asarray(r)
+            sg = np.asarray(sg)
+            major = 1 if (sg > 0).sum() >= (sg < 0).sum() else -1
+            bad = [f for f, ri, si in zip(isl, r, sg) if ri < float(opt.get("uvsqueeze", 0.2)) * gmed or si != major]
+            if len(bad) >= 20:
+                bad_all.append(set(b.index for b in bad))
+        if not bad_all:
+            bm.free()
+            break
+        before_ref = refined
+        nxt = max(f[li] for f in bm.faces) + 1
+        for bset in bad_all:   # (each connected run of such faces: a piece of its own)
+            left = set(bset)
+            while left:
+                s0 = left.pop()
+                grp, stack = [s0], [s0]
+                while stack:
+                    f = bm.faces[stack.pop()]
+                    for e in f.edges:
+                        for g in e.link_faces:
+                            if g.index in left:
+                                left.discard(g.index)
+                                grp.append(g.index)
+                                stack.append(g.index)
+                if len(grp) < 50:   # (a few squeezed faces: left where they are)
+                    continue
+                for gi in grp:
+                    bm.faces[gi][li] = nxt
+                nxt += 1
+                refined += 1
+        if refined == before_ref:
+            bm.free()
+            break
+        for e in bm.edges:
+            fs = e.link_faces
+            e.seam = e.seam or len(fs) != 2 or fs[0][li] != fs[1][li]
+        bm.to_mesh(me)
+        bm.free()
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        unwrap()
+        bpy.ops.object.mode_set(mode="OBJECT")
+    # (a piece the least-stretch unwrap collapsed - faces of no area left - unwrapped again angle based)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    uvl = bm.loops.layers.uv["UVnew"]
+    bm.faces.ensure_lookup_table()
+    zero = set()
+    for f in bm.faces:
+        uv = [lp[uvl].uv for lp in f.loops]
+        a_uv = sum((uv[k].x - uv[0].x) * (uv[k + 1].y - uv[0].y) - (uv[k + 1].x - uv[0].x) * (uv[k].y - uv[0].y)
+                   for k in range(1, len(uv) - 1))
+        if abs(a_uv) < 1e-12 and f.calc_area() > 0:
+            zero.add(f.index)
+    redo = set()
+    for z0 in (zero if refine else ()):
+        if z0 in redo:
+            continue
+        stack = [z0]
+        redo.add(z0)
+        while stack:
+            f = bm.faces[stack.pop()]
+            for e in f.edges:
+                if not e.seam:
+                    for g in e.link_faces:
+                        if g.index not in redo:
+                            redo.add(g.index)
+                            stack.append(g.index)
+    bm.free()
+    if redo:
+        for pl in me.polygons:
+            pl.select = pl.index in redo
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.uv.unwrap(method="ANGLE_BASED", margin=0.0)
+        bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.average_islands_scale()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # each piece upright, as a person reads it: the model's up along the picture's up (a sole, with no up in it: its
+    # toes up); packed then without turning them
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    uvl = bm.loops.layers.uv["UVnew"]
+    bm.faces.ensure_lookup_table()
+    seen = set()
+    turned = 0
+    for f0 in bm.faces:
+        if f0.index in seen:
+            continue
+        isl, stack = [], [f0]
+        seen.add(f0.index)
+        while stack:
+            f = stack.pop()
+            isl.append(f)
+            for e in f.edges:
+                if e.seam:
+                    continue
+                for g in e.link_faces:
+                    if g.index not in seen:
+                        seen.add(g.index)
+                        stack.append(g)
+        U, Pw = [], []
+        for f in isl:
+            for lp in f.loops:
+                U.append(tuple(lp[uvl].uv))
+                Pw.append(tuple(mw @ lp.vert.co))
+        U = np.asarray(U, float)
+        Pw = np.asarray(Pw, float)
+        if len(U) < 6:
+            continue
+        A = np.c_[U - U.mean(0), np.ones(len(U))]
+        ext = float(np.ptp(Pw, 0).max()) or 1.0
+        best = None
+        for ax, sg in ((2, 1.0), (1, -1.0)):   # (Blender's z: up; -y: the model's front, a sole's toes)
+            g = np.linalg.lstsq(A, sg * Pw[:, ax], rcond=None)[0][:2]
+            span = float(np.linalg.norm(g) * np.ptp(U, 0).max()) / ext
+            if best is None and span > 0.25 or ax == 1 and best is None:
+                best = g
+        ang = math.atan2(best[1], best[0])
+        rot = math.pi / 2 - ang
+        if abs(rot) < 1e-3:
+            continue
+        c_, s_ = math.cos(rot), math.sin(rot)
+        m0 = U.mean(0)
+        for f in isl:
+            for lp in f.loops:
+                u, v = lp[uvl].uv
+                du, dv = u - m0[0], v - m0[1]
+                lp[uvl].uv = (m0[0] + c_ * du - s_ * dv, m0[1] + s_ * du + c_ * dv)
+        turned += 1
+    bm.to_mesh(me)
+    bm.free()
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(rotate=False, margin=float(opt.get("uvmargin", 0.004)))
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # the textures baked across: each image the materials read (colour, metal/roughness: their colour as light; the
+    # normal map: Cycles' tangent-space normal of the material as it shades - read on the old unwrap, written for the
+    # new one's tangents), the same size as before
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = 4
+    bk = sc.render.bake
+    bk.use_selected_to_active = False
+    bk.margin = 16
+    bk.margin_type = "EXTEND"
+    bk.normal_space = "TANGENT"
+    mats = [s.material for s in ob.material_slots if s.material and s.material.use_nodes]
+    jobs = {}   # image name -> (kind, [(material, node)])
+    for m in mats:
+        nt = m.node_tree
+        bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        for n in [n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image]:
+            uvn = nt.nodes.new("ShaderNodeUVMap")   # (every picture read through the old unwrap while baking)
+            uvn.uv_map = "UVold"
+            uvn.name = "uv_old_tmp"
+            nt.links.new(uvn.outputs["UV"], n.inputs["Vector"])
+            kind = "color"
+            for l in n.outputs["Color"].links:
+                if l.to_node.type == "NORMAL_MAP":
+                    kind = "normal"
+            jobs.setdefault(n.image.name, [kind, []])[1].append((m, n))
+        for n in nt.nodes:
+            if n.type == "NORMAL_MAP":
+                n.uv_map = "UVold"
+    done = {}
+    for name, (kind, users) in jobs.items():
+        src_img = users[0][1].image
+        w, h_ = src_img.size
+        img = bpy.data.images.new(name + "_uv", w, h_, alpha=False, float_buffer=False)
+        img.colorspace_settings.name = src_img.colorspace_settings.name
+        saved = []
+        for m in mats:   # (each material: the target picture active)
+            nt = m.node_tree
+            tgt = nt.nodes.new("ShaderNodeTexImage")
+            tgt.image = img
+            tgt.name = "uv_bake_target"
+            nt.nodes.active = tgt
+            if kind == "color":   # (that picture alone, as light)
+                outn = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+                prev = [(l.from_socket, l.to_socket) for l in outn.inputs["Surface"].links]
+                em = nt.nodes.new("ShaderNodeEmission")
+                em.name = "uv_bake_emit"
+                node = next((nn for mm, nn in users if mm == m), None)
+                if node is not None:
+                    nt.links.new(node.outputs["Color"], em.inputs["Color"])
+                nt.links.new(em.outputs["Emission"], outn.inputs["Surface"])
+                saved.append((m, outn, prev))
+        bpy.ops.object.bake(type="EMIT" if kind == "color" else "NORMAL")
+        for m, outn, prev in saved:
+            nt = m.node_tree
+            nt.nodes.remove(nt.nodes["uv_bake_emit"])
+            for a, b in prev:
+                nt.links.new(a, b)
+        for m in mats:
+            nt = m.node_tree
+            nt.nodes.remove(nt.nodes["uv_bake_target"])
+        img.pack()
+        done[name] = img
+    for m in mats:   # (the baked pictures in place of the old ones, read through the new unwrap)
+        nt = m.node_tree
+        for n in list(nt.nodes):
+            if n.name.startswith("uv_old_tmp"):
+                nt.nodes.remove(n)
+        for n in nt.nodes:
+            if n.type == "TEX_IMAGE" and n.image and n.image.name in done:
+                n.image = done[n.image.name]
+            if n.type == "NORMAL_MAP":
+                n.uv_map = ""
+    me.uv_layers.remove(me.uv_layers["UVold"])
+    me.uv_layers["UVnew"].name = "UVMap"
+    islands = len(set(flab))
+    info["uv"] = {"pieces_labelled": islands, "fold_cuts": nfold, "cut_off": refined, "redone_faces": len(redo), "upright": turned, "images": list(done), "seconds": round(time.time() - t, 1)}
 
 t = time.time()
 bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_image_format="AUTO", export_yup=True)

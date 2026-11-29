@@ -1099,7 +1099,7 @@ def defaults(info: dict, pics: dict, has_raw: bool) -> dict:
     char = cat in ("character", "creature")
     return {"project": True, "mirror": cat == "character", "sharp": 4.0, "delight": 0.0, "face": char,
             "sym": "auto" if cat == "character" else "off", "relief": bool(has_raw), "seam": 0.06, "level": True,
-            "unshade": 0.0,
+            "unshade": 0.0, "uv": False,
             "codex_missing": [v for v in VIEWS if v not in pics and not (v == "right" and "left" in pics and char)
                               and not (v == "left" and "right" in pics and char)] if char else []}
 
@@ -1687,6 +1687,16 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
         res = blender(cfg, [cur, d / "step_b.glb", *bl])
         secs["blender"] = round(time.time() - t, 1)
         cur = d / "step_b.glb"
+    if opts.get("uv") and (info.get("category") or cat) in ("character", "creature"):
+        say("uv")
+        t = time.time()
+        uv_info = clean_uv(cfg, d, st, base, cur, d / "step_uv.glb", log=say)
+        if uv_info:
+            cur = d / "step_uv.glb"
+            steps.append(f"uv:{uv_info['mode']}")
+        else:
+            say("uv: the body's parts were not found (not a T / A-posed character) - the unwrap stays as it is")
+        secs["uv"] = round(time.time() - t, 1)
     t = time.time()
     set_normals(cur, glb)
     secs["normals"] = round(time.time() - t, 1)
@@ -1706,6 +1716,147 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
     st["options"] = opts
     save_state(d, st)
     return summary
+
+
+# ------------------------------------------------------------------ F: a clear unwrap by the body's parts
+# A generator's unwrap is an atlas of 1300-1500 small pieces (TRELLIS.2, Hunyuan: 10 biggest = 14-19 % of the faces) -
+# nothing a person or an image AI can read. Cut instead by the body (body_cut, the ears, the landmarks), each part
+# halved where it shows least - the head, the torso, the arms and the legs into a front and a back, the hands into the
+# back and the palm, the feet into the top and the sole -, then Blender unwraps each piece (angle based), evens their
+# scales, packs them and bakes the textures across (colour, metal/roughness, the normal map re-encoded for the new
+# tangents): ~25 big pieces plus a generator's stray scraps.
+UV_PARTS = ["head", "torso", "arm_L", "arm_R", "leg_L", "leg_R", "ear_L", "ear_R", "hand_L", "hand_R", "foot_L", "foot_R",
+            "cloth", "cloth_inner"]
+
+
+def uv_parts(M, m3, ear_fids=None):
+    """per face: part code (UV_PARTS) x 2 + half -> (n,) int, or None when the body is not found (not a T / A-posed
+    character)"""
+    bc = body_cut(M, m3)
+    if bc is None:
+        return None
+    V, F = M["V"], M["F"]
+    C = V[F].mean(1)
+    h = float(np.ptp(V[:, 1]))
+    lab = bc["labels"].astype(np.int64)   # (0 head, 1 torso, 2 arm L, 3 arm R, 4 leg L, 5 leg R)
+    part = lab.copy()
+    J = bc["joints"]
+    for s, i in (("L", 0), ("R", 1)):
+        if ear_fids is not None and s in ear_fids and len(ear_fids[s]):
+            part[np.asarray(ear_fids[s])] = 6 + i
+    half = np.zeros(len(F), np.int64)
+    zh = np.array([0.0, 0.0, 1.0]); yh = np.array([0.0, 1.0, 0.0])
+    # the head: front / back about its own middle
+    hd = part == 0
+    if hd.any():
+        hz = V[np.unique(F[hd])][:, 2]
+        half[hd] = (C[hd, 2] < (hz.min() + hz.max()) / 2).astype(np.int64)
+    to = part == 1
+    half[to] = (C[to, 2] < J["torso"]["cz"]).astype(np.int64)
+    for s, i in (("L", 0), ("R", 1)):
+        g = J["arms"][s]
+        sel = part == 2 + i
+        if sel.any():
+            R = C[sel] - g["O"]
+            tt = R @ g["a"]
+            te = float((np.asarray(m3[f"elbow_{s}"], float) - g["O"]) @ g["a"])
+            tw = te + 0.58 * (g["L"] - te)   # (the wrist: an elbow-to-fingertip's 58 %)
+            hand = tt > tw
+            nf = _unit(zh - (zh @ g["a"]) * g["a"])
+            nu = _unit(yh - (yh @ g["a"]) * g["a"])
+            idx = np.nonzero(sel)[0]
+            part[idx[hand]] = 8 + i
+            half[idx[~hand]] = ((R[~hand] @ nf) < 0).astype(np.int64)      # (an arm: front / back)
+            half[idx[hand]] = ((R[hand] @ nu) < 0).astype(np.int64)        # (a hand: its back / the palm)
+        g = J["legs"][s]
+        sel = part == 4 + i
+        if sel.any():
+            idx = np.nonzero(sel)[0]
+            foot = C[sel, 1] < g["A"][1] + 0.01 * h
+            nrm = np.cross(V[F[idx, 1]] - V[F[idx, 0]], V[F[idx, 2]] - V[F[idx, 0]])
+            nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
+            part[idx[foot]] = 10 + i
+            R = C[sel] - g["O"]
+            radial = R - (R @ g["a"])[:, None] * g["a"]
+            rr = np.linalg.norm(radial, axis=1)
+            # (what hangs well off the leg - a skirt, a long shirt's tail - is cloth, not the leg: its own pieces, the
+            # side facing out and the side facing the leg apart, so the layers do not fold onto each other)
+            cloth = ~foot & (rr > 1.9 * g["r"])
+            inner = (nrm * radial).sum(1) < 0
+            part[idx[cloth]] = np.where(inner[cloth], 13, 12)
+            nf = _unit(zh - (zh @ g["a"]) * g["a"])
+            leg = ~foot & ~cloth
+            half[idx[leg]] = ((R[leg] @ nf) < 0).astype(np.int64)          # (a leg: front / back)
+            half[idx[cloth]] = (C[idx[cloth], 2] < J["torso"]["cz"]).astype(np.int64)   # (cloth: front / back)
+            half[idx[foot]] = (nrm[foot, 1] < -0.6).astype(np.int64)       # (a foot: the top / the sole)
+    return part * 2 + half
+
+
+def clean_uv_args(d: Path, st: dict, base: Path, M=None):
+    """the pieces for Blender (blender_improve.py uv=): each face's centre and its piece, found on the draft's own mesh
+    (Blender takes each face's piece by the nearest centre: the symmetrized half too) -> the npz, or None"""
+    M = M or load(base)
+    st = st if st.get("marks3d") else load_state(d)
+    m3 = dict(guess_marks3d(M))
+    m3.update(st.get("marks3d") or {})
+    ears = None
+    try:
+        ep = ears_state(d, st, base, M)
+        ears = ep[1] if ep else None
+    except Exception:  # noqa: BLE001  (no ears found: they stay with the head)
+        ears = None
+    lab = uv_parts(M, m3, ears)
+    if lab is None:
+        return None
+    npz = d / "uv_parts.npz"
+    np.savez(npz, centres=M["V"][M["F"]].mean(1).astype(np.float32), labels=lab.astype(np.int32))
+    return npz
+
+
+def _uv_looks(M, n=8, S=400):
+    """the model drawn unlit with its texture from n sides round it -> [(image, covered)]"""
+    V, F = M["V"], M["F"]
+    out = []
+    for ang in np.arange(n) * 360.0 / n:
+        a = np.radians(ang)
+        R = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+        Vr = V @ R.T
+        sc = 0.95 * S / max(np.ptp(Vr[:, 0]), np.ptp(Vr[:, 1]))
+        cx, cy = (Vr[:, 0].min() + Vr[:, 0].max()) / 2, (Vr[:, 1].min() + Vr[:, 1].max()) / 2
+        P2 = np.stack([S / 2 + (Vr[:, 0] - cx) * sc, S / 2 - (Vr[:, 1] - cy) * sc], 1)
+        fid, bary, _ = raster(P2, F, S, S, z=Vr[:, 2])
+        ok = fid >= 0
+        uv = (M["UV"][F[fid[ok]]] * bary[ok][..., None].astype(np.float64)).sum(1)
+        H0, W0 = M["tex"].shape[:2]
+        img = np.zeros((S, S, 3), np.float32)
+        img[ok] = sample(M["tex"].astype(np.float32), np.stack([uv[:, 0] * W0, uv[:, 1] * H0], 1))
+        out.append((img, ok))
+    return out
+
+
+def clean_uv(cfg, d: Path, st: dict, base: Path, src: Path, out: Path, log=None):
+    """F: the clear unwrap of src -> out. Plain first (the pieces cut only between the body's parts); when the model
+    then looks off against its old unwrap from 8 sides (over 1 % of its pixels by more than 25 levels: something hanging
+    over a part - a skirt over the legs - was squeezed), again with the squeezed runs and the folds cut off into pieces
+    of their own; the better one kept -> {"mode": plain | refined, "off", "seconds"} or None (no body found)"""
+    say = log or (lambda m: None)
+    npz = clean_uv_args(d, st, base)
+    if npz is None:
+        return None
+    looks = _uv_looks(load(src))
+    best = None
+    for mode in ("0", "1"):
+        tmp = d / f"step_uv{mode}.glb"
+        res = blender(cfg, [src, tmp, f"uv={npz}", f"uvrefine={mode}"])
+        new = _uv_looks(load(tmp))
+        off = float(np.mean([(np.abs(ia - ib).mean(2)[oa & ob] > 25).mean() for (ia, oa), (ib, ob) in zip(looks, new)]))
+        say(f"uv {'plain' if mode == '0' else 'refined'}: {round(off * 100, 2)} % of the model looks off")
+        if best is None or off < best[0]:
+            best = (off, mode, tmp, res)
+        if off < 0.01:
+            break
+    shutil.copy2(best[2], out)
+    return {"mode": "plain" if best[1] == "0" else "refined", "off": round(best[0], 4), "blender": best[3].get("uv")}
 
 
 def undo(cat: str, stem: str, cfg: dict, draft_dir: Path) -> bool:

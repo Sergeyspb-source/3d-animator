@@ -3761,5 +3761,7 @@
  "web.p3_why_wsl": "not installed: needs WSL, see the README",
  "web.p3_why_setup": "not installed: run pixal3d-install.ps1 and pixal3d-weights.ps1, see the README",
  "web.p3_why_install": "not installed: its WSL environment is missing, run pixal3d-install.ps1, see the README",
- "web.p3_why_weights": "weights missing ({0}): run pixal3d-weights.ps1, see the README"
+ "web.p3_why_weights": "weights missing ({0}): run pixal3d-weights.ps1, see the README",
+ "web.imp_uv": "Clear unwrap",
+ "web.imp_uv_note": "The model is cut by the body's parts - the head, the ears, the torso, the arms, the hands, the legs, the feet, each in two halves (the face and the back of the head, the front and the back, the palm and the back of the hand, the top and the sole) - the pieces laid out evenly, upright and packed; the textures carried onto the new unwrap. Handy for outside programs and AIs. The last step; the relief map is carried too."
 }
