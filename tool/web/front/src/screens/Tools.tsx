@@ -89,7 +89,7 @@ export function GpuScreen() {
 }
 
 interface Settings { export_dir: string; input_dir: string; has_key: boolean; image_model: string; text_model: string; godot_exe: string; blender_exe: string; codex: string | null }
-interface OrModel { id: string; name: string }
+interface OrModel { id: string; name: string; takes_pictures?: boolean }
 
 export function SettingsScreen({ state }: { state: AppState }) {
   const t = useT();
@@ -123,6 +123,16 @@ export function SettingsScreen({ state }: { state: AppState }) {
     } finally { window.clearInterval(tick); setLoadingModels(false); }
   };
   const opts = (list: OrModel[] | undefined, cur: string) => [...new Set([cur, ...(list ?? []).map((m) => m.id)].filter(Boolean))];
+  // (the picture models in two groups: those that also take a picture - views, own picture - and those by text only)
+  const imageOpts = (list: OrModel[] | undefined, cur: string) => {
+    if (!list?.length) return opts(list, cur);
+    const both = list.filter((m) => m.takes_pictures).map((m) => m.id), textOnly = list.filter((m) => !m.takes_pictures).map((m) => m.id);
+    const known = new Set([...both, ...textOnly]);
+    return [...(cur && !known.has(cur) ? [cur] : []).map((x) => ({ group: t('web.or_group_current'), items: [x] })),
+      { group: t('web.or_group_pictures', both.length), items: both }, { group: t('web.or_group_text', textOnly.length), items: textOnly }]
+      .filter((g) => g.items.length);
+  };
+  const picked = models?.image.find((m) => m.id === cfg?.image_model);
   const load = () => { get<AppState>('/api/state').then(setSt); get<Settings>('/api/settings').then(setCfg); };
   useEffect(load, []);
   const save = async () => {
@@ -158,8 +168,9 @@ export function SettingsScreen({ state }: { state: AppState }) {
               <div className="field-note">{plain(t('ui.openrouter_for_references_with_a_key'))}</div>
               <PasswordInput label={t('ui.openrouter_key')} placeholder={cfg.has_key ? t('web.key_set_keep') : t('web.key_unset')} value={key} onChange={(e) => setKey(e.currentTarget.value)} autoComplete="off" />
               <Group grow align="flex-start">
-                <Autocomplete label={t('ui.model_for_pictures')} value={cfg.image_model} data={opts(models?.image, cfg.image_model)} limit={60}
-                  onChange={(v) => setCfg({ ...cfg, image_model: v })} />
+                <Select label={t('ui.model_for_pictures')} value={cfg.image_model} data={imageOpts(models?.image, cfg.image_model)} limit={200}
+                  searchable allowDeselect={false} nothingFoundMessage="—" onChange={(v) => v && setCfg({ ...cfg, image_model: v })} maxDropdownHeight={360}
+                  description={picked ? t(picked.takes_pictures ? 'web.or_takes_pictures' : 'web.or_text_only') : undefined} />
                 <Autocomplete label={t('ui.model_for_the_style_description')} value={cfg.text_model} data={opts(models?.text, cfg.text_model)} limit={60}
                   onChange={(v) => setCfg({ ...cfg, text_model: v })} />
               </Group>

@@ -3699,5 +3699,11 @@
  "web.ref_del_q": "Put this picture into the Recycle Bin?",
  "web.ref_deleted": "{} is in the Recycle Bin",
  "web.ref_del_not_here": "Only Reference pictures (work/refgen) can be deleted here",
- "web.ref_redo": "Make this view again"
+ "web.ref_redo": "Make this view again",
+ "ref.model_takes_no_pictures": "The model {} takes text only: it cannot be given the front picture or your own picture. For views and redrawing choose a model that takes pictures",
+ "web.or_group_current": "Chosen now",
+ "web.or_group_pictures": "By text and picture - views, own picture ({})",
+ "web.or_group_text": "By text only ({})",
+ "web.or_takes_pictures": "Takes pictures: good for the back and side views and for your own picture",
+ "web.or_text_only": "Text only: draws from the description; views from the front picture and your own picture do not work with it"
 }

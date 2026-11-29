@@ -73,10 +73,9 @@ def openrouter_models() -> dict:
     import socket
     import urllib.error
     import urllib.request
-    req = urllib.request.Request("https://openrouter.ai/api/v1/models", headers={"User-Agent": "sf3d-toolkit"})
+    import refgen as RF
     try:   # (what went wrong in words for the page: no network, no answer in time, refused, a strange answer)
-        with urllib.request.urlopen(req, timeout=20) as r:
-            data = json.loads(r.read().decode("utf-8")).get("data") or []
+        data = RF.fetch_catalogue(20)   # (the plain list and the picture-only models, merged)
     except urllib.error.HTTPError as e:
         raise RuntimeError(_t("web.or_err_http", e.code, e.reason)) from e
     except (TimeoutError, socket.timeout) as e:
@@ -93,7 +92,7 @@ def openrouter_models() -> dict:
     for m in data:
         arch = m.get("architecture") or {}
         ins, outs = arch.get("input_modalities") or [], arch.get("output_modalities") or []
-        row = {"id": m.get("id"), "name": m.get("name") or m.get("id")}
+        row = {"id": m.get("id"), "name": m.get("name") or m.get("id"), "takes_pictures": "image" in ins}
         if "image" in outs:
             image.append(row)
         elif "image" in ins and "text" in outs:

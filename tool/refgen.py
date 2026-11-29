@@ -201,7 +201,50 @@ def fit_frame(png, size):
     return True
 
 
+# ------------------------------------------------------------------ OpenRouter's catalogue (what each model takes and gives)
+# Its plain list (/api/v1/models) leaves out the models that give pictures only (Seedream, FLUX, GPT Image, Recraft...);
+# they come with ?output_modalities=image, and want modalities ["image"] in the request.
+CATALOGUE_URLS = ("https://openrouter.ai/api/v1/models", "https://openrouter.ai/api/v1/models?output_modalities=image")
+
+
+def fetch_catalogue(timeout=20) -> list:
+    """Both lists merged by id (raises the urllib errors as they come); remembered in work_dir/refgen/or_models.json."""
+    seen = {}
+    for url in CATALOGUE_URLS:
+        req = urllib.request.Request(url, headers={"User-Agent": "sf3d-toolkit"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            for m in json.loads(r.read().decode("utf-8")).get("data") or []:
+                if m.get("id"):
+                    seen.setdefault(m["id"], m)
+    data = list(seen.values())
+    try:
+        import sf3d_tool as T
+        p = Path(T.load_config()["work_dir"]) / "refgen" / "or_models.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({m["id"]: {"in": (m.get("architecture") or {}).get("input_modalities") or [],
+                                           "out": (m.get("architecture") or {}).get("output_modalities") or []}
+                                 for m in data}), encoding="utf-8")
+    except (OSError, KeyError):
+        pass
+    return data
+
+
+def model_io(model) -> dict | None:
+    """{in, out} of a model from the remembered catalogue (fetched once when there is none yet); None: unknown."""
+    try:
+        import sf3d_tool as T
+        p = Path(T.load_config()["work_dir"]) / "refgen" / "or_models.json"
+        if not p.exists():
+            fetch_catalogue()
+        return json.loads(p.read_text(encoding="utf-8")).get(model)
+    except Exception:  # noqa: BLE001  (no catalogue: the request finds out by itself)
+        return None
+
+
 def _or_call(key, model, prompt, images, want_image, timeout=300, aspect=None):
+    io = model_io(model) if want_image else None
+    if io and images and "image" not in io["in"]:
+        raise RuntimeError(_t("ref.model_takes_no_pictures", model))
     content = [{"type": "text", "text": prompt}]
     for im in images:
         b = base64.b64encode(Path(im).read_bytes()).decode()
@@ -209,16 +252,26 @@ def _or_call(key, model, prompt, images, want_image, timeout=300, aspect=None):
         mime = "jpeg" if ext in ("jpg", "jpeg") else ext
         content.append({"type": "image_url", "image_url": {"url": f"data:image/{mime};base64,{b}"}})
     body = {"model": model, "messages": [{"role": "user", "content": content}], "usage": {"include": True}}
-    if want_image:
-        body["modalities"] = ["image", "text"]
+    if want_image:   # (a model that gives pictures only wants just "image")
+        body["modalities"] = ["image"] if io and "text" not in io["out"] else ["image", "text"]
         if aspect:   # (Gemini's image models honour it; others ignore it)
             body["image_config"] = {"aspect_ratio": aspect}
-    req = urllib.request.Request(OPENROUTER_URL, data=json.dumps(body).encode(),
-                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                                          "X-Title": "SF3D game assets"})
-    try:
+    def send():
+        req = urllib.request.Request(OPENROUTER_URL, data=json.dumps(body).encode(),
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                              "X-Title": "SF3D game assets"})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode())
+            return json.loads(resp.read().decode())
+    try:
+        try:
+            data = send()
+        except urllib.error.HTTPError as e:   # (a model not in the catalogue yet that gives pictures only: once more so)
+            text = e.read().decode(errors="replace")
+            if want_image and io is None and e.code in (400, 404) and "modalit" in text.lower():
+                body["modalities"] = ["image"]
+                data = send()
+            else:
+                raise RuntimeError(_t("ref.openrouter_answered", e.code, text[:300])) from e
     except urllib.error.HTTPError as e:
         raise RuntimeError(_t("ref.openrouter_answered", e.code, e.read().decode(errors='replace')[:300])) from e
     if "error" in data:
