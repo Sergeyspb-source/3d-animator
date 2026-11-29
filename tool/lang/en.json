@@ -3490,7 +3490,7 @@
  "web.imp_project_note": "The pictures' colours and details go onto the model; where no picture shows it, its own texture, matched in colour.",
  "web.imp_mirror": "One side missing: mirror the other",
  "web.imp_sym": "Symmetry",
- "web.imp_sym_note": "One half of the model and its texture mirrored onto the other. Turn it off when a hand holds a weapon or a bag hangs on one side.",
+ "web.imp_sym_note": "One half of the model and its texture mirrored onto the other. «Auto» picks the better half and skips the symmetry when the front picture is not symmetric (a one-shoulder rag, patches of different colours, a bag at one side). Turn it off when a hand holds a weapon.",
  "web.imp_sym_off": "Off",
  "web.imp_sym_auto": "Auto",
  "web.imp_sym_left": "Left",

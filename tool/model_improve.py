@@ -955,6 +955,33 @@ def view_lines(M, view, cam, W, H):
 
 
 # ------------------------------------------------------------------ C: which half to keep
+def picture_asymmetry(M, path, cam):
+    """how much the front picture differs from itself mirrored about the model's middle line: the share of the
+    object's pixels whose colour (Lab, blurred 3 px so a pixel's shift does not count) differs from their mirrored
+    mate's by more than 12 - a one-shoulder rag, patches of different colours, a bag at one side. Measured: plain
+    goblins 0.07 and 0.14, a goblin in asymmetric rags 0.38"""
+    from scipy.ndimage import gaussian_filter
+    rgb, a = pic_alpha(path)
+    H, W = a.shape
+    xm = cam[1] + cam[0] * (M["V"][:, 0].max() + M["V"][:, 0].min()) / 2
+    L = lab(rgb.reshape(-1, 3).astype(np.float32)).reshape(H, W, 3)
+    L = np.stack([gaussian_filter(L[..., c], 3) for c in range(3)], -1)
+    xr = np.round(2 * xm - np.arange(W)).astype(int)
+    ok = (xr >= 0) & (xr < W)
+    m = a > 0.5
+    Lm = np.zeros_like(L)
+    mm = np.zeros_like(m)
+    Lm[:, ok] = L[:, xr[ok]]
+    mm[:, ok] = m[:, xr[ok]]
+    both = m & mm
+    if not both.any():
+        return 0.0
+    return round(float((np.linalg.norm(L - Lm, axis=2)[both] > 12).mean()), 3)
+
+
+ASYM_SKIP = 0.25   # («auto» symmetry: a front picture more asymmetric than this keeps both halves as they are)
+
+
 def pick_half(M, alpha, cam):
     """the half (pos = the model's own left, +X / neg) whose front silhouette matches the concept better"""
     zb = silhouette(M, "front", cam, alpha.shape[1], alpha.shape[0])
@@ -1639,9 +1666,17 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
             front = pics.get("front")
             if front:
                 cam, _, _ = fitted(d, st, base, "front", front["path"])
-                side, _scores = pick_half(load(base), pic_alpha(front["path"])[1], cam)
+                Mb = load(base)
+                asym = picture_asymmetry(Mb, front["path"], cam)
+                if asym > ASYM_SKIP:   # (an asymmetric outfit: mirroring a half would copy one side's rag, patch,
+                    side = "off"       #  knot onto the other)
+                    say(f"sym: off - the front picture is asymmetric ({round(asym * 100)} % of it differs from its mirror)")
+                    steps.append(f"sym:off(asym {round(asym * 100)}%)")
+                else:
+                    side, _scores = pick_half(Mb, pic_alpha(front["path"])[1], cam)
             else:
                 side = "pos"
+    if side != "off":
         bl += ["sym=" + side]
         steps.append("sym:" + side)
     if bl:
