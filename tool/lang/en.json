@@ -3773,5 +3773,15 @@
  "web.imp_heads_btn": "Repaint the head ({0})",
  "web.imp_heads_drop": "Take the strokes off the head ({0})",
  "web.imp_heads_drop_tip": "The brush's strokes on the head would paint over an accepted close-up again: «Improve» lays them over the pictures. They are put aside, not deleted.",
- "web.imp_heads_drop_ask": "Put aside the strokes on the head ({0})? The AI's close-up of the head then shows without them."
+ "web.imp_heads_drop_ask": "Put aside the strokes on the head ({0})? The AI's close-up of the head then shows without them.",
+ "web.imp_cu_btn": "AI on this view",
+ "web.imp_cu_tip": "Aim the view at what needs fixing (a hand, an armpit, under the chin) and pick a task: it is rendered close up from this side, an AI repaints it after the picture, and an accepted result paints the frame's middle over the other pictures.",
+ "web.imp_cu_note": "The square is the frame, the circle what gets repainted. The brush's strokes are left out of the render.",
+ "web.imp_cu_fingers": "Fingers and nails",
+ "web.imp_cu_light": "Pale patches to the skin's colour",
+ "web.imp_cu_dark": "Lighten the dark patches",
+ "web.imp_cu_custom": "My own task",
+ "web.imp_cu_custom_ph": "what to repaint, best in English",
+ "web.imp_cu_send": "Send to the AI",
+ "web.imp_cu_row": "Close-up: {0}"
 }

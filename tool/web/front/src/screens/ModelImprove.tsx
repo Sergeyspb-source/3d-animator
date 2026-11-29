@@ -12,7 +12,7 @@ import { useT } from '../i18n';
 import type { Route } from '../nav';
 import Viewer3D from '../components/Viewer3D';
 import PinEditor, { type AlignData, type Pin, type Stroke } from '../components/PinEditor';
-import ModelPaint, { type Stroke3D } from '../components/ModelPaint';
+import ModelPaint, { type CloseupSpec, type Stroke3D } from '../components/ModelPaint';
 import { CAT_KEY, ModelList } from './ModelCheck';
 import './ModelImprove.css';
 import { ZoomImage } from '../components/Zoom';
@@ -22,6 +22,7 @@ type ViewName = typeof VIEWS[number];
 const VIEW_KEY: Record<ViewName, string> = { front: 'web.imp_front', back: 'web.imp_back', left: 'web.imp_left', right: 'web.imp_right', top: 'web.imp_top' };
 // the head close up, repainted by an AI from the model's own render (model_improve.codex_head)
 const HEAD_VIEWS = ['head_front', 'head_left', 'head_right', 'head_back'] as const;
+const CU_TASK: Record<string, string> = { fingers: 'web.imp_cu_fingers', light: 'web.imp_cu_light', dark: 'web.imp_cu_dark', custom: 'web.imp_cu_custom' };
 const LABEL: Record<string, string> = { ...VIEW_KEY, head_front: 'web.imp_head_front', head_left: 'web.imp_head_left', head_right: 'web.imp_head_right', head_back: 'web.imp_head_back' };
 const KIND_KEY: Record<string, string> = { concept: 'web.imp_kind_concept', codex: 'web.imp_kind_codex', upload: 'web.imp_kind_upload' };
 // the skins laid flat (a character's): the view the pins editor opens, the texts' key (web.imp_<key>, _note, _tip)
@@ -183,6 +184,11 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_queued') : r.log || '' });
   };
   const [heads, setHeads] = useState<string[]>(['head_front']);
+  const aiView = async (spec: CloseupSpec) => {   // (a close-up framed in the brush on the model, for an AI)
+    if (!m) return;
+    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/codex_view', { category: m.category, stem: m.stem, provider: ai, ...spec });
+    notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_codex_queued') : r.log || '' });
+  };
   const dropHeadStrokes = async () => {
     if (!m || !st?.brush3d_head || !window.confirm(t('web.imp_heads_drop_ask', st.brush3d_head))) return;
     setSt(await post<Status>('/api/models/improve/brush3d_drop_head', { category: m.category, stem: m.stem }));
@@ -220,7 +226,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
         <div className="imp-thumb">{p ? <ZoomImage src={p.path} group={VIEWS.map((x) => st.pictures[x]?.path).filter(Boolean) as string[]} caption={t(LABEL[v] || v)} fit="contain" h={64} w={52} />
           : c ? <ZoomImage src={c.path} fit="contain" h={64} w={52} style={{ opacity: 0.7 }} /> : <span className="imp-none">—</span>}</div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <Group gap={6} wrap="nowrap"><Text size="sm" fw={600}>{t(LABEL[v] || v)}</Text>
+          <Group gap={6} wrap="nowrap"><Text size="sm" fw={600}>{LABEL[v] ? t(LABEL[v]) : v.startsWith('cu') ? t('web.imp_cu_row', CU_TASK[(st.codex[v] as any)?.task] ? t(CU_TASK[(st.codex[v] as any).task]) : '') : v}</Text>
             <span className={'tag' + (p?.kind === 'codex' ? ' warm' : '')}>{p ? t(KIND_KEY[p.kind] || p.kind) : mirrored ? t('web.imp_kind_mirror') : c ? t('web.imp_kind_candidate') : t('web.imp_kind_none')}</span></Group>
           <Text size="xs" c="dimmed">{[st.fit[v] != null ? t('web.imp_fit', Math.round((st.fit[v] as number) * 100)) : null,
             st.pins[v] ? t('web.imp_pins_n', st.pins[v]) : null, st.marks?.[v] ? t('web.imp_marks_n', st.marks[v]) : null].filter(Boolean).join(' · ') || ' '}</Text>
@@ -248,7 +254,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
       </div>
       <div className="stage">
         {paint && m ? <ModelPaint key={`${sel}/paint`} url={fileUrl(m.glb, m.time)} strokes={paint} pending={pinsUnsaved}
-          onSave={savePaint} onClose={() => setPaint(null)} drop={paintDrop} /> : pinView ? (align ? <PinEditor key={`${sel}/${pinView}`} data={align} onSave={savePins} onMark3d={moveMark3d} pending={pinsUnsaved} tools={skinTools} onClose={() => { setPinView(null); setAlign(null); }} />
+          onSave={savePaint} onClose={() => setPaint(null)} drop={paintDrop} onAiView={aiView} /> : pinView ? (align ? <PinEditor key={`${sel}/${pinView}`} data={align} onSave={savePins} onMark3d={moveMark3d} pending={pinsUnsaved} tools={skinTools} onClose={() => { setPinView(null); setAlign(null); }} />
           : <div className="stage-wait"><Text c="dimmed" size="sm">{aligning ? t('web.imp_fitting') : ''}</Text></div>) : (
           <>
             <Viewer3D url={m ? fileUrl(look === 'before' && st?.before ? st.before : m.glb, m.time) : null} empty={t('web.check_empty')} />
@@ -303,6 +309,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                 <div className="imp-head">{t('web.imp_heads')}</div>
                 <div className="field-note">{t('web.imp_heads_note')}</div>
                 {HEAD_VIEWS.map((v) => viewRow(v))}
+                {Object.keys(st.codex).filter((v) => v.startsWith('cu')).sort().map((v) => viewRow(v))}
                 <Group gap="sm">{HEAD_VIEWS.map((v) => <Checkbox key={v} size="xs" label={t(LABEL[v])} checked={heads.includes(v)}
                   onChange={(e) => setHeads((d) => (e.currentTarget.checked ? [...d, v] : d.filter((x) => x !== v)))} />)}</Group>
                 <Button variant="default" leftSection={<IconSparkles size={16} />} disabled={!heads.length || (!!aiNow && !aiNow.ok)} onClick={runHeads}>

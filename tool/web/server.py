@@ -429,6 +429,12 @@ async def improve_brush3d_set(req: Request):
     return IM.brush3d_set(p["category"], p["stem"], p.get("strokes") or [])
 
 
+@app.post("/api/models/improve/codex_view")
+async def improve_codex_view(req: Request):
+    t = tasks.submit(IM.closeup_task(await req.json()))
+    return {"ok": True, "task": t.summary()}
+
+
 @app.post("/api/models/improve/brush3d_drop_head")
 async def improve_brush3d_drop_head(req: Request):
     p = await req.json()

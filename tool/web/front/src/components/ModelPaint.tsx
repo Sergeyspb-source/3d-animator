@@ -20,8 +20,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Button, Checkbox, Group, SegmentedControl, Slider, Text, Tooltip } from '@mantine/core';
-import { IconArrowLeft } from '@tabler/icons-react';
+import { Button, Checkbox, Group, Popover, SegmentedControl, Slider, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { IconArrowLeft, IconSparkles } from '@tabler/icons-react';
 import { useT } from '../i18n';
 import UndoButtons from './UndoButtons';
 
@@ -103,8 +103,12 @@ varying float vBlendS;
 #endif`);
 };
 
-export default function ModelPaint({ url, strokes: initial, onSave, onClose, pending, drop }: {
+// (a close-up framed here for an AI: the view's direction towards the camera, its middle, the frame's side - all in
+// the model's own units; model_improve.codex_closeup)
+export interface CloseupSpec { dir: number[]; c: number[]; size: number; task: string; text?: string }
+export default function ModelPaint({ url, strokes: initial, onSave, onClose, pending, drop, onAiView }: {
   url: string; strokes: Stroke3D[]; onSave: (s: Stroke3D[]) => Promise<void> | void; onClose: () => void;
+  onAiView?: (spec: CloseupSpec) => Promise<void> | void;
   pending?: React.MutableRefObject<(() => Promise<void>) | null>;
   drop?: React.MutableRefObject<boolean>;   // (set by the screen: close without saving - «Undo» drops the strokes)
 }) {
@@ -735,6 +739,25 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
   useEffect(() => () => { if (pending) pending.current = null; if (dirtyNow.current && !discarding.current && !drop?.current) Promise.resolve(saveNow.current()).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const back = async () => { if (dirty) await save(); onClose(); };
   const count = useMemo(() => strokes.length, [strokes]);
+  // «AI on this view»: the square frame (the view's height) and its middle circle shown over the view while chosen
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiTask, setAiTask] = useState('fingers');
+  const [aiText, setAiText] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const sendAi = async () => {
+    const c = ctx.current; if (!c || !onAiView) return;
+    const cam: THREE.PerspectiveCamera = c.cam, tg: THREE.Vector3 = c.controls.target;
+    const dv = cam.position.clone().sub(tg);
+    const dist = dv.length();
+    const size = 2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);   // (the view's height at its middle)
+    dv.normalize();
+    setAiBusy(true);
+    try {
+      if (dirty) await save();
+      await onAiView({ dir: [dv.x, dv.y, dv.z], c: [tg.x, tg.y, tg.z], size, task: aiTask, text: aiTask === 'custom' ? aiText : '' });
+      setAiOpen(false);
+    } finally { setAiBusy(false); }
+  };
   // «clear all»: every stroke gone in one step (undo brings them back); «leave without saving»: back to the last save
   const clearAll = () => { if (!strokes.length) return; step(strokes); setStrokes([]); rebuild([]); setDirty(true); };
   const discard = () => {
@@ -766,6 +789,17 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
           <Checkbox size="xs" label={t('web.imp_br_heal')} checked={heal} onChange={(e) => setHeal(e.currentTarget.checked)} /></Tooltip>}
         {tool === 'clone' && <Text size="xs" c={csrc ? 'dimmed' : 'yellow'}>{t(csrc ? 'web.imp_br_src_set' : 'web.imp_br_need_src')}</Text>}
         <UndoButtons can={[undo.current.length > 0, redo.current.length > 0]} onStep={histStep} />
+        {onAiView && <Popover opened={aiOpen} onChange={setAiOpen} position="bottom" withArrow shadow="md" width={340}>
+          <Popover.Target><Tooltip label={t('web.imp_cu_tip')} multiline w={320}>
+            <Button size="compact-sm" variant="default" leftSection={<IconSparkles size={14} />} onClick={() => setAiOpen((x) => !x)}>{t('web.imp_cu_btn')}</Button></Tooltip></Popover.Target>
+          <Popover.Dropdown><Stack gap={8}>
+            <Text size="xs" c="dimmed">{t('web.imp_cu_note')}</Text>
+            <SegmentedControl size="xs" orientation="vertical" fullWidth value={aiTask} onChange={setAiTask} data={[
+              { value: 'fingers', label: t('web.imp_cu_fingers') }, { value: 'light', label: t('web.imp_cu_light') },
+              { value: 'dark', label: t('web.imp_cu_dark') }, { value: 'custom', label: t('web.imp_cu_custom') }]} />
+            {aiTask === 'custom' && <TextInput size="xs" value={aiText} onChange={(e) => setAiText(e.currentTarget.value)} placeholder={t('web.imp_cu_custom_ph')} />}
+            <Button size="compact-sm" leftSection={<IconSparkles size={14} />} loading={aiBusy} disabled={aiTask === 'custom' && !aiText.trim()} onClick={sendAi}>{t('web.imp_cu_send')}</Button>
+          </Stack></Popover.Dropdown></Popover>}
         <Tooltip label={t('web.imp_p3_clear_tip')} multiline w={280}>
           <Button size="compact-sm" variant="default" onClick={clearAll} disabled={!count}>{t('web.imp_p3_clear')}</Button></Tooltip>
         <Tooltip label={t('web.imp_p3_discard_tip')} multiline w={280}>
@@ -778,6 +812,9 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
       <div className="pin-canvas brushing" ref={host} onPointerDown={down} onPointerMove={move} onPointerUp={up}
         onPointerLeave={() => { if (ctx.current) ctx.current.ring.visible = false; }} onContextMenu={(e) => e.preventDefault()}>
         {!ready && <div className="stage-wait"><Text c="dimmed" size="sm">{t('web.imp_fitting')}</Text></div>}
+        {aiOpen && <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ height: '100%', aspectRatio: '1 / 1', border: '2px dashed rgba(77,171,247,0.9)', position: 'relative' }}>
+            <div style={{ position: 'absolute', inset: '8%', borderRadius: '50%', border: '2px solid rgba(77,171,247,0.9)' }} /></div></div>}
       </div>
       <div className="pin-help">{t('web.imp_p3_help')}</div>
     </div>

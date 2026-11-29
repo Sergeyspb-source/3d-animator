@@ -141,6 +141,22 @@ def codex_task(p: dict) -> Task:
                 meta={"category": cat, "stem": stem})
 
 
+def closeup_task(p: dict) -> Task:
+    """a close-up framed in the brush on the model, repainted by an AI (model_improve.codex_closeup)"""
+    cat, stem = p.get("category") or "", p.get("stem") or ""
+    provider = "openrouter" if p.get("provider") == "openrouter" else "codex"
+    spec = {"dir": p["dir"], "c": p["c"], "size": float(p["size"]), "task": p.get("task") or "light", "text": p.get("text") or ""}
+
+    def run(task):
+        cfg, d = _draft(cat, stem)
+        lines = []
+        say = _logger(task, lines)
+        r = MI.codex_closeup(cat, stem, cfg, d, spec, log=say, provider=provider)
+        return {"category": cat, "stem": stem, "codex": r}
+    return Task("improve_codex", f"{'OpenRouter' if provider == 'openrouter' else 'ChatGPT'} · {stem}", run, gpu=False,
+                meta={"category": cat, "stem": stem})
+
+
 def align(cat: str, stem: str, view: str) -> dict:
     cfg, d = _draft(cat, stem)
     return MI.align(cat, stem, cfg, d, view)

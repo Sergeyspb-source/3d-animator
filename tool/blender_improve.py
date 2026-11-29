@@ -98,6 +98,14 @@ if "render" in opt:
             cam.location = c + Vector((0.0, 0.0, 10.0))
             cam.rotation_euler = (0.0, 0.0, 0.0)
             cam.data.ortho_scale = top_scale
+        elif view == "free":   # (a close-up framed by the user: its axes and middle in glTF, the side)
+            from mathutils import Matrix
+            f = [float(x) for x in opt["free"].split(",")]
+            gl = lambda a: Vector((a[0], -a[2], a[1]))   # noqa: E731  (glTF -> Blender)
+            dd, rr, uu, cc = gl(f[0:3]), gl(f[3:6]), gl(f[6:9]), gl(f[9:12])
+            cam.location = cc + dd * 10
+            cam.rotation_euler = Matrix((rr, uu, dd)).transposed().to_euler()
+            cam.data.ortho_scale = f[12]
         elif view.startswith("head_"):   # (the head close up: the frame Python gives - its middle (glTF), the side)
             fx, fy, fz, fs = (float(x) for x in opt["frame"].split(","))
             ch = Vector((fx, -fz, fy))
