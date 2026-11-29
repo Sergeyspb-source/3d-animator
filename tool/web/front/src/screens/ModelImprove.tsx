@@ -211,11 +211,23 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     setSt(await post<Status>('/api/models/improve/fingers', { category: m.category, stem: m.stem, fingers: f }));
     notifications.show({ color: 'patina', message: t('web.imp_fg_saved') });
   };
+  // an improved model cut: «Improve» runs again by itself once the cut is done (the view shows the cut fingers then)
+  const reimprove = useRef<{ task: string; category: string; stem: string; opts: Opts } | null>(null);
   const cutFingers = async (f: Fingers) => {
     if (!m) return;
-    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/fingers_cut', { category: m.category, stem: m.stem, fingers: f });
-    notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_fg_queued') : r.log || '' });
+    const r = await post<{ ok: boolean; log?: string; task?: { id: string } }>('/api/models/improve/fingers_cut', { category: m.category, stem: m.stem, fingers: f });
+    notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t(st?.improved ? 'web.imp_fg_queued_re' : 'web.imp_fg_queued') : r.log || '' });
+    if (r.ok && r.task && st?.improved && opts) reimprove.current = { task: r.task.id, category: m.category, stem: m.stem, opts };
   };
+  useEffect(() => {
+    const re = reimprove.current; if (!re) return;
+    const tk = liveTasks[re.task]; if (!tk) return;
+    if (tk.status === 'done') {
+      reimprove.current = null;
+      post<{ ok: boolean; log?: string }>('/api/models/improve/run', { category: re.category, stem: re.stem, ...re.opts })
+        .then((r) => notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_fg_reimprove') : r.log || '' }));
+    } else if (tk.status === 'error' || tk.status === 'cancelled') reimprove.current = null;
+  }, [liveTasks]); // eslint-disable-line react-hooks/exhaustive-deps
   const restoreFingers = async () => {
     if (!m || !window.confirm(t('web.imp_fg_restore_ask'))) return;
     setSt(await post<Status & { ok: boolean }>('/api/models/improve/fingers_restore', { category: m.category, stem: m.stem }));

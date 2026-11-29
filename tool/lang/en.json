@@ -3792,7 +3792,7 @@
  "web.imp_fg_none": "No cuts yet",
  "web.imp_fg_state": "Cuts marked: {0} (not cut yet)",
  "web.imp_fg_state_cut": "Fingers cut: {0} cuts, {1}",
- "web.imp_fg_improved_note": "The model is already improved: after cutting, press «Improve» again - the improved version is rebuilt with the fingers cut.",
+ "web.imp_fg_improved_note": "The model is already improved: after the cut «Improve» runs by itself with the same options - the improved version is rebuilt with the fingers cut.",
  "web.imp_fg_restore": "Put the fingers back",
  "web.imp_fg_restore_tip": "The model without the cuts becomes the base again (and the draft, while it is not improved). The marks stay - fix them and cut again.",
  "web.imp_fg_restore_ask": "Put back the model without the cuts? The marks stay.",
@@ -3833,5 +3833,7 @@
  "web.imp_fg_next_back": "Cut {0}, step 1 - the back of the hand: put 2-4 points along the gap between two fingers, from the tips to the web (orange). The order of the clicks does not matter: the line lines itself up from the tip to the web. Put: {1}.",
  "web.imp_fg_next_back_more": "Cut {0}: one more point on the back (put {1}, at least 2 are needed).",
  "web.imp_fg_next_palm": "Cut {0}, step 2 - the palm: turn the hand with the right button, palm towards you, and mark the same gap from below, 2-4 points (blue; the side is found by itself). Put: {1}. You may mark the back of every gap first: a point in another gap starts a new cut by itself; then choose a cut by its chip at the top and mark its palm.",
- "web.imp_fg_next_done": "Cut {0} is ready: the red strip is what will be cut out. A point in another gap starts the next cut by itself (a hand has 4); points along this same gap go into it. Then «Cut». With «Symmetric» the other hand is cut the same."
+ "web.imp_fg_next_done": "Cut {0} is ready: the red strip is what will be cut out. A point in another gap starts the next cut by itself (a hand has 4); points along this same gap go into it. Then «Cut». With «Symmetric» the other hand is cut the same.",
+ "web.imp_fg_queued_re": "The fingers' cut is queued; then «Improve» runs by itself - the model is rebuilt with the fingers cut",
+ "web.imp_fg_reimprove": "The fingers are cut - «Improve» is running, the model is rebuilt with them"
 }
