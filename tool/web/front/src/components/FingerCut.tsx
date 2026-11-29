@@ -40,6 +40,17 @@ const resample = (pts: P[], n: number): P[] => {
 };
 const mirror = (g: FingerGap): FingerGap => ({ top: g.top.map((p) => [-p[0], p[1], p[2], -(p[3] ?? 0), p[4] ?? 0, p[5] ?? 0]),
   bottom: g.bottom.map((p) => [-p[0], p[1], p[2], -(p[3] ?? 0), p[4] ?? 0, p[5] ?? 0]) });
+// how far a point is from a line through points (the nearest of its segments, ends included)
+const offLine = (p: P, line: P[]) => {
+  let best = Infinity;
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = line[i], ab = sub(line[i + 1], a), ap = sub(p, a);
+    const L2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
+    const u = Math.max(0, Math.min(1, L2 ? (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / L2 : 0));
+    best = Math.min(best, len([ap[0] - u * ab[0], ap[1] - u * ab[1], ap[2] - u * ab[2]]));
+  }
+  return best;
+};
 const middle = (g: FingerGap) => { const all = [...g.top, ...g.bottom]; return [0, 1, 2].map((j) => all.reduce((a, p) => a + p[j], 0) / Math.max(1, all.length)); };
 
 export default function FingerCut({ url, init, cut, busy, improved, onSave, onCut, onRestore, onClose }: {
@@ -222,14 +233,24 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
     if (!hit || !hit.face) return;
     const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
     const pt: P = [hit.point.x, hit.point.y, hit.point.z, n.x, n.y, n.z];
-    const gp = cuts[active] || { top: [], bottom: [] };
+    let gp = cuts[active] || { top: [], bottom: [] };
+    let ci = cuts[active] ? active : 0;
+    if (gp.top.length >= 2 && gp.bottom.length >= 2) {   // (a gap marked on both sides: a point well off both its lines is the next gap's)
+      const lines = [order(gp.top, centre.current), order(gp.bottom, centre.current)];
+      if (Math.min(...lines.map((l) => offLine(pt, l))) > 0.007 * height.current) {
+        const empty = cuts.findIndex((x) => !x.top.length && !x.bottom.length);
+        ci = empty >= 0 ? empty : cuts.length;
+        gp = { top: [], bottom: [] };
+        if (empty < 0) setCuts((cs) => [...cs, { top: [], bottom: [] }]);
+        setActive(ci);
+      }
+    }
     const mean = (ps: P[]) => [3, 4, 5].map((j) => ps.reduce((a, p) => a + (p[j] ?? 0), 0));
     let side: Side;
     if (gp.top.length && gp.bottom.length) side = dotN(pt, mean(gp.top)) >= dotN(pt, mean(gp.bottom)) ? 'top' : 'bottom';
     else if (gp.top.length) side = dotN(pt, mean(gp.top)) > 0 ? 'top' : 'bottom';
     else if (gp.bottom.length) side = dotN(pt, mean(gp.bottom)) > 0 ? 'bottom' : 'top';
     else side = n.y >= 0 ? 'top' : 'bottom';
-    const ci = cuts[active] ? active : 0;
     setCuts((cs) => (cs.length ? cs : [{ top: [], bottom: [] }]).map((g2, i) => (i === ci ? { ...g2, [side]: [...g2[side], pt] } : g2)));
     hist.current.push({ cut: ci, side });
     setDirty(true);
