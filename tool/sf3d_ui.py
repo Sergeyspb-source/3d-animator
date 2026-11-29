@@ -1696,6 +1696,8 @@ def _ref_one(provider, prompt, images, out_png, frame=None):
                                   prompt, images, out_png, aspect=RF.nearest_ratio(*frame) if frame else None)
     if frame:
         RF.fit_frame(out, frame)
+    if frame and images:   # (a view: its figure as tall and as placed as on the front picture, the first image)
+        RF.match_scale(out, images[0])
     return out
 
 

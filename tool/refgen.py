@@ -106,8 +106,10 @@ VIEW_SIDE = {"back": "from directly behind (a back view: the camera looks straig
 VIEW_PROMPT = ("Depict the {what} from the attached reference picture, but seen {side}, in an orthographic projection: "
                "no perspective, the camera at mid-height, not a three-quarter view, not turned towards the viewer. "
                "Do not add any lighting - the texture should be unlit, the same flat colours as the reference - and do "
-               "not alter the pose, the proportions or the details, nor add any new ones. One figure only, no "
-               "turnaround or model sheet, plain light grey background.{frame}")
+               "not alter the pose, the proportions or the details, nor add any new ones. Do not change the scale: "
+               "the figure exactly as big in the frame as in the reference, the top of the head and the soles of the "
+               "feet at the same heights, no zooming in or out. One figure only, no turnaround or model sheet, plain "
+               "light grey background.{frame}")
 
 
 def build_prompt(obj, category, style_text, view="front", has_style_refs=False, has_front=False, has_subject=False,
@@ -200,6 +202,44 @@ def nearest_ratio(w, h) -> str:
     """The image models' aspect ratio nearest to w:h (OpenRouter image_config.aspect_ratio)."""
     import math
     return min(RATIOS, key=lambda r: abs(math.log((int(r.split(":")[0]) / int(r.split(":")[1])) / (w / h))))
+
+
+def _figure_box(im, tol=24):
+    """The figure's box (x0, y0, x1, y1) in a picture on a plain background: the pixels differing from the corners'
+    colour by more than tol; None when there is no figure."""
+    import numpy as np
+    a = np.asarray(im.convert("RGB"), dtype=np.int16)
+    h, w = a.shape[:2]
+    corners = np.array([a[2, 2], a[2, w - 3], a[h - 3, 2], a[h - 3, w - 3]])
+    bg = np.median(corners, axis=0)
+    diff = np.abs(a - bg).max(axis=2) > tol
+    rows, cols = np.where(diff.any(axis=1))[0], np.where(diff.any(axis=0))[0]
+    if len(rows) < h * 0.05 or len(cols) < 2:
+        return None
+    return int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1
+
+
+def match_scale(view_png, front_png) -> bool:
+    """The view's figure made as tall as the front's and stood on the same line, centred where the front's is
+    (the models drift in scale between views; Hunyuan wants them alike) -> True when it moved."""
+    from PIL import Image
+    fr = Image.open(front_png).convert("RGB")
+    vw = Image.open(view_png).convert("RGB")
+    fb, vb = _figure_box(fr), _figure_box(vw)
+    if not fb or not vb or vw.size != fr.size:
+        return False
+    fh, vh = fb[3] - fb[1], vb[3] - vb[1]
+    k = fh / vh
+    if abs(k - 1) < 0.02 and abs(fb[3] - vb[3]) < 0.01 * fr.height:
+        return False
+    bg = tuple(int(sum(c) / 4) for c in zip(*(vw.getpixel(p) for p in ((2, 2), (vw.width - 3, 2), (2, vw.height - 3),
+                                                                         (vw.width - 3, vw.height - 3)))))
+    fig = vw.crop(vb).resize((max(1, round((vb[2] - vb[0]) * k)), fh), Image.LANCZOS)
+    out = Image.new("RGB", fr.size, bg)
+    cx = (fb[0] + fb[2]) / 2   # (the front's middle: the views share one axis)
+    out.paste(fig, (round(cx - fig.width / 2), fb[3] - fig.height))
+    out.save(view_png)
+    return True
 
 
 def fit_frame(png, size):
