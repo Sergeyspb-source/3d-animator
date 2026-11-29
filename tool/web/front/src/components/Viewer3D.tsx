@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Text, Tooltip } from '@mantine/core';
-import { IconFocusCentered, IconGridDots, IconBox, IconUser, IconShape } from '@tabler/icons-react';
+import { IconFocusCentered, IconGridDots, IconBox, IconUser, IconShape, IconBulb, IconBulbOff } from '@tabler/icons-react';
 import { useT } from '../i18n';
 import LoadingVeil from './LoadingVeil';
 
@@ -45,6 +45,7 @@ export default function Viewer3D({ url, empty, onMeasured, person: personDefault
   const [wire, setWire] = useState(false);
   const [col, setCol] = useState(false);
   const [person, setPerson] = useState(personDefault);
+  const [light, setLight] = useState(true);
   const [info, setInfo] = useState<Measured | null>(null);
 
   // the scene, once
@@ -187,12 +188,21 @@ export default function Viewer3D({ url, empty, onMeasured, person: personDefault
         o.visible = col;
         o.traverse((m: any) => { if (m.isMesh) m.material = new THREE.MeshBasicMaterial({ color: 0xff8a3d, wireframe: true, transparent: true, opacity: 0.7 }); });
       } else if (o.isMesh && o.material) {
+        // (the light off: the colours as the texture holds them, no shading - each material's own unlit twin)
+        if (!o.userData.lit) o.userData.lit = o.material;
+        if (!light && !o.userData.flat) {
+          const flat = (m: any) => new THREE.MeshBasicMaterial({ map: m.map ?? null, color: m.color ?? 0xffffff,
+            vertexColors: !!m.vertexColors, transparent: !!m.transparent, opacity: m.opacity ?? 1, alphaTest: m.alphaTest ?? 0,
+            alphaMap: m.alphaMap ?? null, side: m.side ?? THREE.FrontSide, name: m.name });
+          o.userData.flat = Array.isArray(o.userData.lit) ? o.userData.lit.map(flat) : flat(o.userData.lit);
+        }
+        o.material = light ? o.userData.lit : o.userData.flat;
         for (const mat of Array.isArray(o.material) ? o.material : [o.material]) mat.wireframe = wire;
       }
     });
   };
   useEffect(() => { if (ctx.current) drawTag(ctx.current.tag, t('web.v_person_tag')); }, [t]);
-  useEffect(applyLook, [grid, wire, col, person]);
+  useEffect(applyLook, [grid, wire, col, person, light]);
   useEffect(() => { frame(view); }, [view, person]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {   // F: the model in the frame again
@@ -208,7 +218,8 @@ export default function Viewer3D({ url, empty, onMeasured, person: personDefault
   const views: [View, string][] = [['front', t('ag.view_front')], ['side', t('ag.view_side')], ['back', t('ag.view_back')], ['top', t('web.view_top')]];
   const toggles: [boolean, () => void, string, typeof IconGridDots][] = [
     [grid, () => setGrid(!grid), t('web.v_grid'), IconGridDots], [wire, () => setWire(!wire), t('web.v_wire'), IconShape],
-    [col, () => setCol(!col), t('web.v_collision'), IconBox], [person, () => setPerson(!person), t('web.v_person'), IconUser]];
+    [col, () => setCol(!col), t('web.v_collision'), IconBox], [person, () => setPerson(!person), t('web.v_person'), IconUser],
+    [!light, () => setLight(!light), t(light ? 'web.v_light_off' : 'web.v_light_on'), light ? IconBulb : IconBulbOff]];
   return (
     <div className="viewer">
       <div className="viewer-canvas" ref={host} />

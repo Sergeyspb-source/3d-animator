@@ -125,6 +125,8 @@ TEXTS = {
     "web.v_grid": ("Сетка пола, клетка 0,5 м", "Floor grid, 0.5 m cells"),
     "web.v_wire": ("Каркас", "Wireframe"),
     "web.v_collision": ("Коллизия для Godot", "Godot collision"),
+    "web.v_light_off": ("Выключить свет: цвета модели как в текстуре, без теней и бликов", "Light off: the model's colours as the texture holds them, no shading or highlights"),
+    "web.v_light_on": ("Включить свет", "Light on"),
     "web.v_person": ("Мерка роста: человек 1,75 м рядом с моделью — показать или скрыть", "Height gauge: a 1.75 m person beside the model — show or hide"),
     "web.v_person_tag": ("человек 1,75 м", "person 1.75 m"),
     "web.loading_model": ("Загружаю модель…", "Loading the model…"),

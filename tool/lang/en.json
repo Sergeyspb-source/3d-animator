@@ -3654,5 +3654,7 @@
  "web.ov_h_busy": "A task is working on the character: wait for it to end",
  "web.ov_h_bad": "The height must be 0.05 to 100 m",
  "web.ov_h_failed": "Failed: {}",
- "web.ov_h_done": "Height {} m → {} m, files: {}. Copy: {}"
+ "web.ov_h_done": "Height {} m → {} m, files: {}. Copy: {}",
+ "web.v_light_off": "Light off: the model's colours as the texture holds them, no shading or highlights",
+ "web.v_light_on": "Light on"
 }
