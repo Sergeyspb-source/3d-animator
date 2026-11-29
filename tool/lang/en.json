@@ -3801,6 +3801,8 @@
  "web.imp_fg_new": "A new cut",
  "web.imp_fg_del": "Remove this cut",
  "web.imp_fg_sym": "Mirrored",
+ "web.imp_fg_round": "Round the fingers",
+ "web.imp_fg_round_tip": "After the cut each finger becomes a chain of phalanges: a round cross-section (as wide as the cuts left it, no more than 1.25 times as thick), wider at the knuckles, a rounded tip; smoothly from the web to the tip. The hand is made denser there first. The unwrap and the texture stay their own - the painting moves with the surface. Unticked: only the slots.",
  "web.imp_fg_gap": "Slot",
  "web.imp_fg_gap_tip": "The width of the slot cut between the fingers (in millimetres, if the model is in metres). A narrow one is hardly seen; wider - the fingers stand apart more.",
  "web.imp_fg_mm": "mm",

@@ -295,6 +295,107 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
                 du, dv = dv, du
             l[uvl].uv = (((x0 + 1) * cell + du) / W_, ((y0 + 1) * cell + dv) / H_)
         placed += 1
+    # ---- the fingers rounded (model_improve.finger_rounds): each finger's surface pulled onto its chain of phalanges -
+    # an ellipse across it, wider at the knuckles, a rounded tip - from nothing at the web to all of it a fifth of the
+    # finger out; the hand made denser there first (the edges split so a finger has some 16 or more round it), relaxed
+    # once and pulled again. The texture goes with the surface: the unwrap is the one it had
+    rnd = None
+    if "rf_s" in z.files and len(z["rf_s"]):
+        Mw = np.array(mw)
+        Minv = np.linalg.inv(Mw)
+        HF = z["rh_frame"]
+        RS, RX, RY, RA, RT, RN = z["rf_s"], z["rf_x"], z["rf_y"], z["rf_ra"], z["rf_rt"], z["rf_n"]
+        RH, RK, GS, GX = z["rf_hand"], z["rf_k"], z["rh_gs"], z["rh_gx"]
+
+        def to_g(co):   # (local -> world -> glTF)
+            w_ = co @ Mw[:3, :3].T + Mw[:3, 3]
+            return np.stack([w_[:, 0], w_[:, 2], -w_[:, 1]], 1)
+
+        def from_g(g):
+            w_ = np.stack([g[:, 0], -g[:, 2], g[:, 1]], 1)
+            return w_ @ Minv[:3, :3].T + Minv[:3, 3]
+
+        def sstep(a0, a1, x):
+            q = np.clip((x - a0) / (a1 - a0), 0, 1)
+            return q * q * (3 - 2 * q)
+
+        def targets(G, lo=1.7, hi=2.6):
+            N = len(G)
+            tgt, wt = G.copy(), np.zeros(N)
+            hv = np.argmin(np.stack([np.linalg.norm(G - fr[0], axis=1) for fr in HF], 1), 1)
+            for h, (O, e, a, v) in enumerate(HF):
+                on = np.nonzero(hv == h)[0]
+                if not len(on):
+                    continue
+                Lc = G[on] - O
+                s, x, y = Lc @ e, Lc @ a, Lc @ v
+                k = np.zeros(len(on), int)
+                for gx in GX[h]:
+                    if np.isfinite(gx).all():
+                        k += np.interp(s, GS[h], gx) < x
+                for f in np.nonzero(RH == h)[0]:
+                    sel = k == RK[f]
+                    if not sel.any():
+                        continue
+                    nf = int(RN[f])
+                    sf, xf, yf, raf, rtf = RS[f, :nf], RX[f, :nf], RY[f, :nf], RA[f, :nf], RT[f, :nf]
+                    ss, xs, ys = s[sel], x[sel], y[sel]
+                    sc = np.clip(ss, sf[0], sf[-1])
+                    ax, ay = np.interp(sc, sf, xf), np.interp(sc, sf, yf)
+                    Ra, Rt = np.interp(sc, sf, raf), np.interp(sc, sf, rtf)
+                    dx, dy = xs - ax, ys - ay
+                    rho = np.maximum(np.sqrt((dx / Ra) ** 2 + (dy / Rt) ** 2), 1e-6)
+                    ts, tx, ty = ss.copy(), ax + dx / rho, ay + dy / rho
+                    Rc = float(raf[-1])
+                    s0 = sf[-1] - Rc
+                    cap = ss > s0
+                    if cap.any():   # (the tip: half an ellipsoid)
+                        a0, b0 = np.interp(s0, sf, xf), np.interp(s0, sf, yf)
+                        ra0, rt0 = np.interp(s0, sf, raf), np.interp(s0, sf, rtf)
+                        qs, qx, qy = ss[cap] - s0, xs[cap] - a0, ys[cap] - b0
+                        r3 = np.maximum(np.sqrt((qs / Rc) ** 2 + (qx / ra0) ** 2 + (qy / rt0) ** 2), 1e-6)
+                        ts[cap], tx[cap], ty[cap] = s0 + qs / r3, a0 + qx / r3, b0 + qy / r3
+                        rho[cap] = r3
+                    L_ = max(sf[-1] - sf[0], 1e-9)
+                    w = np.clip((ss - sf[0]) / (0.2 * L_), 0, 1) * (1 - sstep(lo, hi, rho))
+                    idx = on[sel]
+                    tgt[idx] = O + np.outer(ts, e) + np.outer(tx, a) + np.outer(ty, v)
+                    wt[idx] = w
+            return tgt, wt
+
+        bm.verts.ensure_lookup_table()
+        bm.verts.index_update()
+        co = np.array([vv.co[:] for vv in bm.verts], float)
+        _, w0 = targets(to_g(co), 2.0, 3.0)
+        near = set(np.nonzero(w0 > 0)[0].tolist())
+        faces = [f for f in bm.faces if any(vv.index in near for vv in f.verts)]
+        edges = list({ed for f in faces for ed in f.edges})
+        rmean = float(np.median(RA[RA > 0])) if (RA > 0).any() else 0.01
+        Ev = np.array([[ed.verts[0].co[:], ed.verts[1].co[:]] for ed in edges], float).reshape(-1, 2, 3)
+        el = float(np.median(np.linalg.norm(to_g(Ev[:, 0]) - to_g(Ev[:, 1]), axis=1))) if len(Ev) else 0.0
+        cuts = int(np.clip(round(el / (0.4 * rmean)) - 1, 0, 3))
+        if cuts and edges:
+            bmesh.ops.subdivide_edges(bm, edges=edges, cuts=cuts, use_grid_fill=True)
+            bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+        moved = 0
+        # (pulled, relaxed - the points spread evenly round the fingers, no fold where a mitten's corner went round -,
+        # pulled again, a lighter relax, pulled a last time)
+        for it, (rel, fac) in enumerate(((3, 0.5), (2, 0.3), (0, 0.0))):
+            bm.verts.ensure_lookup_table()
+            co = np.array([vv.co[:] for vv in bm.verts], float)
+            G = to_g(co)
+            tg, w = targets(G)
+            onv = np.nonzero(w > 0)[0]
+            newco = from_g(G[onv] + w[onv, None] * (tg[onv] - G[onv]))
+            for i, c in zip(onv.tolist(), newco):
+                bm.verts[i].co = c
+            moved = len(onv)
+            if rel and len(onv):
+                vs = [bm.verts[i] for i in onv.tolist()]
+                for _ in range(rel):
+                    bmesh.ops.smooth_vert(bm, verts=vs, factor=fac, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+        rnd = {"fingers": int(len(RS)), "edge_cuts": cuts, "moved_vertices": moved}
+    walls = [f for f in bm.faces if slot is not None and f.material_index == slot]
     for f in walls:
         f.material_index = keep_mat
     cen = np.array([(lambda c: (c.x, c.z, -c.y))(mw @ f.calc_center_median()) for f in walls], float).reshape(-1, 3)
@@ -304,8 +405,15 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
     if slot is not None:
         ob.active_material_index = slot
         bpy.ops.object.material_slot_remove()
+    # (the normals from the surface as it is now: the file's own ones were for the mitten)
+    try:
+        bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    except RuntimeError:
+        pass
+    for p_ in me.polygons:
+        p_.use_smooth = True
     info["fingers"] = {"wall_faces": len(walls), "islands": placed, "of": len(pieces), "shrunk": shrunk, "lost_loops": lost,
-                       "px_per_unit": round(D, 1), "open_edges": open_edges, "seconds": round(time.time() - t, 1)}
+                       "px_per_unit": round(D, 1), "open_edges": open_edges, "round": rnd, "seconds": round(time.time() - t, 1)}
 
 if "bake" in opt:   # ---- D
     t = time.time()

@@ -590,6 +590,8 @@ TEXTS = {
     "web.imp_fg_new": ("Новый разрез", "A new cut"),
     "web.imp_fg_del": ("Убрать этот разрез", "Remove this cut"),
     "web.imp_fg_sym": ("Симметрично", "Mirrored"),
+    "web.imp_fg_round": ("Скруглить пальцы", "Round the fingers"),
+    "web.imp_fg_round_tip": ("После разреза каждый палец становится цепочкой фаланг: круглое сечение (ширина — как оставили разрезы, толщина — не больше чем в 1,25 раза шире), утолщения на суставах, скруглённый кончик; от перепонки к кончику плавно. Кисть там сначала уплотняется. Развёртка и текстура остаются свои — рисунок едет вместе с поверхностью. Без галочки — только щели.", "After the cut each finger becomes a chain of phalanges: a round cross-section (as wide as the cuts left it, no more than 1.25 times as thick), wider at the knuckles, a rounded tip; smoothly from the web to the tip. The hand is made denser there first. The unwrap and the texture stay their own - the painting moves with the surface. Unticked: only the slots."),
     "web.imp_fg_gap": ("Щель", "Slot"),
     "web.imp_fg_gap_tip": ("Ширина вырезаемой щели между пальцами (в миллиметрах — если модель в метрах). Узкая почти не видна; шире — пальцы заметнее разделены.", "The width of the slot cut between the fingers (in millimetres, if the model is in metres). A narrow one is hardly seen; wider - the fingers stand apart more."),
     "web.imp_fg_mm": ("мм", "mm"),

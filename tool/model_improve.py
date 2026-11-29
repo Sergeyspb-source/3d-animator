@@ -1975,6 +1975,95 @@ def finger_cutter(cuts, gap, centre, n=12):
     return np.concatenate(V), np.asarray(F, np.int64), np.asarray(frames, float), np.asarray(mids, float)
 
 
+FINGER_JOINTS = ((0.42, 0.06), (0.72, 0.05))   # (the knuckles along a finger from the web: place, how much wider)
+
+
+def finger_rounds(cuts, gap, centre, V, n=24) -> dict:
+    """the fingers between the marked gaps, each as a chain of phalanges: per hand (the gaps grouped by the body's
+    side) its frame - origin O (the webs' middle), e (web -> tips), a (across the fingers), v (palm -> back) - and its
+    gaps' middle lines in it (s, x, y, sorted across); per finger (between two gaps, and one past each outer gap, as wide
+    as the others) its axis and radii sampled from the web to the tip - the width the gaps leave, the thickness the
+    marks give (no more than 1.25 times the width: a mitten's fingers are flat boxes), tapering by an eighth to the tip,
+    a little wider at the knuckles (FINGER_JOINTS); the tip found as the farthest surface point along the axis.
+    All glTF -> arrays for blender_improve.py's rounding"""
+    V = np.asarray(V, float)
+    lines = []
+    for cut in cuts:
+        T = _resample(finger_order(cut["top"], centre), n)[::-1]
+        B = _resample(finger_order(cut["bottom"], centre), n)[::-1]   # (web -> tip)
+        lines.append(((T + B) / 2, np.linalg.norm(T - B, axis=1), T - B))
+    groups = []
+    for ln in lines:   # (a hand: the gaps whose middles lie within a fifth of the body's height of each other)
+        m = ln[0].mean(0)
+        for g in groups:
+            if np.linalg.norm(g[0][0].mean(0) - m) < 0.2 * float(np.ptp(V[:, 1])):
+                g.append(ln)
+                break
+        else:
+            groups.append([ln])
+    hands = []
+    for g in groups:
+        e = np.mean([(mid[-1] - mid[0]) / max(np.linalg.norm(mid[-1] - mid[0]), 1e-9) for mid, _, _ in g], 0)
+        e /= np.linalg.norm(e)
+        v = np.mean([tv.mean(0) / max(np.linalg.norm(tv.mean(0)), 1e-9) for _, _, tv in g], 0)
+        v -= v.dot(e) * e
+        v /= np.linalg.norm(v)
+        a = np.cross(v, e)
+        O = np.mean([mid[0] for mid, _, _ in g], 0)
+        loc = lambda P: np.stack([(P - O) @ e, (P - O) @ a, (P - O) @ v], -1)  # noqa: E731
+        gl = sorted(([loc(mid), th] for mid, th, _ in g), key=lambda q: q[0][:, 1].mean())
+        s_lo = max(q[0][0, 0] for q in gl)
+        s_hi = min(q[0][-1, 0] for q in gl)
+        if s_hi <= s_lo + 1e-6:
+            continue
+        ss = np.linspace(s_lo, s_hi, n)
+
+        def at(q, k):   # (a gap's x or y, its thickness, at the common s)
+            return np.interp(ss, q[0][:, 0], q[0][:, k] if k < 3 else q[1])
+        gx = np.array([at(q, 1) for q in gl])
+        gy = np.array([at(q, 2) for q in gl])
+        gt = np.array([at(q, 3) for q in gl])
+        widths = [gx[k + 1] - gx[k] - gap for k in range(len(gl) - 1)]
+        wbar = float(np.median(np.concatenate(widths))) if widths else float(np.median(gt)) * 0.6
+        fingers = []
+        for k in range(len(gl) + 1):   # (finger k: past gap k-1, before gap k)
+            if 0 < k < len(gl):
+                x, y, w, th = (gx[k - 1] + gx[k]) / 2, (gy[k - 1] + gy[k]) / 2, widths[k - 1], (gt[k - 1] + gt[k]) / 2
+            elif k == 0:
+                x, y, w, th = gx[0] - (wbar + gap) / 2, gy[0], np.full(n, wbar), gt[0]
+            else:
+                x, y, w, th = gx[-1] + (wbar + gap) / 2, gy[-1], np.full(n, wbar), gt[-1]
+            Ra = np.maximum(np.asarray(w, float), 0.2 * wbar) / 2
+            Rt = np.minimum(np.asarray(th, float) / 2, 1.25 * Ra)
+            # the tip: the farthest surface point along e inside this finger's band past the last mark
+            L_ = loc(V)
+            band = (np.abs(L_[:, 1] - x[-1]) < Ra[-1]) & (np.abs(L_[:, 2] - y[-1]) < 1.5 * Rt[-1]) & (L_[:, 0] > ss[-1] - 1e-6)
+            s_tip = float(L_[band, 0].max()) if band.any() else float(ss[-1])
+            s_tip = min(s_tip, ss[-1] + 3 * (ss[-1] - ss[0]))
+            sf = np.r_[ss, s_tip] if s_tip > ss[-1] + 1e-6 else ss.copy()
+            xf, yf = np.r_[x, x[-1]][:len(sf)], np.r_[y, y[-1]][:len(sf)]
+            raf, rtf = np.r_[Ra, Ra[-1]][:len(sf)], np.r_[Rt, Rt[-1]][:len(sf)]
+            f = (sf - sf[0]) / max(sf[-1] - sf[0], 1e-9)
+            prof = 1 - 0.12 * f + sum(h * np.exp(-((f - c) / 0.07) ** 2) for c, h in FINGER_JOINTS)
+            fingers.append({"s": sf, "x": xf, "y": yf, "ra": raf * prof, "rt": rtf * prof})
+        hands.append({"O": O, "e": e, "a": a, "v": v, "gaps_s": ss, "gaps_x": gx, "fingers": fingers})
+    # (flat arrays for the npz: fingers padded to the longest)
+    m = max((len(f["s"]) for h in hands for f in h["fingers"]), default=0)
+    pad = lambda q: np.r_[q, np.full(m - len(q), q[-1])]  # noqa: E731
+    out = {"rh_frame": np.array([[h["O"], h["e"], h["a"], h["v"]] for h in hands], float).reshape(-1, 4, 3),
+           "rh_gs": np.array([h["gaps_s"] for h in hands], float).reshape(len(hands), -1),
+           "rh_gx": [h["gaps_x"] for h in hands],
+           "rf_hand": np.array([i for i, h in enumerate(hands) for _ in h["fingers"]], np.int64),
+           "rf_k": np.array([k for h in hands for k in range(len(h["fingers"]))], np.int64),
+           "rf_n": np.array([len(f["s"]) for h in hands for f in h["fingers"]], np.int64)}
+    for key in ("s", "x", "y", "ra", "rt"):
+        out["rf_" + key] = np.array([pad(f[key]) for h in hands for f in h["fingers"]], float).reshape(-1, m)
+    G = max((len(g) for g in out["rh_gx"]), default=0)   # (gaps per hand padded with +inf: never «below» a vertex)
+    out["rh_gx"] = np.array([np.vstack([g, np.full((G - len(g), g.shape[1]), np.inf)]) for g in out["rh_gx"]], float) \
+        if hands else np.zeros((0, 0, 0))
+    return out
+
+
 def finger_cuts_of(st: dict, M) -> tuple:
     """the cuts as the state keeps them, each with two points a side at least, and with «mirrored» their mates across
     x = 0 (none where the user marked that gap there too) -> (cuts, the gap in the model's units, the body's middle)"""
@@ -2174,8 +2263,9 @@ def cut_fingers(cat: str, stem: str, cfg: dict, draft_dir: Path, log=None) -> di
         raise RuntimeError("no gap with two points on the back and two on the palm")
     t = time.time()
     V, F, frames, mids = finger_cutter(cuts, gap, centre)
+    rounds = finger_rounds(cuts, gap, centre, M0["V"]) if (st.get("fingers") or {}).get("round", True) else {}
     npz = d / "fingers_cutter.npz"
-    np.savez(npz, V=V, F=F, frames=frames, mids=mids)
+    np.savez(npz, V=V, F=F, frames=frames, mids=mids, **rounds)
     say("fingers")
     res = blender(cfg, [uncut, d / "fingers_raw.glb", f"fingers={npz}", f"walls={d / 'fingers_walls.npy'}"])
     say("fingers fill")
@@ -2230,7 +2320,7 @@ def save_fingers(cat: str, stem: str, cfg: dict, fingers: dict) -> dict:
     clean = [{"top": [[float(x) for x in p[:6]] for p in c.get("top") or []],
               "bottom": [[float(x) for x in p[:6]] for p in c.get("bottom") or []]} for c in fingers.get("cuts") or []]
     st["fingers"] = {**old, "cuts": clean, "gap": float(fingers.get("gap", old.get("gap", 0.0012))),
-                     "sym": bool(fingers.get("sym", old.get("sym", True)))}
+                     "sym": bool(fingers.get("sym", old.get("sym", True))), "round": bool(fingers.get("round", old.get("round", True)))}
     save_state(d, st)
     return st["fingers"]
 
@@ -4621,7 +4711,7 @@ def status(cat: str, stem: str, cfg: dict, draft_dir: Path) -> dict:
             "brush3d": len(st.get("brush3d") or []), "brush3d_head": len(head_strokes(st)),
             "options": st.get("options") or defaults(info, pics, has_raw), "defaults": defaults(info, pics, has_raw),
             "has_raw": has_raw, "improved": info.get("improved"), "can_undo": (d / "before.glb").exists(),
-            "fingers": {**{k: v for k, v in (st.get("fingers") or {}).items() if k in ("cuts", "gap", "sym", "applied")},
+            "fingers": {**{k: v for k, v in (st.get("fingers") or {}).items() if k in ("cuts", "gap", "sym", "round", "applied")},
                         "cut": (d / "before_uncut.glb").exists()},
             "before_time": (d / "before.glb").stat().st_mtime if (d / "before.glb").exists() else None,
             "before": str(d / "before.glb") if (d / "before.glb").exists() else None,

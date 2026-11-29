@@ -16,7 +16,7 @@ import { useT } from '../i18n';
 
 type P = number[];   // ([x, y, z, nx, ny, nz]: the point and its surface's normal, the model's own units)
 export interface FingerGap { top: P[]; bottom: P[] }
-export interface Fingers { cuts: FingerGap[]; gap: number; sym: boolean }
+export interface Fingers { cuts: FingerGap[]; gap: number; sym: boolean; round?: boolean }
 type Side = 'top' | 'bottom';
 const COLLISION = /-(conv)?colonly$/;
 const sub = (a: P, b: P) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -54,12 +54,13 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
   const [active, setActive] = useState(() => Math.max(0, (init?.cuts?.length || 1) - 1));
   const [gap, setGap] = useState(() => (init?.gap ?? 0.0012) * 1000);   // (‰ of the model's height)
   const [sym, setSym] = useState(init?.sym ?? true);
+  const [round, setRound] = useState(init?.round ?? true);   // (the fingers rounded into phalanges after the cut)
   const [dirty, setDirty] = useState(false);
   const [ready, setReady] = useState(false);
   const [lit, setLit] = useState(false);   // (the hand unlit by default: the texture's own colours, the gaps' shading not in the way)
   const hist = useRef<{ cut: number; side: Side }[]>([]);
   const height = useRef(1), centre = useRef<P>([0, 0, 0]), framed = useRef(false);
-  const fingers = (): Fingers => ({ cuts, gap: gap / 1000, sym });
+  const fingers = (): Fingers => ({ cuts, gap: gap / 1000, sym, round });
 
   // the scene, once
   useEffect(() => {
@@ -274,6 +275,8 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
           <Tooltip label={t('web.imp_fg_del')}><Button size="compact-xs" variant="default" onClick={delCut}><IconTrash size={14} /></Button></Tooltip>
         </Group>
         <Checkbox size="xs" label={t('web.imp_fg_sym')} checked={sym} onChange={(e) => { setSym(e.currentTarget.checked); setDirty(true); }} />
+        <Tooltip label={t('web.imp_fg_round_tip')} multiline w={320}>
+          <Checkbox size="xs" label={t('web.imp_fg_round')} checked={round} onChange={(e) => { setRound(e.currentTarget.checked); setDirty(true); }} /></Tooltip>
         <Checkbox size="xs" label={t('web.imp_fg_light')} checked={lit} onChange={(e) => setLit(e.currentTarget.checked)} />
         <Tooltip label={t('web.imp_fg_gap_tip')} multiline w={300}><Text size="xs" c="dimmed">{t('web.imp_fg_gap')}</Text></Tooltip>
         <div style={{ width: 100 }}><Slider size="xs" min={0.5} max={3} step={0.1} value={gap} onChange={(x) => { setGap(x); setDirty(true); }}
