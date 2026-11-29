@@ -1694,8 +1694,9 @@ def _ref_one(provider, prompt, images, out_png):
                                prompt, images, out_png)
 
 
-def ref_generate(provider_label, obj, cat_label, variants, style_text, style_files):
-    """'Сгенерировать': N front-view variants of the object in the project's style."""
+def ref_generate(provider_label, obj, cat_label, variants, style_text, style_files, subject=None):
+    """'Сгенерировать': N front-view variants of the object in the project's style; subject: the user's own
+    picture of it, redrawn by the rules (the description may then be empty)."""
     import refgen as RF
     cfg = T.load_config()
     log, pics = [], []
@@ -1703,22 +1704,29 @@ def ref_generate(provider_label, obj, cat_label, variants, style_text, style_fil
     def emit():
         return "\n".join(log), pics, [p for p, _ in pics]
 
-    if not (obj or "").strip():
+    subject = _paths([subject])[0] if subject else None
+    if not (obj or "").strip() and not subject:
         log.append(_t("ui.describe_the_object_for_example_a"))
         yield emit()
         return
     provider, category = REF_PROVIDERS[provider_label], REF_CATEGORIES[cat_label]
     refs = _paths(style_files)
-    folder = Path(cfg["work_dir"]) / "refgen" / T.slug(obj)[:40]
+    folder = Path(cfg["work_dir"]) / "refgen" / T.slug((obj or "").strip() or Path(subject).stem)[:40]
     folder.mkdir(parents=True, exist_ok=True)
-    prompt = RF.build_prompt(obj, category, style_text, "front", has_style_refs=bool(refs))
+    if subject:   # (the user's picture kept beside what is made from it)
+        keep = folder / f"subject{Path(subject).suffix.lower() or '.png'}"
+        if Path(subject).resolve() != keep.resolve():
+            shutil.copy2(subject, keep)
+        subject = str(keep)
+    prompt = RF.build_prompt((obj or "").strip() or "the subject in the first attached picture", category, style_text,
+                             "front", has_style_refs=bool(refs), has_subject=bool(subject))
     (folder / "prompt.txt").write_text(prompt, encoding="utf-8")
     for k in range(int(variants)):
         t0 = time.time()
         log.append(_t("ui.variant_of_generating", k + 1, int(variants)))
         yield emit()
         try:
-            out = _ref_one(provider, prompt, refs, folder / f"front_{int(time.time())}.png")
+            out = _ref_one(provider, prompt, ([subject] if subject else []) + refs, folder / f"front_{int(time.time())}.png")
             pics.append((str(out), _t("ui.variant", len(pics) + 1)))
             log[-1] = _t("ui.variant_ready_in_s", k + 1, time.time() - t0)
         except Exception as e:  # noqa: BLE001

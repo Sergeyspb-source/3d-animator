@@ -2,7 +2,7 @@
 // panel of the former Gradio tab's settings on the right and its pictures (or the model) on the stage; long jobs are tasks.
 import { useEffect, useState } from 'react';
 import { Anchor, Button, Checkbox, List, ColorInput, FileButton, Group, Image, NumberInput, ScrollArea, Select, Slider, Stack, Switch,
-  Text, TextInput, Textarea, UnstyledButton } from '@mantine/core';
+  Text, TextInput, Textarea, Tooltip, CloseButton, UnstyledButton } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconPhotoPlus } from '@tabler/icons-react';
@@ -269,6 +269,7 @@ export function Reference({ go }: { go: (r: Route) => void }) {
   const [style, setStyle] = useState<string | null>(null);
   const [refs, setRefs] = useState<{ name: string; path: string }[] | null>(null);
   const [front, setFront] = useState<string | null>(null);
+  const [own, setOwn] = useState<{ name: string; path: string } | null>(null);   // (the user's own picture of the object)
   const [describing, describe] = useWait();
   const [saving, save] = useWait();
   const [res, setRes] = useJobResult(['ref', 'ref_views']);
@@ -307,12 +308,32 @@ export function Reference({ go }: { go: (r: Route) => void }) {
       <ScrollArea className="panel"><Stack gap="sm" p="sm">
         <div className="panel-title">{t('ui.reference')}</div>
         <Textarea label={t('ui.object')} placeholder={t('ui.for_example_a_crooked_wooden_fence')} value={p.obj} autosize minRows={2} onChange={(e) => setP({ ...p, obj: e.currentTarget.value })} />
+        {own ? (
+          <Group gap="xs" wrap="nowrap" align="flex-start">
+            <Image src={fileUrl(own.path)} w={64} h={64} fit="contain" radius="sm" style={{ background: 'var(--lift)', cursor: 'zoom-in', flex: 'none' }}
+              onClick={() => zoom([{ src: fileUrl(own.path), caption: own.name }])} />
+            <Stack gap={4} style={{ minWidth: 0, flex: 1 }}>
+              <Group gap={4} wrap="nowrap"><Text size="xs" truncate style={{ flex: 1 }}>{own.name}</Text>
+                <CloseButton size="sm" onClick={() => setOwn(null)} aria-label={t('web.cancel')} /></Group>
+              <Tooltip label={t('web.ref_own_take_tip')} multiline w={300}>
+                <Button size="compact-xs" variant="default" disabled={busy} onClick={async () => {
+                  const r = await post<{ front: string }>('/api/ref/own', { path: own.path, obj: p.obj });
+                  setVariants([{ path: r.front, caption: 'front' }]); setFront(r.front); setViews({});
+                  if (p.auto && p.want.length) post('/api/env/ref_views', { ...p, front: r.front, style_text: style, style_files: refPaths });
+                }}>{t('web.ref_own_take')}</Button></Tooltip>
+              {!p.obj.trim() && <Text size="xs" c="dimmed">{t('web.ref_own_note')}</Text>}
+            </Stack>
+          </Group>
+        ) : (
+          <FileButton accept="image/*" onChange={async (f) => { const u = await upOne(f); if (u) setOwn(u); }}>
+            {(b) => <Tooltip label={t('web.ref_own_tip')} multiline w={300}><Button {...b} size="xs" variant="default" leftSection={<IconPhotoPlus size={14} />}>{t('web.ref_own')}</Button></Tooltip>}
+          </FileButton>)}
         <Group grow>
           <Select label={t('ui.type')} value={p.cat} allowDeselect={false} onChange={(v) => v && setP({ ...p, cat: v })} data={o.ref_cats.map((c) => ({ value: c.id, label: t(c.key) }))} />
           <NumberInput label={t('ui.variants')} value={p.n} min={1} max={4} onChange={(v) => setP({ ...p, n: Number(v) || 1 })} />
         </Group>
         <Provider o={o} value={p.provider} onChange={(v) => setP({ ...p, provider: v })} />
-        <Button disabled={busy || !p.obj.trim()} onClick={() => post('/api/env/ref', { ...p, views: p.auto && p.n === 1 ? p.want : [], style_text: style, style_files: refPaths })}>{t('ui.generate')}</Button>
+        <Button disabled={busy || (!p.obj.trim() && !own)} onClick={() => post('/api/env/ref', { ...p, views: p.auto && p.n === 1 ? p.want : [], subject: own?.path, style_text: style, style_files: refPaths })}>{t('ui.generate')}</Button>
         <details className="files">
           <summary>{t('ui.project_style_shared_by_all')}</summary>
           <Stack gap="xs" mt="xs">

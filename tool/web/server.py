@@ -817,6 +817,13 @@ def env_options():
     return EV.options()
 
 
+@app.post("/api/ref/own")
+async def ref_own(req: Request):
+    p = await req.json()
+    _allowed(p.get("path") or "")
+    return EV.ref_own(p)
+
+
 @app.get("/api/ref/spent")
 async def ref_spent():
     return await asyncio.to_thread(EV.ref_spent)
@@ -827,7 +834,7 @@ async def env_job(job: str, req: Request):
     if job not in ENV_JOBS:
         raise HTTPException(404, "no such job")
     p = await req.json()
-    for k in ("own", "front"):
+    for k in ("own", "front", "subject"):
         if p.get(k):
             _allowed(p[k])
     for f in p.get("style_files") or []:

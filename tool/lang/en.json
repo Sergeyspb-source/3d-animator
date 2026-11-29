@@ -3689,5 +3689,10 @@
  "web.spent_key": "In all with the key at OpenRouter: ${0}",
  "web.spent_key_left": "${0} left of ${1}",
  "web.spent_key_err": "The key's account did not come: {}",
- "web.spent_since": "counted since {}"
+ "web.spent_since": "counted since {}",
+ "web.ref_own": "Own picture…",
+ "web.ref_own_tip": "A sample picture: «Generate» redraws it by the type's rules (pose, plain background, angle) with your description; «Take as the front view» takes it as it is",
+ "web.ref_own_take": "Take as the front view",
+ "web.ref_own_take_tip": "The picture becomes the front view, not redrawn; with «Make these views at once» on, the back and side views start by themselves",
+ "web.ref_own_note": "The description may stay empty: the object is then taken from the picture"
 }

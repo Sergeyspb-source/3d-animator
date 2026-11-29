@@ -114,13 +114,15 @@ def ref_task(p):
     """The front variants; with «views» and one variant, the back / left / right views of it right after (beside it)."""
     prov, cat = _label(UI.REF_PROVIDERS, p.get("provider") or "codex"), _label(UI.REF_CATEGORIES, p.get("cat") or "prop")
     want = [_t(k) for i, k in VIEWS if i in (p.get("views") or [])]
+    subject = p.get("subject") or None
     if not want or int(p.get("n", 1)) != 1:
         return gallery_job(UI.ref_generate, prov, p.get("obj") or "", cat, int(p.get("n", 1)), p.get("style_text") or "",
-                           p.get("style_files") or None)
+                           p.get("style_files") or None, subject)
 
     def both():
         log, front = "", None
-        for o in UI.ref_generate(prov, p.get("obj") or "", cat, 1, p.get("style_text") or "", p.get("style_files") or None):
+        for o in UI.ref_generate(prov, p.get("obj") or "", cat, 1, p.get("style_text") or "", p.get("style_files") or None,
+                                 subject):
             log = o[0]
             front = o[2][0] if len(o) > 2 and o[2] else None
             yield o[0], o[1], {"front": front} if front else {}
@@ -129,6 +131,18 @@ def ref_task(p):
         for o in UI.ref_views(prov, front, p.get("obj") or "", cat, p.get("style_text") or "", p.get("style_files") or None, want):
             yield log + "\n" + o[0], o[1], o[2]
     return gallery_job(both, extra=lambda o: {"views": o[2] if len(o) > 2 and isinstance(o[2], dict) else {}})
+
+
+def ref_own(p) -> dict:
+    """The user's own picture taken as the front view as it is: copied into work/refgen/<name>/ (where its views go)."""
+    import shutil
+    import time
+    src = Path(p["path"])
+    folder = Path(T.load_config()["work_dir"]) / "refgen" / T.slug((p.get("obj") or "").strip() or src.stem)[:40]
+    folder.mkdir(parents=True, exist_ok=True)
+    out = folder / f"front_own_{int(time.time())}{src.suffix.lower() or '.png'}"
+    shutil.copy2(src, out)
+    return {"ok": True, "front": str(out)}
 
 
 def ref_spent() -> dict:

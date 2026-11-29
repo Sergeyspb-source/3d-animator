@@ -95,8 +95,13 @@ def save_style(work_dir, text, refs):
     return data
 
 
-def build_prompt(obj, category, style_text, view="front", has_style_refs=False, has_front=False):
+def build_prompt(obj, category, style_text, view="front", has_style_refs=False, has_front=False, has_subject=False):
+    """has_subject: the first attached picture shows the subject (the user's own picture): redrawn by these rules."""
     parts = []
+    if has_subject:
+        parts.append("The first attached picture shows the subject: keep its design, colours, materials, proportions "
+                     "and details exactly, but draw it anew following the framing and the requirements below"
+                     + ("; the other attached pictures are only style references." if has_style_refs else "."))
     if style_text:
         parts.append(f"Art style: {style_text.strip()}")
     if has_style_refs:
