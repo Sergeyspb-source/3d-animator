@@ -536,6 +536,7 @@ TEXTS = {
     "web.imp_back": ("Сзади", "Back"),
     "web.imp_left": ("Слева", "Left"),
     "web.imp_right": ("Справа", "Right"),
+    "web.imp_top": ("Сверху", "Top"),
     "web.imp_kind_concept": ("картинка", "picture"),
     "web.imp_kind_codex": ("ChatGPT", "ChatGPT"),
     "web.imp_kind_upload": ("своя", "your own"),

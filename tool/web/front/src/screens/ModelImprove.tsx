@@ -17,9 +17,9 @@ import { CAT_KEY, ModelList } from './ModelCheck';
 import './ModelImprove.css';
 import { ZoomImage } from '../components/Zoom';
 
-const VIEWS = ['front', 'back', 'left', 'right'] as const;
+const VIEWS = ['front', 'back', 'left', 'right', 'top'] as const;
 type ViewName = typeof VIEWS[number];
-const VIEW_KEY: Record<ViewName, string> = { front: 'web.imp_front', back: 'web.imp_back', left: 'web.imp_left', right: 'web.imp_right' };
+const VIEW_KEY: Record<ViewName, string> = { front: 'web.imp_front', back: 'web.imp_back', left: 'web.imp_left', right: 'web.imp_right', top: 'web.imp_top' };
 const KIND_KEY: Record<string, string> = { concept: 'web.imp_kind_concept', codex: 'web.imp_kind_codex', upload: 'web.imp_kind_upload' };
 // the skins laid flat (a character's): the view the pins editor opens, the texts' key (web.imp_<key>, _note, _tip)
 const SKINS = [['skin_head', 'skin'], ['skin_ears', 'ears'], ['skin_torso', 'torso'], ['skin_arms', 'arms'], ['skin_legs', 'legs']] as const;

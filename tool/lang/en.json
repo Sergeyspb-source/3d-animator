@@ -3756,5 +3756,6 @@
  "web.p3_no_trellis": "TRELLIS.2 is not installed: the model stays grey",
  "web.p3_no_paint": "No colour: a grey model with UVs",
  "web.p3_post": "post-processing: scale, pivot, palette",
- "web.p3_done": "Done in {0} s: {1} faces → {2}"
+ "web.p3_done": "Done in {0} s: {1} faces → {2}",
+ "web.imp_top": "Top"
 }

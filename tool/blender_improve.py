@@ -8,7 +8,7 @@ blender -b --factory-startup -P blender_improve.py -- <in.glb> <out> [bake=<dens
         golden-section), the model moved so it is x = 0, then Symmetrize keeping the +X half (pos: the model's own left)
         or the -X half (neg); the mirrored half takes the kept half's UVs, so its texture (and normal map) too
   -> <out> GLB (its pictures as they were, the baked normal map added)
-blender ... -- <in.glb> <prefix> render=back,left,right [w=864] [h=1152]
+blender ... -- <in.glb> <prefix> render=back,left,right,top [w=864] [h=1152]
   (E) the model in EEVEE under Blender's courtyard light, orthographic, framed by its own bounds like the app's
   previews -> <prefix>_<view>.png
 Prints IMPROVE_OK {json} at the end."""
@@ -83,13 +83,22 @@ if "render" in opt:
         pass
     lo, hi = bounds(meshes)
     c = (lo + hi) / 2
-    cam.data.ortho_scale = max(hi.z - lo.z, max(hi.x - lo.x, hi.y - lo.y) * H / W) * 1.08
+    side_scale = max(hi.z - lo.z, max(hi.x - lo.x, hi.y - lo.y) * H / W) * 1.08
+    # (from above: the head and the shoulders framed - 45 % of the height across, the arms cut - so the crown is big)
+    big = max(W, H)
+    top_scale = max(0.45 * (hi.z - lo.z) * big / W, (hi.y - lo.y) * big / H) * 1.08
     done = []
     for view in opt["render"].split(","):
-        yaw = {"front": 0, "back": 180, "left": 90, "right": -90}[view]
-        r = math.radians(yaw)
-        cam.location = c + Vector((math.sin(r), -math.cos(r), 0.0)) * 10
-        cam.rotation_euler = (math.radians(90), 0, r)
+        if view == "top":   # (looking down; the picture's up is the model's back, its right the model's left)
+            cam.location = c + Vector((0.0, 0.0, 10.0))
+            cam.rotation_euler = (0.0, 0.0, 0.0)
+            cam.data.ortho_scale = top_scale
+        else:
+            yaw = {"front": 0, "back": 180, "left": 90, "right": -90}[view]
+            r = math.radians(yaw)
+            cam.location = c + Vector((math.sin(r), -math.cos(r), 0.0)) * 10
+            cam.rotation_euler = (math.radians(90), 0, r)
+            cam.data.ortho_scale = side_scale
         cam.data.clip_end = 100
         sc.render.filepath = f"{out}_{view}.png"
         bpy.ops.render.render(write_still=True)

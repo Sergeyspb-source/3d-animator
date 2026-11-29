@@ -38,8 +38,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tex_pad  # noqa: E402
 
-VIEWS = {"front": (0, 0, 1), "back": (0, 0, -1), "left": (1, 0, 0), "right": (-1, 0, 0)}
-ORDER = ["front", "left", "right", "back"]
+# (top: the camera looks down, the picture's up the model's back, its right the model's left - as from the front)
+VIEWS = {"front": (0, 0, 1), "back": (0, 0, -1), "left": (1, 0, 0), "right": (-1, 0, 0), "top": (0, 1, 0)}
+ORDER = ["front", "left", "right", "back", "top"]
 UP = np.array([0.0, 1.0, 0.0])
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -48,7 +49,8 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 def view_axes(name_or_d):
     d = np.asarray(VIEWS[name_or_d] if isinstance(name_or_d, str) else name_or_d, float)
     d = d / np.linalg.norm(d)
-    right = np.cross(-d, UP)
+    up_ref = UP if abs(float(d @ UP)) < 0.99 else np.array([0.0, 0.0, -1.0])   # (from above: the back is up)
+    right = np.cross(-d, up_ref)
     right /= np.linalg.norm(right)
     up = np.cross(right, -d)
     return d, right, up
@@ -645,7 +647,7 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
     """pics: {view: path or ("flip", path)}; cams: {view: (s, tx, ty)} already fitted (else fitted here);
     pins: {view: [(sx, sy, dx, dy), ...]}. -> info {views: {view: {iou, cam, ...}}, seconds, coverage}"""
     say = log or (lambda *_: None)
-    prio = {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, **(prio or {})}
+    prio = {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, "top": 0.55, **(prio or {})}
     T = {}
     t0 = time.time()
     M = load(glb)
@@ -1735,6 +1737,8 @@ def undo(cat: str, stem: str, cfg: dict, draft_dir: Path) -> bool:
 CODEX_SIDE = {"back": "from behind (the camera looks at its back)",
               "left": "from its own left side (a side view, the character faces the left edge of the picture)",
               "right": "from its own right side (a side view, the character faces the right edge of the picture)",
+              "top": "from straight above (the camera looks down at the top of its head and shoulders; its face is at the "
+                     "bottom of the picture)",
               "front": "from the front"}
 CODEX_PROMPT = ("The FIRST attached picture is a render of a 3D game model, seen {side}. The SECOND attached picture "
                 "is the original concept art of the same object, seen from the front.\n"
@@ -1925,7 +1929,7 @@ def skin_pictures(M, xyz, nrm, sp, pics, cams, pins, sharp=4.0, prio=None, brush
     pins then move. brush: this skin's (only, clone) masks (brush_masks), shown as the projection will take them.
     layers: a dict filled with each view's own layer {view: (H, W, 4) uint8: its colour, its weight as alpha} - the
     pins editor mixes them with the strokes as they are painted."""
-    prio = {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, **(prio or {})}
+    prio = {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, "top": 0.55, **(prio or {})}
     ok = np.isfinite(xyz[..., 0])
     P = xyz[ok].astype(np.float64); Nn = nrm[ok].astype(np.float64)
     only_k = None
@@ -2645,7 +2649,7 @@ def body_state(d: Path, st: dict, base: Path, view: str, M=None, width=2048):
 #          it; where that picture does not see either, the model's own texture fills in)
 #   clone  the stamp: there each texel takes the surface point off pixels away on the skin - what the pictures show there
 #          (a patch of skin nearby over a spot no picture sees)
-VCODE = {"front": 0, "back": 1, "left": 2, "right": 3}
+VCODE = {"front": 0, "back": 1, "left": 2, "right": 3, "top": 4}   # (no «only» tool paints the top: it gives way)
 
 
 def brush_masks(strokes, W, H):
@@ -3403,7 +3407,9 @@ def mirror_name(n: str) -> str:
 
 def mark_in_view(n: str, view: str) -> bool:
     """front: all; back: all but the face's (eyes, nose, chin); a side view: its own side's ears, eye and knee (a
-    T-posed arm points at the camera there) and the nose and the chin"""
+    T-posed arm points at the camera there) and the nose and the chin; from above: none"""
+    if view == "top":
+        return False
     if n.endswith("_C"):
         return view != "back"
     if view == "front":
@@ -3695,7 +3701,7 @@ def align(cat: str, stem: str, cfg: dict, draft_dir: Path, view: str) -> dict:
                 "left_x": -1 if view == "skin_ears" else 1, "views": sorted(use, key=ORDER.index),
                 "layers": {v_: str(d / f"{view}_layer_{v_}.png") for v_ in layers}, "sharp": 4.0,
                 "ai": (st.get("skin_ai") or {}).get(view) if (d / f"{view}_ai.png").exists() else None,
-                "prio": {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6}, "wrap": view == "skin_head",
+                "prio": {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, "top": 0.55}, "wrap": view == "skin_head",
                 "ver": (d / f"{view}_pics.png").stat().st_mtime_ns // 1000000}
     if view not in pics:
         return {"ok": False, "view": view}
