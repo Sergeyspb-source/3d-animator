@@ -56,6 +56,7 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
   const [sym, setSym] = useState(init?.sym ?? true);
   const [dirty, setDirty] = useState(false);
   const [ready, setReady] = useState(false);
+  const [lit, setLit] = useState(false);   // (the hand unlit by default: the texture's own colours, the gaps' shading not in the way)
   const hist = useRef<{ cut: number; side: Side }[]>([]);
   const height = useRef(1), centre = useRef<P>([0, 0, 0]), framed = useRef(false);
   const fingers = (): Fingers => ({ cuts, gap: gap / 1000, sym });
@@ -111,6 +112,12 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
       g.scene.updateMatrixWorld(true);
       const meshes: THREE.Mesh[] = [];
       g.scene.traverse((o: any) => { if (o.isMesh) { if (COLLISION.test(o.name)) o.visible = false; else meshes.push(o); } });
+      for (const m of meshes as any[]) {   // (each material's unlit twin, for the light off)
+        const flat = (x: any) => new THREE.MeshBasicMaterial({ map: x.map ?? null, color: x.color ?? 0xffffff, vertexColors: !!x.vertexColors,
+          transparent: !!x.transparent, opacity: x.opacity ?? 1, alphaTest: x.alphaTest ?? 0, side: x.side ?? THREE.FrontSide });
+        m.userData.lit = m.material;
+        m.userData.flat = Array.isArray(m.material) ? m.material.map(flat) : flat(m.material);
+      }
       c.meshes = meshes;
       const box = new THREE.Box3().setFromObject(g.scene);
       height.current = box.max.y - box.min.y || 1;
@@ -136,6 +143,11 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
     });
     return () => { alive = false; };
   }, [url]);
+
+  useEffect(() => {   // the light on / off
+    const c = ctx.current; if (!c || !ready) return;
+    for (const m of c.meshes as any[]) if (m.userData.lit) m.material = lit ? m.userData.lit : m.userData.flat;
+  }, [lit, ready]);
 
   // the marks: points, each side's line, the strip to be cut; the mirrored gaps grey
   useEffect(() => {
@@ -240,6 +252,12 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
     setActive((a) => Math.max(0, a - 1)); setDirty(true);
   };
   const complete = cuts.filter((g) => g.top.length >= 2 && g.bottom.length >= 2).length;
+  // what to do now on the gap chosen: the back first, then the palm, then the next gap
+  const cur = cuts[active] || { top: [], bottom: [] };
+  const nextHint = cur.top.length < 2 && !cur.bottom.length ? t('web.imp_fg_next_back', active + 1, cur.top.length)
+    : cur.top.length < 2 ? t('web.imp_fg_next_back_more', active + 1, cur.top.length)
+      : cur.bottom.length < 2 ? t('web.imp_fg_next_palm', active + 1, cur.bottom.length)
+        : t('web.imp_fg_next_done', active + 1);
   const save = async () => { await onSave(fingers()); setDirty(false); };
   const back = async () => { if (dirty) await onSave(fingers()); onClose(); };
   const doCut = async () => { await onCut(fingers()); setDirty(false); };
@@ -256,6 +274,7 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
           <Tooltip label={t('web.imp_fg_del')}><Button size="compact-xs" variant="default" onClick={delCut}><IconTrash size={14} /></Button></Tooltip>
         </Group>
         <Checkbox size="xs" label={t('web.imp_fg_sym')} checked={sym} onChange={(e) => { setSym(e.currentTarget.checked); setDirty(true); }} />
+        <Checkbox size="xs" label={t('web.imp_fg_light')} checked={lit} onChange={(e) => setLit(e.currentTarget.checked)} />
         <Tooltip label={t('web.imp_fg_gap_tip')} multiline w={300}><Text size="xs" c="dimmed">{t('web.imp_fg_gap')}</Text></Tooltip>
         <div style={{ width: 100 }}><Slider size="xs" min={0.5} max={3} step={0.1} value={gap} onChange={(x) => { setGap(x); setDirty(true); }}
           label={(x) => `${(x * height.current).toFixed(1)} ${t('web.imp_fg_mm')}`} /></div>
@@ -269,6 +288,7 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
       </div>
       <div className="pin-canvas" ref={host} onPointerDown={down} onPointerUp={up} onContextMenu={(e) => e.preventDefault()}>
         {!ready && <div className="stage-wait"><Text c="dimmed" size="sm">{t('web.imp_fitting')}</Text></div>}
+        {ready && <div className="fg-next">{nextHint}</div>}
       </div>
       <div className="pin-help">{t('web.imp_fg_help')}</div>
     </div>

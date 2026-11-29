@@ -3826,5 +3826,10 @@
  "web.imp_step_tex_need_pics": "The body parts' skins appear once the model has at least one picture (the «Pictures» step).",
  "web.imp_step_run_note": "All that is made is taken: {0} pictures, {1} strokes on the model, the unwrap: {2}.",
  "web.imp_step_run_uv_on": "clear",
- "web.imp_step_run_uv_off": "the generator's"
+ "web.imp_step_run_uv_off": "the generator's",
+ "web.imp_fg_light": "Light",
+ "web.imp_fg_next_back": "Cut {0}, step 1 - the back of the hand: put 2-4 points along the gap between two fingers, from the tips to the web (orange). The order of the clicks does not matter: the line lines itself up from the tip to the web. Put: {1}.",
+ "web.imp_fg_next_back_more": "Cut {0}: one more point on the back (put {1}, at least 2 are needed).",
+ "web.imp_fg_next_palm": "Cut {0}, step 2 - the palm: turn the hand with the right button, palm towards you, and mark the same gap from below, 2-4 points (blue; the side is found by itself). Put: {1}.",
+ "web.imp_fg_next_done": "Cut {0} is ready: the red strip is what will be cut out. «+» at the top - the next gap (a hand has 4), or «Cut». With «Symmetric» the other hand is cut the same."
 }
