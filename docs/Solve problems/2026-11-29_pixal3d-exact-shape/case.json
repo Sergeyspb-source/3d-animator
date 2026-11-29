@@ -9,7 +9,7 @@
     {"name": "Точные движки формы", "id": "запущена из local_e34b3455"},
     {"name": "Правки проекта (координатор)", "id": "local_e34b3455"}
   ],
-  "commits": [],
+  "commits": ["eae6ba4"],
   "tags": ["pixal3d", "trellis", "hunyuan", "geometry", "comparison"],
   "video": {
     "potential": 4,
