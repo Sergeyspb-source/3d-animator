@@ -13,9 +13,10 @@ One task, in order:
      tex_transfer.py bakes the copy's colour / metal / roughness into that unwrap (no paint: a grey draft with UV);
   5. the app's own post-processing (pp_call: category preset, pivot, palette from the front picture), preview, icon,
      optional skeleton. The draft's «source» is the work folder with the cut views, so «Improve» finds all four.
-Paths: config keys pixal3d_distro (WSL distribution, Ubuntu), pixal3d_root (D:\\conda\\wsl), pixal3d_weights
-(D:\\conda\\hf\\pixal3d), pixal3d_dino (D:\\conda\\hf\\dinov3-vitl16-camenduru). Install: pixal3d-install.ps1,
-pixal3d-weights.ps1.
+OPTIONAL: the app runs without it. Paths come from tool/config.json (pixal3d_distro, pixal3d_root, pixal3d_weights,
+pixal3d_dino: written by pixal3d-install.ps1 / pixal3d-weights.ps1) or the environment (SF3D_PIXAL3D_DISTRO,
+SF3D_PIXAL3D_ROOT, SF3D_PIXAL3D_WEIGHTS, SF3D_PIXAL3D_DINO; SF3D_PIXAL3D_WSL = the wsl.exe to use - a path that is not
+there hides WSL, the fresh-install test). Nothing set or found -> the engine is listed as «not installed», never fails.
 """
 import ctypes
 import json
@@ -38,8 +39,7 @@ from i18n import t as _t
 
 ROOT = Path(__file__).resolve().parent
 P3 = ROOT / "pixal3d"
-DEFAULTS = {"pixal3d_distro": "Ubuntu", "pixal3d_root": r"D:\conda\wsl", "pixal3d_weights": r"D:\conda\hf\pixal3d",
-            "pixal3d_dino": r"D:\conda\hf\dinov3-vitl16-camenduru"}
+KEYS = ("pixal3d_distro", "pixal3d_root", "pixal3d_weights", "pixal3d_dino")
 VRAM_MB = 5000                  # torch peak 4.4 GB on the RTX 4060 (2026-11-29) + the CUDA context
 VIEWS = ("front", "left", "back", "right")
 AZ = {"front": 0, "left": 90, "back": 180, "right": 270}   # left = the object's own left (camera at +X)
@@ -56,7 +56,17 @@ BELOW_NORMAL = 0x00004000
 
 
 def opt(cfg, k):
-    return cfg.get(k) or DEFAULTS[k]
+    """a path / name: the environment (SF3D_PIXAL3D_ROOT ...) first, then tool/config.json; "" when neither"""
+    v = os.environ.get("SF3D_" + k.upper()) or cfg.get(k) or ""
+    return v or ("Ubuntu" if k == "pixal3d_distro" else "")
+
+
+def wsl_exe():
+    """wsl.exe, or None: SF3D_PIXAL3D_WSL names it (a missing path = no WSL, for testing a machine without it)"""
+    v = os.environ.get("SF3D_PIXAL3D_WSL")
+    if v:
+        return v if Path(v).exists() else None
+    return shutil.which("wsl.exe")
 
 
 def wsl_path(p) -> str:
@@ -65,21 +75,27 @@ def wsl_path(p) -> str:
 
 
 def ready(cfg) -> dict:
-    """Can it run here? -> {"ok", "why"} (why: what is missing and which script brings it)"""
-    root, w = Path(opt(cfg, "pixal3d_root")), Path(opt(cfg, "pixal3d_weights"))
-    if not shutil.which("wsl.exe"):
-        return {"ok": False, "why": "WSL (pixal3d-install.ps1)"}
-    if not (root / "envs" / "pixal3d" / "bin" / "python3.10").exists() or not (root / "src" / "Pixal3D" / "pixal3d").exists():
-        return {"ok": False, "why": f"{root} (pixal3d-install.ps1)"}
-    miss = [n for n in FLOWS["mv"] + FLOWS["single"]
-            if not ((w / "ckpts_bf16" / f"{n}.safetensors").exists() or (w / "ckpts" / f"{n}.safetensors").exists())]
-    miss += [n for n in DECODERS if not (w / "ckpts" / f"{n}.safetensors").exists()]
-    miss += [n for n in ("pipeline.json", "pipeline_mv.json") if not (w / n).exists()]
-    if not (Path(opt(cfg, "pixal3d_dino")) / "model.safetensors").exists():
-        miss.append("DINOv3")
-    if miss:
-        return {"ok": False, "why": f"{', '.join(miss[:3])}{' ...' if len(miss) > 3 else ''} (pixal3d-weights.ps1)"}
-    return {"ok": True, "why": ""}
+    """Can it run here? -> {"ok", "why"} (why: the page shows it under a greyed-out «Pixal3D»). Never raises."""
+    try:
+        if not wsl_exe():
+            return {"ok": False, "why": _t("web.p3_why_wsl")}
+        root, w, dino = (opt(cfg, k) for k in ("pixal3d_root", "pixal3d_weights", "pixal3d_dino"))
+        if not (root and w and dino):
+            return {"ok": False, "why": _t("web.p3_why_setup")}
+        root, w = Path(root), Path(w)
+        if not (root / "envs" / "pixal3d" / "bin" / "python3.10").exists() or not (root / "src" / "Pixal3D" / "pixal3d").exists():
+            return {"ok": False, "why": _t("web.p3_why_install")}
+        miss = [n for n in FLOWS["mv"] + FLOWS["single"]
+                if not ((w / "ckpts_bf16" / f"{n}.safetensors").exists() or (w / "ckpts" / f"{n}.safetensors").exists())]
+        miss += [n for n in DECODERS if not (w / "ckpts" / f"{n}.safetensors").exists()]
+        miss += [n for n in ("pipeline.json", "pipeline_mv.json") if not (w / n).exists()]
+        if not (Path(dino) / "model.safetensors").exists():
+            miss.append("DINOv3")
+        if miss:
+            return {"ok": False, "why": _t("web.p3_why_weights", ", ".join(miss[:3]) + (" ..." if len(miss) > 3 else ""))}
+        return {"ok": True, "why": ""}
+    except Exception as e:   # noqa: BLE001  (the «Make a model» panel must open whatever happens here)
+        return {"ok": False, "why": f"{type(e).__name__}: {e}"}
 
 
 # ------------------------------------------------------------------ the views
@@ -253,7 +269,8 @@ def _wsl_shape(cfg, mode, inp, out_glb, faces, seed, log, live, emit, step):
     run_id = f"sf3dp3_{int(time.time() * 1000)}"
     env = [f"P3_ROOT={wsl_path(opt(cfg, 'pixal3d_root'))}", f"P3_WEIGHTS={wsl_path(opt(cfg, 'pixal3d_weights'))}",
            f"P3_DINO={wsl_path(opt(cfg, 'pixal3d_dino'))}"]
-    cmd = ["wsl.exe", "-d", distro, "--", "env", *env, "bash", wsl_path(P3 / "run.sh"), mode, wsl_path(inp),
+    wsl = wsl_exe() or "wsl.exe"
+    cmd = [wsl, "-d", distro, "--", "env", *env, "bash", wsl_path(P3 / "run.sh"), mode, wsl_path(inp),
            wsl_path(out_glb), "--faces", str(int(faces)), "--seed", str(int(seed)), "--run-id", run_id]
     stage_text = {1: "web.p3_stage_structure", 2: "web.p3_stage_512", 3: "web.p3_stage_1024", 4: "web.p3_stage_decode",
                   5: "web.p3_stage_clean"}
@@ -289,7 +306,7 @@ def _wsl_shape(cfg, mode, inp, out_glb, faces, seed, log, live, emit, step):
     finally:
         if proc.poll() is None:   # (cancelled: wsl.exe dies with the task, the Linux process might not)
             proc.kill()
-        subprocess.run(["wsl.exe", "-d", distro, "--", "pkill", "-f", run_id], capture_output=True, creationflags=NO_WINDOW)
+        subprocess.run([wsl, "-d", distro, "--", "pkill", "-f", run_id], capture_output=True, creationflags=NO_WINDOW)
 
 
 # ------------------------------------------------------------------ the task
@@ -397,7 +414,7 @@ def generate_pixal3d(views, category_label, name, height, width, depth, pivot_la
                 for old in (copy, work / "paint.ply"):
                     if old.exists():
                         old.unlink()
-                env = dict(os.environ, TMP=r"D:\conda\tmp", TEMP=r"D:\conda\tmp",
+                env = dict(os.environ,   # TMP / TEMP: the launcher's own, as for every engine
                            PATH=str(cfg.get("trellis_cuda_bin") or UI.TRELLIS_CUDA_BIN) + os.pathsep + os.environ.get("PATH", ""))
                 cmd = [str(exe), str(work / "view_front.png"), str(copy), "--models", str(models), "--res", str(res),
                        "--faces", "50000", "--seed", str(int(p3_seed)), "--webp", "off", "--require-gpu"]

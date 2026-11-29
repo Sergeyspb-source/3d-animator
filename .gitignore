@@ -48,6 +48,15 @@
 !docs/Solve problems/*/img/**
 docs/Solve problems/*/src/
 
+# ---- Pixal3D (optional, WSL): env, sources, caches and weights live outside the repo, where tool/config.json
+#      pixal3d_root / pixal3d_weights / pixal3d_dino point; a safety net if one of them is pointed inside it ----
+*.gguf
+/wsl/
+**/envs/pixal3d/
+**/torch-home/
+**/hf-cache/
+**/pip-cache/
+
 # ---- Python / tools ----
 __pycache__/
 *.py[cod]

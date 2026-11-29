@@ -1,6 +1,7 @@
 #!/bin/bash
 # Pixal3D engine, the Linux side (run by pixal3d-install.ps1 inside WSL; resumable: run again after a failure).
-# Everything goes to D: (/mnt/d/conda/wsl): micromamba, the env «pixal3d», pip cache, pinned sources, builds.
+# Everything goes under P3_ROOT (pixal3d-install.ps1 -Root, a folder on a big Windows disk seen as /mnt/<drive>/...):
+# micromamba, the env «pixal3d», pip cache, pinned sources, builds.
 #   env: Python 3.10, CUDA 12.6 compiler + headers (conda), PyTorch 2.7.0 cu126 (NATTEN 0.21.0 has official wheels
 #   only for torch 2.7), Pixal3D's requirements, NATTEN, utils3d (the Pixal3D author's pure-Python wheel, SHA-256
 #   pinned), einops; built from pinned sources: FlexGEMM, CuMesh, o-voxel (TRELLIS.2), nvdiffrast 0.4.0.

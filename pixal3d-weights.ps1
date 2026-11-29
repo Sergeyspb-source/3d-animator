@@ -1,16 +1,32 @@
-# Downloads the Pixal3D weights for «Make a model → Pixal3D» (shape only, single picture and 4 views) and checks
-# every file's SHA-256, then stores the shape flows as bf16 copies (the same model bit for bit, half the size, read
-# twice as fast). Prints what it takes and the licences first. Resumable: just run again.
+# OPTIONAL (only for the Pixal3D engine; the rest of the app does not need it). Downloads the Pixal3D weights for
+# «Make a model -> Pixal3D» (shape only, single picture and 4 views) and checks every file's SHA-256, then stores the
+# shape flows as bf16 copies (the same model bit for bit, half the size, read twice as fast). Prints what it takes and
+# the licences first. Resumable: just run again. Needs pixal3d-install.ps1 first (the bf16 step runs in WSL).
+#   -Weights   folder for the Pixal3D shape weights (default: tool\config.json «pixal3d_weights», else <hf_home>\pixal3d)
+#   -Dino      folder for DINOv3 (default: «pixal3d_dino», else <hf_home>\dinov3-vitl16-camenduru)
+#              (hf_home: the Hugging Face cache of tool\config.json or HF_HOME; both folders are remembered in config.json)
 #   -Yes       do not ask before downloading
 #   -KeepF32   keep the float32 originals after the bf16 copies are made (else they are deleted: the flows 33 GB -> 16.5 GB)
-#   -Distro    the WSL distribution where pixal3d-install.ps1 put the engine (default Ubuntu)
-param([switch] $Yes, [switch] $KeepF32, [string] $Distro = 'Ubuntu')
+#   -Distro    the WSL distribution (default: the one pixal3d-install.ps1 used)
+param([string] $Weights = '', [string] $Dino = '', [switch] $Yes, [switch] $KeepF32, [string] $Distro = '')
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'tool\pixal3d\config.ps1')
+$root = Get-P3Root
+if (-not $root) { throw 'the engine is not installed yet: pixal3d-install.ps1 -Root <folder> first' }
+$hf = Get-P3Setting 'hf_home'
+if (-not $hf) { $hf = $env:HF_HOME }
+if (-not $Weights) { $Weights = Get-P3Setting 'pixal3d_weights' }
+if (-not $Weights -and $hf) { $Weights = Join-Path $hf 'pixal3d' }
+if (-not $Dino) { $Dino = Get-P3Setting 'pixal3d_dino' }
+if (-not $Dino -and $hf) { $Dino = Join-Path $hf 'dinov3-vitl16-camenduru' }
+if (-not ($Weights -and $Dino)) { throw 'give -Weights <folder> -Dino <folder> (on a big disk: 35.6 GB to download)' }
+if (-not $Distro) { $Distro = Get-P3Setting 'pixal3d_distro' }
+if (-not $Distro) { $Distro = 'Ubuntu' }
 $ErrorActionPreference = 'Continue'   # curl's exit code is not trusted: every file is judged by its hash
 $ProgressPreference = 'SilentlyContinue'
-$env:TMP = 'D:\conda\tmp'; $env:TEMP = 'D:\conda\tmp'
-$p3 = 'D:\conda\hf\pixal3d'
-$dino = 'D:\conda\hf\dinov3-vitl16-camenduru'
-$naf = 'D:\conda\wsl\torch-home\hub\checkpoints'
+$p3 = [IO.Path]::GetFullPath($Weights)
+$dino = [IO.Path]::GetFullPath($Dino)
+$naf = Join-Path $root 'torch-home\hub\checkpoints'   # TORCH_HOME of tool\pixal3d\wsl_env.sh: NAF is read by torch.hub
 $hfP3 = 'https://huggingface.co/TencentARC/Pixal3D/resolve/main'
 $hfDino = 'https://huggingface.co/camenduru/dinov3-vitl16-pretrain-lvd1689m/resolve/main'
 # path -> sha256, bytes, url, folder
@@ -64,7 +80,7 @@ Write-Output "  -> $p3, $dino, $naf"
 Write-Output "  total $([math]::Round($total / 1GB, 1)) GB, still to download $([math]::Round($need / 1GB, 1)) GB; after the bf16 copies about 19 GB stay (-KeepF32: 52 GB)"
 if (-not $Yes -and $need -gt 0) {
     $a = Read-Host 'Download? [y/N]'
-    if ($a -notmatch '^(y|yes|д|да)$') { Write-Output 'Nothing downloaded.'; exit 1 }
+    if ($a -notmatch ('^(y|yes|' + [char]0x0434 + '|' + [char]0x0434 + [char]0x0430 + ')$')) { Write-Output 'Nothing downloaded.'; exit 1 }
 }
 $bad = @()
 foreach ($rel in $files.Keys) {
@@ -86,10 +102,9 @@ foreach ($rel in $files.Keys) {
 if ($bad) { throw "not verified: $($bad -join ', ') - run again" }
 
 # the bf16 copies (inside WSL: they need the Pixal3D sources and torch)
-$tool = (Join-Path $PSScriptRoot 'tool\pixal3d') -replace '\\', '/'
-$wslTool = '/mnt/' + $tool.Substring(0, 1).ToLower() + $tool.Substring(2)
-$wslP3 = '/mnt/d/conda/hf/pixal3d'
-$cmd = "source '$wslTool/wsl_env.sh' pixal3d && python '$wslTool/convert_bf16.py' $wslP3/ckpts $wslP3/ckpts_bf16 --check"
+$wslTool = ConvertTo-WslPath (Join-Path $PSScriptRoot 'tool\pixal3d')
+$wslP3 = ConvertTo-WslPath $p3
+$cmd = "export P3_ROOT='$(ConvertTo-WslPath $root)' && source '$wslTool/wsl_env.sh' pixal3d && python '$wslTool/convert_bf16.py' '$wslP3/ckpts' '$wslP3/ckpts_bf16' --check"
 wsl.exe -d $Distro -- bash -c $cmd
 if ($LASTEXITCODE -ne 0) { throw 'the bf16 copies failed (is the engine installed? pixal3d-install.ps1)' }
 if (-not $KeepF32) {
@@ -98,4 +113,6 @@ if (-not $KeepF32) {
         if (Test-Path $orig) { Remove-Item $orig -Confirm:$false; Write-Output "float32 original removed: $($_.Name)" }
     }
 }
+Set-P3Settings @{ pixal3d_weights = ($p3 -replace '\\', '/'); pixal3d_dino = ($dino -replace '\\', '/') }
+Write-Output 'tool\config.json: pixal3d_weights, pixal3d_dino set'
 Write-Output "WEIGHTS_DONE $p3"

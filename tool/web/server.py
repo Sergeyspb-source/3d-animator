@@ -313,6 +313,10 @@ async def model_generate(req: Request):
     for f in [*(p.get("files") or []), *((p.get("views") or {}).values())]:
         if f:
             _allowed(f)
+    if engine == "pixal3d":   # optional engine: greyed out on the page when missing, refused here too
+        ready = M.engines_ready(T.load_config())["pixal3d"]
+        if not ready["ok"]:
+            return JSONResponse({"ok": False, "log": "Pixal3D: " + ready["why"]})
     by_views = engine in ("hunyuan", "pixal3d")   # (front / back / left / right slots)
     if by_views and not (p.get("views") or {}).get("front"):
         return JSONResponse({"ok": False, "log": _t("ui.at_least_the_front_picture_is_needed")})

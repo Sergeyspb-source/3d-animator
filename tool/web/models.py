@@ -11,10 +11,15 @@ import threading
 import time
 from pathlib import Path
 
-import pixal3d_engine as P3
 import sf3d_tool as T
 import sf3d_ui as UI
 from i18n import t as _t
+
+try:   # Pixal3D is optional (WSL + its own install scripts): the rest of «Make a model» never depends on it
+    import pixal3d_engine as P3
+    _P3_ERR = ""
+except Exception as _e:   # noqa: BLE001
+    P3, _P3_ERR = None, f"pixal3d_engine: {type(_e).__name__}: {_e}"
 
 # ------------------------------------------------------------------ config: test copies and the draft override
 _tls = threading.local()
@@ -75,7 +80,7 @@ def engines_ready(cfg) -> dict:
             "hunyuan": {"ok": Path(UI.HY_PY).exists(), "why": "" if Path(UI.HY_PY).exists() else UI.HY_PY},
             "trellis": {"ok": tr_exe.exists() and not tr_missing,
                         "why": "" if tr_exe.exists() and not tr_missing else (str(tr_exe) if not tr_exe.exists() else ", ".join(tr_missing))},
-            "pixal3d": P3.ready(cfg)}
+            "pixal3d": P3.ready(cfg) if P3 else {"ok": False, "why": _P3_ERR}}
 
 
 def options(cfg) -> dict:
@@ -90,7 +95,7 @@ def options(cfg) -> dict:
         "veg": [{"id": k, "key": v} for k, v in VEG.items()],
         "hy_fast_categories": sorted(UI.HY_FAST_CATEGORIES),
         "defaults": {"foreground_ratio": cfg.get("foreground_ratio", 0.85), "trellis_color_match": UI.TRELLIS_COLOR_MATCH},
-        "gpu_needs": {"sf3d": 6400, "hunyuan": 7000, "trellis": UI.TRELLIS_VRAM_MB, "pixal3d": P3.VRAM_MB},
+        "gpu_needs": {"sf3d": 6400, "hunyuan": 7000, "trellis": UI.TRELLIS_VRAM_MB, "pixal3d": P3.VRAM_MB if P3 else 5000},
     }
 
 

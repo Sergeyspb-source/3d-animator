@@ -5,7 +5,7 @@ leaves the rest (norms, embedders, input/output layers) float32: the file is hal
 the same bit for bit (checked with --check).
 
 python convert_bf16.py <src ckpts dir> <dst ckpts dir> [--check]    (only the bf16 flows; the decoders stay where they are)
-Needs the Pixal3D sources on sys.path (P3_SRC, default /mnt/d/conda/wsl/src/Pixal3D).
+Needs the Pixal3D sources on sys.path: P3_SRC (wsl_env.sh sets it from P3_ROOT).
 """
 import contextlib
 import json
@@ -17,7 +17,7 @@ import time
 import torch
 from safetensors.torch import load_file, save_file
 
-sys.path.insert(0, os.environ.get("P3_SRC", "/mnt/d/conda/wsl/src/Pixal3D"))
+sys.path.insert(0, os.environ["P3_SRC"])
 from pixal3d import models  # noqa: E402
 
 

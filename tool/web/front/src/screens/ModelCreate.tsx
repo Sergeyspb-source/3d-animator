@@ -122,8 +122,10 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
   useHotkeys([['mod+Enter', submit]], []);
 
   const choices = (list: Choice[] | undefined) => (list || []).map((c) => ({ value: c.id, label: t(c.key) }));
-  // Pixal3D only once every side is given (front, back and a side) - or when it is the chosen engine already
-  const engineData = useMemo(() => (opt?.engines || []).filter((e) => e.id !== 'pixal3d' || allSides || f.engine === 'pixal3d')
+  // Pixal3D only once every side is given (front, back and a side) - or when it is the chosen engine already;
+  // not installed (it is optional: WSL + its own scripts) -> always there, greyed out, with the reason under the control
+  const p3 = opt?.engines.find((e) => e.id === 'pixal3d');
+  const engineData = useMemo(() => (opt?.engines || []).filter((e) => e.id !== 'pixal3d' || !e.ok || allSides || f.engine === 'pixal3d')
     .map((e) => ({ value: e.id, disabled: !e.ok,
       label: { sf3d: 'SF3D', hunyuan: 'Hunyuan3D', trellis: 'TRELLIS.2', pixal3d: 'Pixal3D' }[e.id] || e.id })), [opt, allSides, f.engine]);
   const preset = cat?.preset || {};
@@ -163,6 +165,7 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
             <div className="field-note" style={{ marginTop: 6 }}>{engine ? t(engine.key) : ''}</div>
             <Group gap={4} mt={2} wrap="nowrap"><IconCpu size={13} color="var(--ash)" /><span className="field-note">{t('web.gpu_need', ((opt.gpu_needs[f.engine] || 0) / 1024).toFixed(1))}</span></Group>
             {engine && !engine.ok && <Alert color="red" mt={6} p={6}><Text size="xs">{t('web.engine_missing', engine.why || '')}</Text></Alert>}
+            {p3 && !p3.ok && f.engine !== 'pixal3d' && <div className="field-note p3-why" style={{ marginTop: 4 }}>Pixal3D: {p3.why}</div>}
           </div>
 
           {usesViews ? (

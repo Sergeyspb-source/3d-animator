@@ -49,5 +49,9 @@
     "hf_home": "D:/conda/hf",
     "trellis_exe": "D:/conda/trellis/trellis-cli.exe",
     "trellis_models": "D:/conda/hf/trellis2-gguf/q8",
-    "trellis_cuda_bin": "D:/conda/envs/hunyuan/bin"
+    "trellis_cuda_bin": "D:/conda/envs/hunyuan/bin",
+    "pixal3d_distro": "",
+    "pixal3d_root": "",
+    "pixal3d_weights": "",
+    "pixal3d_dino": ""
 }

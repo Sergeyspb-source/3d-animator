@@ -3757,5 +3757,9 @@
  "web.p3_no_paint": "No colour: a grey model with UVs",
  "web.p3_post": "post-processing: scale, pivot, palette",
  "web.p3_done": "Done in {0} s: {1} faces → {2}",
- "web.imp_top": "Top"
+ "web.imp_top": "Top",
+ "web.p3_why_wsl": "not installed: needs WSL, see the README",
+ "web.p3_why_setup": "not installed: run pixal3d-install.ps1 and pixal3d-weights.ps1, see the README",
+ "web.p3_why_install": "not installed: its WSL environment is missing, run pixal3d-install.ps1, see the README",
+ "web.p3_why_weights": "weights missing ({0}): run pixal3d-weights.ps1, see the README"
 }

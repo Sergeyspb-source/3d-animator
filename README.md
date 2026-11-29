@@ -10,6 +10,8 @@ It glues several open-source models together (Stable Fast 3D, Hunyuan3D-2, TRELL
 
 > **Status: personal tool, shared as is.** It was built and tested on a single machine (Windows 11, RTX 4060 Laptop 8 GB VRAM, 31 GB RAM). Many paths are hardcoded, so read [Hardcoded paths](#hardcoded-paths) before installing.
 
+> **Pixal3D is optional.** The Pixal3D engine (the most exact shape from 4 views in «Make a model») needs **WSL2** (the Linux subsystem of Windows) and about **36 GB of weights** to download (34 GB of them its shape models; 19 GB stay on the disk after the bf16 copies). The main installation below does not install WSL, Pixal3D or its weights, and **everything else works without it**: the engine is then shown greyed out with «not installed: needs WSL, see the README». To add it, turn WSL on and run its two scripts: [5c. Pixal3D](#5c-pixal3d-optional-the-most-exact-shape-from-4-views).
+
 ![The main window: the skeleton knight's clips on the right, the model in the middle, the chains of work on the left](docs/images/en/ui_main.jpg)
 
 ---
@@ -29,7 +31,7 @@ It glues several open-source models together (Stable Fast 3D, Hunyuan3D-2, TRELL
 | Interface section | What you get | Engine |
 |---|---|---|
 | Models → Reference | Style card + reference pictures (single view or front/back/left/right) for a model, built from a text prompt | Codex CLI (ChatGPT) or OpenRouter |
-| Models → Make a model | GLB from 1 picture (~20 s), from 1–4 views (7–10 min, ~5 min with the fast shape, which is on by default for characters, items and props) or from 1 picture with its own metal/roughness map (TRELLIS.2: 1–4 min at detail 512, 2–6 min at 1024 — the 1024 cascade gives a sharper face, fingers and torn edges, fits an 8 GB card and is the default; the colours are matched to the source picture), or the most exact shape from 4 views (Pixal3D, ~6–9 min: the shape follows every view, the colour is transferred from TRELLIS.2, the draft opens straight in Improve; the engine shows up once the front, back and a side view are given, and warns about the depth with one picture), with pivot, real-world scale, collision proxy, PBR factors, previews and an icon. Categories: item, prop, building, character, vegetation | SF3D / Hunyuan3D-2mv + Hunyuan3D-Paint / TRELLIS.2 (trellis.cpp) / Pixal3D (in WSL) + TRELLIS.2 |
+| Models → Make a model | GLB from 1 picture (~20 s), from 1–4 views (7–10 min, ~5 min with the fast shape, which is on by default for characters, items and props) or from 1 picture with its own metal/roughness map (TRELLIS.2: 1–4 min at detail 512, 2–6 min at 1024 — the 1024 cascade gives a sharper face, fingers and torn edges, fits an 8 GB card and is the default; the colours are matched to the source picture), or the most exact shape from 4 views (Pixal3D, ~6–9 min: the shape follows every view, the colour is transferred from TRELLIS.2, the draft opens straight in Improve; the engine shows up once the front, back and a side view are given, and warns about the depth with one picture; **optional**: it needs WSL and ~36 GB of weights, installed by its own scripts — [5c](#5c-pixal3d-optional-the-most-exact-shape-from-4-views); without them it is shown greyed out and the other engines work as usual), with pivot, real-world scale, collision proxy, PBR factors, previews and an icon. Categories: item, prop, building, character, vegetation | SF3D / Hunyuan3D-2mv + Hunyuan3D-Paint / TRELLIS.2 (trellis.cpp) / Pixal3D (in WSL) + TRELLIS.2 |
 | Models → Check | The drafts beside a 1.75 m person: size, faces, time, previews and the source picture (all of Hunyuan's views); «Release into export», the old model put aside, never erased | three.js |
 | Models → Improve | A draft made closer to its pictures before release: their colours and details onto the model's unwrap (each part from the picture that faces it best, soft seams), the face's features by their points, the missing sides through ChatGPT, symmetry, relief; pins to fit by hand on the head's, ears', torso's, arms' and legs' skins laid flat, a brush and a stamp | Blender + MediaPipe + Codex CLI |
 | Models → Model materials | Recognises metal/wood/stone/cloth on an existing GLB and writes a metallic-roughness map | CLIP |
@@ -377,7 +379,7 @@ The scripts assume this layout. The easiest route is to reproduce it. Otherwise,
 | `D:\Git\bin\bash.exe` | Git Bash for UniRig | `tool\rigging.py` (`BASH`) |
 | `<repo>\hunyuan3d-src` | Hunyuan3D source | `tool\sf3d_ui.py` (`HY_SRC`) |
 | `D:\conda\trellis`, `D:\conda\hf\trellis2-gguf\q8` | TRELLIS.2 build (`trellis-cli.exe` + ggml DLLs) and its weights | `trellis2-install.ps1`, `trellis2-weights.ps1`, `tool\sf3d_ui.py` (`TRELLIS_*`); `tool\config.json` keys `trellis_exe`, `trellis_models`, `trellis_cuda_bin` override them |
-| `D:\conda\wsl`, `D:\conda\hf\pixal3d`, `D:\conda\hf\dinov3-vitl16-camenduru` | Pixal3D in WSL: env, sources, builds; the shape weights (bf16 copies) and DINOv3 | `pixal3d-install.ps1`, `pixal3d-weights.ps1`, `tool\pixal3d_engine.py`; `tool\config.json` keys `pixal3d_distro`, `pixal3d_root`, `pixal3d_weights`, `pixal3d_dino` |
+| *(none hardcoded: your choice)* | Pixal3D in WSL (optional): env, sources, builds; the shape weights (bf16 copies) and DINOv3 | `tool\config.json` keys `pixal3d_root`, `pixal3d_weights`, `pixal3d_dino`, `pixal3d_distro`, written by `pixal3d-install.ps1 -Root <folder>` and `pixal3d-weights.ps1` (default `<hf_home>\pixal3d`, `<hf_home>\dinov3-vitl16-camenduru`); the environment variables `SF3D_PIXAL3D_ROOT`, `SF3D_PIXAL3D_WEIGHTS`, `SF3D_PIXAL3D_DINO`, `SF3D_PIXAL3D_DISTRO` override them |
 | Blender, Godot, export/work/input folders, interface language | | `tool\config.json` (also editable in the Settings window) |
 
 The repository itself can live anywhere. The original lives at `D:\My projects\SF3D`; paths with spaces are fine for everything except UniRig staging.
@@ -477,14 +479,23 @@ The build is for `CMAKE_CUDA_ARCHITECTURES=89` (RTX 40xx); **change it in `trell
 
 ### 5c. Pixal3D (optional): the most exact shape from 4 views
 
-[Pixal3D](https://github.com/TencentARC/Pixal3D) (Tencent ARC, MIT) carries every pixel of the views into the volume, so the shape follows the pictures from every side (the test: `docs/Solve problems/2026-11-29_pixal3d-exact-shape`). Some of its parts exist for Linux only, so it runs in **WSL2** with the Windows NVIDIA driver; everything it installs goes to `D:\conda\wsl`. Its colour comes from TRELLIS.2 (step 5b): install that first.
+[Pixal3D](https://github.com/TencentARC/Pixal3D) (Tencent ARC, MIT) carries every pixel of the views into the volume, so the shape follows the pictures from every side (the test: `docs/Solve problems/2026-11-29_pixal3d-exact-shape`). Some of its parts exist for Linux only, so it runs in **WSL2** with the Windows NVIDIA driver. **It is optional**: nothing above installs it, and without it the app works as usual with Pixal3D shown greyed out («not installed: needs WSL, see the README»). Its colour comes from TRELLIS.2 (step 5b): install that first.
+
+**1. Turn WSL on** (once; skip it if `wsl -l -v` already lists Ubuntu):
+
+1. In PowerShell **as administrator**: `wsl --install -d Ubuntu`, then restart Windows.
+2. Open «Ubuntu» from the Start menu once: it asks for a Linux user name and password.
+3. In that Ubuntu window: `sudo apt update && sudo apt install -y git build-essential`.
+4. Check that Linux sees the graphics card: `wsl -d Ubuntu -- nvidia-smi`. If it does not, update the NVIDIA driver in Windows (do not install a driver inside Ubuntu).
+
+**2. Install the engine and its weights** (from the repository root; pick a folder on a big disk, not C:, for `-Root`):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File pixal3d-install.ps1   # WSL env: Python 3.10, CUDA 12.6, PyTorch 2.7, NATTEN; FlexGEMM, CuMesh, o-voxel, nvdiffrast built from pinned sources (~40 min)
+powershell -ExecutionPolicy Bypass -File pixal3d-install.ps1 -Root D:\conda\wsl   # WSL env: Python 3.10, CUDA 12.6, PyTorch 2.7, NATTEN; FlexGEMM, CuMesh, o-voxel, nvdiffrast built from pinned sources (~40 min, ~12 GB in -Root)
 powershell -ExecutionPolicy Bypass -File pixal3d-weights.ps1   # shows sizes and licences first; Pixal3D shape weights (MIT), DINOv3 (Meta DINOv3 License), NAF (Apache-2.0): 35.6 GB, SHA-256 checked, then bf16 copies (19 GB stay)
 ```
 
-WSL needs `git` and `build-essential` in the distribution (`sudo apt install git build-essential`). The build is for `TORCH_CUDA_ARCH_LIST=8.9` (RTX 40xx); give `-Arch 8.6` (RTX 30xx) or `-Arch 12.0` (RTX 50xx) to `pixal3d-install.ps1`. The shape flows ship in float32 but the model keeps most of them in bf16: the bf16 copies give the same model bit for bit and load in 14 s instead of 50 s each (the model is also built without its random initialisation, which every weight overwrites). A run holds the machine-wide heavy lane (the same one as `tool\blender_queue.py`), uses 4.4 GB of video memory, and «Cancel» stops it inside WSL too.
+Both scripts remember their folders in `tool\config.json` (`pixal3d_root`, `pixal3d_distro`, `pixal3d_weights`, `pixal3d_dino`), so a second run needs no parameters. The weights go to `<hf_home>\pixal3d` and `<hf_home>\dinov3-vitl16-camenduru` (`hf_home` of `tool\config.json`) unless you give `-Weights <folder> -Dino <folder>`. Restart the interface afterwards: «Pixal3D» becomes active. The build is for `TORCH_CUDA_ARCH_LIST=8.9` (RTX 40xx); give `-Arch 8.6` (RTX 30xx) or `-Arch 12.0` (RTX 50xx) to `pixal3d-install.ps1`. The shape flows ship in float32 but the model keeps most of them in bf16: the bf16 copies give the same model bit for bit and load in 14 s instead of 50 s each (the model is also built without its random initialisation, which every weight overwrites). A run holds the machine-wide heavy lane (the same one as `tool\blender_queue.py`), uses 4.4 GB of video memory, and «Cancel» stops it inside WSL too.
 
 ### 6. UniRig environment (`unirig`): auto-rigging
 

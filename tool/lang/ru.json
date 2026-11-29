@@ -3757,5 +3757,9 @@
  "web.p3_no_paint": "Без цвета: серая модель с развёрткой",
  "web.p3_post": "доводка: масштаб, опора, палитра",
  "web.p3_done": "Готово за {0} с: {1} треугольников → {2}",
- "web.imp_top": "Сверху"
+ "web.imp_top": "Сверху",
+ "web.p3_why_wsl": "не установлен: нужен WSL, см. README",
+ "web.p3_why_setup": "не установлен: запустите pixal3d-install.ps1 и pixal3d-weights.ps1, см. README",
+ "web.p3_why_install": "не установлен: нет его окружения в WSL, запустите pixal3d-install.ps1, см. README",
+ "web.p3_why_weights": "не хватает весов ({0}): запустите pixal3d-weights.ps1, см. README"
 }

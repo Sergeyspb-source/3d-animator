@@ -453,6 +453,14 @@ TEXTS = {
     "web.p3_transfer_done": ("Цвет перенесён ({0})", "Colour transferred ({0})"),
     "web.p3_no_trellis": ("TRELLIS.2 не установлен: модель останется серой", "TRELLIS.2 is not installed: the model stays grey"),
     "web.p3_no_paint": ("Без цвета: серая модель с развёрткой", "No colour: a grey model with UVs"),
+    # why Pixal3D is greyed out (pixal3d_engine.ready): it is optional, the main install does not set it up
+    "web.p3_why_wsl": ("не установлен: нужен WSL, см. README", "not installed: needs WSL, see the README"),
+    "web.p3_why_setup": ("не установлен: запустите pixal3d-install.ps1 и pixal3d-weights.ps1, см. README",
+                         "not installed: run pixal3d-install.ps1 and pixal3d-weights.ps1, see the README"),
+    "web.p3_why_install": ("не установлен: нет его окружения в WSL, запустите pixal3d-install.ps1, см. README",
+                           "not installed: its WSL environment is missing, run pixal3d-install.ps1, see the README"),
+    "web.p3_why_weights": ("не хватает весов ({0}): запустите pixal3d-weights.ps1, см. README",
+                           "weights missing ({0}): run pixal3d-weights.ps1, see the README"),
     "web.p3_post": ("доводка: масштаб, опора, палитра", "post-processing: scale, pivot, palette"),
     "web.p3_done": ("Готово за {0} с: {1} треугольников → {2}", "Done in {0} s: {1} faces → {2}"),
     # check and release

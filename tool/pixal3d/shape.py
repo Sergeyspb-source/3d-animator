@@ -26,10 +26,11 @@ import time
 
 os.environ.setdefault("ATTN_BACKEND", "sdpa")
 os.environ.setdefault("SPARSE_ATTN_BACKEND", "sdpa")
-SRC = os.environ.get("P3_SRC", "/mnt/d/conda/wsl/src/Pixal3D")
-NAF_DIR = os.environ.get("P3_NAF", "/mnt/d/conda/wsl/src/NAF")
-WEIGHTS = os.environ.get("P3_WEIGHTS", "/mnt/d/conda/hf/pixal3d")
-DINO = os.environ.get("P3_DINO", "/mnt/d/conda/hf/dinov3-vitl16-camenduru")
+# the paths come from run.sh / wsl_env.sh (P3_ROOT, P3_WEIGHTS, P3_DINO given by the app from tool/config.json)
+for _k in ("P3_SRC", "P3_NAF", "P3_WEIGHTS", "P3_DINO"):
+    if not os.environ.get(_k):
+        sys.exit(f"{_k} is not set: run through tool/pixal3d/run.sh with P3_ROOT, P3_WEIGHTS and P3_DINO")
+SRC, NAF_DIR, WEIGHTS, DINO = (os.environ[_k] for _k in ("P3_SRC", "P3_NAF", "P3_WEIGHTS", "P3_DINO"))
 sys.path.insert(0, SRC)
 
 import numpy as np  # noqa: E402
