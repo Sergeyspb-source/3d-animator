@@ -1774,7 +1774,8 @@ def ref_views(provider_label, front, obj, cat_label, style_text, style_files, wa
         prompt = RF.build_prompt(obj or "the object in the first picture", category, style_text, v,
                                  has_style_refs=bool(refs), has_front=True, frame=frame)
         try:
-            views[v] = str(_ref_one(provider, prompt, [front] + refs, folder / f"{v}_{int(time.time())}.png", frame))
+            # (the front picture alone: the style pictures pulled the views away from it)
+            views[v] = str(_ref_one(provider, prompt, [front], folder / f"{v}_{int(time.time())}.png", frame))
             log[-1] = _t("ui.view_ready_in_s", label, time.time() - t0)
         except Exception as e:  # noqa: BLE001
             log[-1] = _t("ui.view_error", label, e)

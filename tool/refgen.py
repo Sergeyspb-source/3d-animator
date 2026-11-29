@@ -95,9 +95,32 @@ def save_style(work_dir, text, refs):
     return data
 
 
+# A side view on its own, from the front picture alone (the style card and the front's framing rules left out: they
+# pulled the side views back towards the front, a three-quarter turn). Left / right as in model_improve: the
+# character's own left side, it faces the left edge of the picture.
+VIEW_SIDE = {"back": "from directly behind (a back view: the camera looks straight at its back, the face is not seen)",
+             "left": "from its own left side: a strict side profile at exactly 90 degrees, the character faces the "
+                     "left edge of the picture, only its left side is seen, the far arm hidden behind the body",
+             "right": "from its own right side: a strict side profile at exactly 90 degrees, the character faces the "
+                      "right edge of the picture, only its right side is seen, the far arm hidden behind the body"}
+VIEW_PROMPT = ("Depict the {what} from the attached reference picture, but seen {side}, in an orthographic projection: "
+               "no perspective, the camera at mid-height, not a three-quarter view, not turned towards the viewer. "
+               "Do not add any lighting - the texture should be unlit, the same flat colours as the reference - and do "
+               "not alter the pose, the proportions or the details, nor add any new ones. One figure only, no "
+               "turnaround or model sheet, plain light grey background.{frame}")
+
+
 def build_prompt(obj, category, style_text, view="front", has_style_refs=False, has_front=False, has_subject=False,
                  frame=None):
-    """has_subject: the first attached picture shows the subject (the user's own picture): redrawn by these rules."""
+    """has_subject: the first attached picture shows the subject (the user's own picture): redrawn by these rules.
+    A view other than the front: VIEW_PROMPT alone (the front picture is the reference)."""
+    if view != "front":
+        what = (f"character ({obj.strip()})" if category in ("character", "character_t", "creature") else f"object ({obj.strip()})") \
+            if obj and obj.strip() and not obj.startswith("the object in") else \
+            ("character" if category in ("character", "character_t", "creature") else "object")
+        size = (f" Keep exactly the aspect ratio and size of the reference picture ({frame[0]}x{frame[1]} pixels), the "
+                "figure as tall in the frame and standing at the same height." if frame else "")
+        return VIEW_PROMPT.format(what=what, side=VIEW_SIDE[view], frame=size)
     parts = []
     if has_subject:
         parts.append("The first attached picture shows the subject: keep its design, colours, materials, proportions "
