@@ -3339,8 +3339,9 @@ def skin_ai_accept(cat: str, stem: str, cfg: dict, view: str, path) -> dict:
     return {"ok": True, "aspect": round(aspect, 3), "left_magenta": int((mag & holes).sum())}
 
 
-def skin_ai_codex(cat: str, stem: str, cfg: dict, draft_dir: Path, view: str, log=None) -> dict:
-    """the skin's holes painted by ChatGPT (Codex, the user's plan), taken in"""
+def skin_ai_codex(cat: str, stem: str, cfg: dict, draft_dir: Path, view: str, log=None, provider: str = "codex") -> dict:
+    """the skin's holes painted by an AI, taken in: ChatGPT (Codex, the user's plan) or the OpenRouter key's picture
+    model (its answer put back into the skin's own size, so the holes land where they are)"""
     import refgen as RF
     say = log or (lambda *_: None)
     ex = skin_export(cat, stem, cfg, draft_dir, view)
@@ -3354,8 +3355,14 @@ def skin_ai_codex(cat: str, stem: str, cfg: dict, draft_dir: Path, view: str, lo
     t = time.time()
     say("Codex")
     out = d / f"{view}_ai_codex.png"
-    RF.codex_image(SKIN_AI_PROMPT.format(what=SKIN_WHAT.get(view, "a part of the body")),
-                   [ex["image"]] + ([front] if front else []), out, timeout=900)
+    prompt, srcs = SKIN_AI_PROMPT.format(what=SKIN_WHAT.get(view, "a part of the body")), [ex["image"]] + ([front] if front else [])
+    if provider == "openrouter":
+        size = Image.open(ex["image"]).size
+        RF.openrouter_image(cfg.get("openrouter_key", ""), cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image"),
+                            prompt, srcs, out, aspect=RF.nearest_ratio(*size))
+        RF.fit_frame(out, size)
+    else:
+        RF.codex_image(prompt, srcs, out, timeout=900)
     r = skin_ai_accept(cat, stem, cfg, view, out)
     r["seconds"] = round(time.time() - t, 1)
     return r

@@ -113,13 +113,14 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const aiCodex = async () => {
     if (!m || !pinView) return;
     await savePending();
-    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/skin_ai_codex', { category: m.category, stem: m.stem, view: pinView });
+    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/skin_ai_codex', { category: m.category, stem: m.stem, view: pinView, provider: ai });
     notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_ai_queued') : r.log || '' });
   };
   const skinTools = pinView && pinView.startsWith('skin_') ? (
     <Group gap={4} wrap="nowrap" style={{ marginLeft: 'auto' }}>
-      <Tooltip label={t('web.imp_ai_codex_tip')} multiline w={320}>
-        <Button size="compact-xs" variant="default" leftSection={<IconSparkles size={14} />} onClick={aiCodex}>{t('web.imp_sides_codex')}</Button></Tooltip>
+      <SegmentedControl size="xs" value={ai} onChange={setAi} data={[{ value: 'codex', label: 'ChatGPT' }, { value: 'openrouter', label: 'OpenRouter' }]} />
+      <Tooltip label={aiNow && !aiNow.ok ? t('web.imp_sides_missing', ai === 'codex' ? 'ChatGPT (Codex)' : 'OpenRouter') : t('web.imp_ai_codex_tip')} multiline w={320}>
+        <Button size="compact-xs" variant="default" leftSection={<IconSparkles size={14} />} disabled={!!aiNow && !aiNow.ok} onClick={aiCodex}>{t('web.imp_ai_codex')}</Button></Tooltip>
       <Tooltip label={t('web.imp_ai_download_tip')} multiline w={320}>
         <Button size="compact-xs" variant="default" leftSection={<IconDownload size={14} />} onClick={aiDownload}>{t('web.imp_ai_download')}</Button></Tooltip>
       <FileButton accept="image/png,image/jpeg,image/webp" onChange={(f) => f && aiSet(f)}>

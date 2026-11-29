@@ -101,14 +101,16 @@ def skin_ai(cat: str, stem: str, view: str, path) -> dict:
 def skin_ai_task(p: dict) -> Task:
     """the skin's holes painted by ChatGPT (Codex) - a task, not on the GPU"""
     cat, stem, view = p.get("category") or "", p.get("stem") or "", p.get("view") or ""
+    provider = "openrouter" if p.get("provider") == "openrouter" else "codex"
 
     def run(task):
         cfg, d = _draft(cat, stem)
         lines = []
         say = _logger(task, lines)
-        r = MI.skin_ai_codex(cat, stem, cfg, d, view, log=say)
+        r = MI.skin_ai_codex(cat, stem, cfg, d, view, log=say, provider=provider)
         return {"category": cat, "stem": stem, "view": view, "skin_ai": r}
-    return Task("improve_skin_ai", f"ChatGPT · {stem} · {view}", run, gpu=False, meta={"category": cat, "stem": stem, "view": view})
+    return Task("improve_skin_ai", f"{'OpenRouter' if provider == 'openrouter' else 'ChatGPT'} · {stem} · {view}", run, gpu=False,
+                meta={"category": cat, "stem": stem, "view": view})
 
 
 def codex_task(p: dict) -> Task:
