@@ -3639,5 +3639,20 @@
  "web.imp_p3_unlit": "Unlit",
  "web.imp_p3_unlit_tip": "Show the texture's colour alone, without the scene's light. Dark that stays without light (a shadow under the chin) is painted in the texture - paint it over with «Tone from here»; dark that goes is the viewer's light, the game's light gives its own.",
  "web.imp_level": "Even out the pictures' light",
- "web.imp_level_note": "each picture is lightened or darkened smoothly over the surface so that where two pictures meet their colours agree; their detail stays, the front picture changes least"
+ "web.imp_level_note": "each picture is lightened or darkened smoothly over the surface so that where two pictures meet their colours agree; their detail stays, the front picture changes least",
+ "web.char_none": "No such character",
+ "web.ov_h_title": "Model height",
+ "web.ov_h_now": "now {} m",
+ "web.ov_h_new": "New height, m",
+ "web.ov_h_fit": "Set the height",
+ "web.ov_h_note": "Models from Tripo, Hunyuan and SF3D are usually 1 m tall. If your game sets each character's height itself, keep 1 m; otherwise set the real height here.",
+ "web.ov_h_ask": "Make «{}» {} m tall instead of {} m?",
+ "web.ov_h_ask_what": "Every file of the character grows or shrinks: the model, the skeleton, the clips, every piece (armour, clothes, weapons), the skin masks under the pieces and the markup. Everything stays fitted together. The feet stay on the floor.",
+ "web.ov_h_ask_backup": "The whole folder is copied to work/backup_rescale first. This same button sets the old height back.",
+ "web.ov_h_ask_game": "If the game itself multiplies the model by the character's height, it gets that much bigger in the game.",
+ "web.ov_h_go": "Set it",
+ "web.ov_h_busy": "A task is working on the character: wait for it to end",
+ "web.ov_h_bad": "The height must be 0.05 to 100 m",
+ "web.ov_h_failed": "Failed: {}",
+ "web.ov_h_done": "Height {} m → {} m, files: {}. Copy: {}"
 }

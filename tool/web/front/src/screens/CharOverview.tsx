@@ -1,9 +1,9 @@
 // Character → Overview: what the current character has (skeleton, face, looks, clips, pieces, the fitting room),
 // each with the step that makes it; the character in 3D; add another from a GLB, open its folder, delete it.
 import { useEffect, useState } from 'react';
-import { Button, FileButton, Group, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
+import { Button, FileButton, Group, Modal, NumberInput, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconFolder, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconFolder, IconPlus, IconRuler2, IconTrash } from '@tabler/icons-react';
 import { fileUrl, get, live, post, upload, useStore } from '../api';
 import { useT } from '../i18n';
 import { asCharacter, PickList, useCurrent, useObjects } from '../objects';
@@ -15,14 +15,63 @@ export interface Overview {
   id: string; name: string; dir: string; source: string | null; rigged: string | null; parts: string | null;
   rig: { kind: 'landmark' | 'auto'; file: string; when: string; bones: number; mouth: string | null; retopo: boolean; eyes: boolean; face_edits: boolean } | null;
   speech: number; worn: number; clips: Record<string, { file: string; when: string; count: number | null }>; hair: string[];
-  files: { name: string; when: string; kb: number }[];
+  files: { name: string; when: string; kb: number }[]; height: number | null;
 }
 
-export function useOverview(id: string | null | undefined) {
+export function useOverview(id: string | null | undefined, again = 0) {
   const finished = useStore(live, (s) => s.finished);
   const [o, setO] = useState<Overview | null>(null);
-  useEffect(() => { if (!id) { setO(null); return; } get<Overview>(`/api/char/overview?id=${encodeURIComponent(id)}`).then(setO).catch(() => setO(null)); }, [id, finished]);
+  useEffect(() => { if (!id) { setO(null); return; } get<Overview>(`/api/char/overview?id=${encodeURIComponent(id)}`).then(setO).catch(() => setO(null)); }, [id, finished, again]);
   return o;
+}
+
+const m2 = (x: number) => x.toFixed(2).replace('.', ',');
+
+/** «Model height»: the whole character made as tall as asked (rescale_character), after a question saying what changes */
+function Height({ o, done }: { o: Overview; done: () => void }) {
+  const t = useT();
+  const [want, setWant] = useState<number | string>(1.8);
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const h = o.height ?? 0;
+  const n = typeof want === 'number' ? want : parseFloat(String(want).replace(',', '.'));
+  const ok = Number.isFinite(n) && n >= 0.05 && n <= 100 && Math.abs(n - h) > 0.005;
+  const go = async () => {
+    setBusy(true);
+    try {
+      const r = await post<{ ok: boolean; log: string }>('/api/char/rescale', { id: o.id, height: n });
+      notifications.show({ color: r.ok ? 'patina' : 'rust', message: r.log, autoClose: r.ok ? 8000 : false });
+      if (r.ok) { setAsk(false); done(); }
+    } catch (e) { notifications.show({ color: 'rust', message: String(e) }); }
+    setBusy(false);
+  };
+  return (
+    <div className="ov-row">
+      <Group justify="space-between" wrap="nowrap" align="baseline">
+        <Text size="sm" fw={600}>{t('web.ov_h_title')}</Text>
+        <Text size="sm" c="dimmed">{o.height != null ? t('web.ov_h_now', m2(h)) : '—'}</Text>
+      </Group>
+      <Group gap="xs" mt={6} wrap="nowrap" align="flex-end">
+        <NumberInput size="xs" label={t('web.ov_h_new')} value={want} onChange={setWant} min={0.05} max={100} step={0.05}
+          decimalScale={2} decimalSeparator="," style={{ flex: 1 }} />
+        <Button size="xs" variant="default" leftSection={<IconRuler2 size={14} />} disabled={!ok || o.height == null}
+          onClick={() => setAsk(true)}>{t('web.ov_h_fit')}</Button>
+      </Group>
+      <Text size="xs" c="dimmed" mt={6}>{t('web.ov_h_note')}</Text>
+      <Modal opened={ask} onClose={() => !busy && setAsk(false)} title={t('web.ov_h_title')} centered>
+        <Stack gap="sm">
+          <Text size="sm" fw={600}>{t('web.ov_h_ask', o.name, m2(n || 0), m2(h))}</Text>
+          <Text size="sm">{t('web.ov_h_ask_what')}</Text>
+          <Text size="sm" c="dimmed">{t('web.ov_h_ask_backup')}</Text>
+          <Text size="sm" c="dimmed">{t('web.ov_h_ask_game')}</Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setAsk(false)} disabled={busy}>{t('web.cancel')}</Button>
+            <Button onClick={go} loading={busy}>{t('web.ov_h_go')}</Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </div>
+  );
 }
 
 function Row({ title, state, note, ok, onOpen }: { title: string; state: string; note?: string; ok?: boolean; onOpen: () => void }) {
@@ -45,7 +94,8 @@ export default function CharOverview({ go }: { go: (r: Route) => void }) {
   const t = useT();
   const cur = useCurrent();
   const objs = useObjects();
-  const o = useOverview(asCharacter(cur) ? cur.id : null);
+  const [again, setAgain] = useState(0);
+  const o = useOverview(asCharacter(cur) ? cur.id : null, again);
   const model = o ? o.rigged || o.source : null;
 
   const add = async (f: File | null) => {
@@ -68,7 +118,7 @@ export default function CharOverview({ go }: { go: (r: Route) => void }) {
   return (
     <div className="work two">
       <div className="stage">
-        <Viewer3D url={model ? fileUrl(model, o?.files.find((x) => model.endsWith(x.name))?.when) : null} empty={t(asCharacter(cur) ? 'web.ov_no_model' : 'web.need_character')} person />
+        <Viewer3D url={model ? fileUrl(model, `${o?.files.find((x) => model.endsWith(x.name))?.when}/${o?.height}`) : null} empty={t(asCharacter(cur) ? 'web.ov_no_model' : 'web.need_character')} person />
       </div>
       <ScrollArea className="panel">
         <Stack gap="sm" p="sm">
@@ -89,6 +139,7 @@ export default function CharOverview({ go }: { go: (r: Route) => void }) {
             <Row title={t('cr.anim_tab')} ok={!!clipText} onOpen={step('character', 'anim')} state={clipText || t('web.ov_none')} />
             <Row title={t('web.sec_equipment')} ok={o.worn > 0} onOpen={step('equipment', o.worn ? 'release' : 'catalog')} state={o.worn ? t('web.ov_worn', o.worn) : t('web.ov_none')} />
             <Row title={t('web.step_game')} onOpen={step('character', 'game')} state={t('ed.fitting_room_in_godot')} />
+            <Height o={o} done={() => setAgain((x) => x + 1)} />
           </>}
           <Group grow>
             <FileButton onChange={add} accept=".glb">{(p) => <Button {...p} variant="default" leftSection={<IconPlus size={16} />}>{t('ui.char_add')}</Button>}</FileButton>

@@ -13,6 +13,7 @@ import sf3d_ui as UI
 import landmarks as LM
 import landmarks_ui as LMU
 import creatures as CR
+import rescale_character as RS
 from i18n import t as _t
 
 from pages import inject
@@ -53,7 +54,13 @@ def overview(value: str) -> dict | None:
     hair = [x.name for x in (d / "clothes").glob("*.glb") if x.stem.split("_")[0] in ("hair", "beard", "brows", "lashes")
             and not x.name.endswith(".src.glb")] if (d / "clothes").is_dir() else []
     files = sorted((x for x in d.iterdir() if x.is_file()), key=lambda x: x.name)
-    return {"id": value, "name": f["name"], "dir": d.as_posix(),
+    tall = None
+    try:
+        ref = RS.model_of(d)
+        tall = round(RS.height(ref), 4) if ref else None
+    except (OSError, ValueError, KeyError):
+        pass
+    return {"height": tall, "id": value, "name": f["name"], "dir": d.as_posix(),
             "source": f["source"].as_posix() if f["source"] else None,
             "rigged": f["rigged"].as_posix() if f["rigged"] else None,
             "parts": f["parts"].as_posix() if f["parts"] else None,
@@ -68,6 +75,30 @@ def add(path: str) -> dict:
         return {"ok": False, "log": _t("ui.char_add_piece", src.name)}
     value = UI._add_model(str(src))
     return {"ok": bool(value), "id": value, "log": value or ""}
+
+
+def rescale(value: str, to_height: float, active=()) -> dict:
+    """The whole character (model, skeleton, clips, pieces, masks, markup) made to_height metres tall
+    (rescale_character), the folder copied first to <work_dir>/backup_rescale/. Not while a task works on it."""
+    f = UI._char_files(value)
+    if not f:
+        return {"ok": False, "log": _t("web.char_none")}
+    if any((getattr(t, "meta", None) or {}).get("char") == value for t in active):
+        return {"ok": False, "log": _t("web.ov_h_busy")}
+    try:
+        to_height = float(to_height)
+    except (TypeError, ValueError):
+        return {"ok": False, "log": _t("web.ov_h_bad")}
+    if not 0.05 <= to_height <= 100:
+        return {"ok": False, "log": _t("web.ov_h_bad")}
+    lines = []
+    try:
+        r = RS.rescale(f["dir"], to_height=to_height, backup_root=Path(T.load_config()["work_dir"]) / "backup_rescale",
+                       log=lines.append)
+    except (OSError, ValueError) as e:
+        return {"ok": False, "log": _t("web.ov_h_failed", str(e))}
+    return {"ok": True, "was": r["was"], "now": r["now"], "backup": r["backup"],
+            "log": _t("web.ov_h_done", f"{r['was']:.2f}", f"{r['now']:.2f}", r["files"], r["backup"] or "-")}
 
 
 def delete(value: str, active=()) -> dict:

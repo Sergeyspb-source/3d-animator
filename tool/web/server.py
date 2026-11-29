@@ -525,6 +525,12 @@ async def char_add(req: Request):
     return CH.add(str(_allowed((await req.json()).get("path") or "")))
 
 
+@app.post("/api/char/rescale")
+async def char_rescale(req: Request):
+    p = await req.json()
+    return await asyncio.to_thread(CH.rescale, _char(p.get("id") or ""), p.get("height"), _active_tasks())
+
+
 @app.post("/api/char/delete")
 async def char_delete(req: Request):
     return CH.delete(_char((await req.json()).get("id") or ""), _active_tasks())
