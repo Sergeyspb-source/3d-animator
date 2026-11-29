@@ -15,6 +15,8 @@ blender -b --factory-startup -P blender_improve.py -- <in.glb> <out> [bake=<dens
         middle line): the model's seam-split vertices joined, the slabs taken away (Boolean, exact; the new walls
         marked by a material of their own), each gap's side unwrapped flat on the gap's plane at the texture's own
         density and laid where the atlas is empty; walls=<npy>: the walls' triangle centres (glTF) for the fill
+        with model_improve.finger_rounds's rh: the fingers (the pieces past the webs) rounded - round_enough=0.15
+        (how boxy a finger must be), round_relax=3,2, round_unfold=1, round_debug=<npy> (the turned faces)
   -> <out> GLB (its pictures as they were, the baked normal map added)
 blender ... -- <in.glb> <prefix> render=back,left,right,top [w=864] [h=1152]
                                   render=head_front,head_left,... frame=<x,y,z (glTF),side> [shape=1: also <prefix>_<view>_shape.png, grey]
@@ -295,17 +297,18 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
                 du, dv = dv, du
             l[uvl].uv = (((x0 + 1) * cell + du) / W_, ((y0 + 1) * cell + dv) / H_)
         placed += 1
-    # ---- the fingers rounded (model_improve.finger_rounds): each finger's surface pulled onto its chain of phalanges -
-    # an ellipse across it, wider at the knuckles, a rounded tip - from nothing at the web to all of it a fifth of the
-    # finger out; the hand made denser there first (the edges split so a finger has some 16 or more round it), relaxed
-    # once and pulled again. The texture goes with the surface: the unwrap is the one it had
+    # ---- the fingers rounded (model_improve.finger_rounds): past the farthest web the slots part every finger from the
+    # next, so each finger is a piece of the surface of its own there. A piece along the hand, about a finger wide (not
+    # two fingers stuck together, not a thumb pointing elsewhere) is evened out: along its own axis in slices, each
+    # slice's points pulled onto an ellipse round the slice's own middle, as wide and as thick as the slice is (no more
+    # than 1.25 times thicker than wide), a little wider at the knuckles, a rounded tip - from nothing at the web to all
+    # of it a fifth of the finger out. The hand is made denser there first, the surface relaxed and pulled again. The
+    # texture goes with the surface: the unwrap is the one it had
     rnd = None
-    if "rf_s" in z.files and len(z["rf_s"]):
+    if "rh" in z.files and len(z["rh"]):
         Mw = np.array(mw)
         Minv = np.linalg.inv(Mw)
-        HF = z["rh_frame"]
-        RS, RX, RY, RA, RT, RN = z["rf_s"], z["rf_x"], z["rf_y"], z["rf_ra"], z["rf_rt"], z["rf_n"]
-        RH, RK, GS, GX = z["rf_hand"], z["rf_k"], z["rh_gs"], z["rh_gx"]
+        RH = z["rh"]
 
         def to_g(co):   # (local -> world -> glTF)
             w_ = co @ Mw[:3, :3].T + Mw[:3, 3]
@@ -315,86 +318,197 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
             w_ = np.stack([g[:, 0], -g[:, 2], g[:, 1]], 1)
             return w_ @ Minv[:3, :3].T + Minv[:3, 3]
 
+        def finger_pieces():
+            """-> [(vertex indices, hand row)] - the fingers: the pieces of the surface past each hand's s_cut"""
+            bm.verts.ensure_lookup_table()
+            bm.verts.index_update()
+            G = to_g(np.array([vv.co[:] for vv in bm.verts], float))
+            hv = np.argmin(np.stack([np.linalg.norm(G - r[0:3], axis=1) for r in RH], 1), 1)
+            cand = np.zeros(len(G), bool)
+            for h, r in enumerate(RH):
+                O, e, a, v = r[0:3], r[3:6], r[6:9], r[9:12]
+                L = G - O
+                s, x, y = L @ e, L @ a, L @ v
+                cand |= (hv == h) & (s > r[12]) & (x > r[13]) & (x < r[14]) & (y > r[15]) & (y < r[16])
+            par = list(range(len(G)))
+
+            def root(i):
+                while par[i] != i:
+                    par[i] = par[par[i]]
+                    i = par[i]
+                return i
+            for ed in bm.edges:
+                i, j = ed.verts[0].index, ed.verts[1].index
+                if cand[i] and cand[j]:
+                    ri, rj = root(i), root(j)
+                    if ri != rj:
+                        par[ri] = rj
+            comp = {}
+            for i in np.nonzero(cand)[0].tolist():
+                comp.setdefault(root(i), []).append(i)
+            out = []
+            for ids in comp.values():
+                if len(ids) < 24:
+                    continue
+                ids = np.array(ids)
+                r = RH[hv[ids[0]]]
+                e = r[3:6]
+                P = G[ids]
+                c = P.mean(0)
+                w_, U = np.linalg.eigh(np.cov((P - c).T))
+                ax = U[:, -1] * np.sign(U[:, -1].dot(e))
+                length = float(np.ptp((P - c) @ ax))
+                width = float(np.ptp((P - c) @ (r[6:9] - r[6:9].dot(ax) * ax)))
+                if ax.dot(e) < 0.75 or width > 1.7 * r[17] or length < 1.2 * min(width, r[17]):
+                    continue   # (not a finger along the hand: two stuck together, a thumb, a scrap)
+                out.append((ids, hv[ids[0]], ax))
+            return G, out
+
+        def frames_of(G, fing):
+            """per finger: its axis and half-widths along a and v as smooth curves along it (a parabola through its slices'
+            middles and extents - a generator's hand has a dozen points round a finger, a slice alone is noisy), the
+            knuckles' bumps on them; and how square it is now (the share of its points past the web's fade that stand
+            out of that ellipse by over 18 %, a box's corners: a finger already round is left as it is)"""
+            res = []
+            for ids, h, ax in fing:
+                r = RH[h]
+                a = r[6:9] - r[6:9].dot(ax) * ax
+                a /= np.linalg.norm(a)
+                v = np.cross(ax, a)
+                Pr = G[ids] - r[0:3]
+                s, X, Y = Pr @ ax, Pr @ a, Pr @ v
+                s0, s1 = float(r[12]), float(s.max())
+                nb = 8
+                edges_ = np.linspace(s0, s1, nb + 1)
+                rows = []
+                for b in range(nb):
+                    m = (s >= edges_[b]) & (s <= edges_[b + 1])
+                    if m.sum() < 4:
+                        continue
+                    rows.append(((edges_[b] + edges_[b + 1]) / 2, (X[m].max() + X[m].min()) / 2, (Y[m].max() + Y[m].min()) / 2,
+                                 (X[m].max() - X[m].min()) / 2, (Y[m].max() - Y[m].min()) / 2, m.sum()))
+                if len(rows) < 4:
+                    continue
+                q = np.array(rows)
+                fit = lambda col: np.polyfit(q[:, 0], q[:, col], 2, w=np.sqrt(q[:, 5]))  # noqa: E731
+                sc = np.linspace(s0, s1, 24)
+                xc, yc = np.polyval(fit(1), sc), np.polyval(fit(2), sc)
+                ra, rt = np.polyval(fit(3), sc), np.polyval(fit(4), sc)
+                ra = np.maximum(ra, 0.3 * np.median(q[:, 3]))
+                rt = np.maximum(rt, 0.3 * np.median(q[:, 4]))
+                rho_ = np.sqrt(((X - np.interp(s, sc, xc)) / np.interp(s, sc, ra)) ** 2 + ((Y - np.interp(s, sc, yc)) / np.interp(s, sc, rt)) ** 2)
+                far_ = (s > s0 + 0.25 * (s1 - s0)) & (s < s1 - 0.15 * (s1 - s0))
+                square = float((rho_[far_] > 1.18).mean()) if far_.any() else 0.0
+                rt = np.minimum(rt, 1.25 * ra)
+                ra = np.minimum(ra, 1.25 * rt)
+                f = (sc - s0) / max(s1 - s0, 1e-9)
+                bump = 1 + sum(hh * np.exp(-((f - cc) / 0.07) ** 2) for cc, hh in ((0.42, 0.06), (0.72, 0.05)))
+                res.append((ids, r[0:3], ax, a, v, sc, xc, yc, ra * bump, rt * bump, s0, s1, square))
+            return res
+
         def sstep(a0, a1, x):
             q = np.clip((x - a0) / (a1 - a0), 0, 1)
             return q * q * (3 - 2 * q)
 
-        def targets(G, lo=1.7, hi=2.6):
-            N = len(G)
-            tgt, wt = G.copy(), np.zeros(N)
-            hv = np.argmin(np.stack([np.linalg.norm(G - fr[0], axis=1) for fr in HF], 1), 1)
-            for h, (O, e, a, v) in enumerate(HF):
-                on = np.nonzero(hv == h)[0]
-                if not len(on):
-                    continue
-                Lc = G[on] - O
-                s, x, y = Lc @ e, Lc @ a, Lc @ v
-                k = np.zeros(len(on), int)
-                for gx in GX[h]:
-                    if np.isfinite(gx).all():
-                        k += np.interp(s, GS[h], gx) < x
-                for f in np.nonzero(RH == h)[0]:
-                    sel = k == RK[f]
-                    if not sel.any():
-                        continue
-                    nf = int(RN[f])
-                    sf, xf, yf, raf, rtf = RS[f, :nf], RX[f, :nf], RY[f, :nf], RA[f, :nf], RT[f, :nf]
-                    ss, xs, ys = s[sel], x[sel], y[sel]
-                    sc = np.clip(ss, sf[0], sf[-1])
-                    ax, ay = np.interp(sc, sf, xf), np.interp(sc, sf, yf)
-                    Ra, Rt = np.interp(sc, sf, raf), np.interp(sc, sf, rtf)
-                    dx, dy = xs - ax, ys - ay
-                    rho = np.maximum(np.sqrt((dx / Ra) ** 2 + (dy / Rt) ** 2), 1e-6)
-                    ts, tx, ty = ss.copy(), ax + dx / rho, ay + dy / rho
-                    Rc = float(raf[-1])
-                    s0 = sf[-1] - Rc
-                    cap = ss > s0
-                    if cap.any():   # (the tip: half an ellipsoid)
-                        a0, b0 = np.interp(s0, sf, xf), np.interp(s0, sf, yf)
-                        ra0, rt0 = np.interp(s0, sf, raf), np.interp(s0, sf, rtf)
-                        qs, qx, qy = ss[cap] - s0, xs[cap] - a0, ys[cap] - b0
-                        r3 = np.maximum(np.sqrt((qs / Rc) ** 2 + (qx / ra0) ** 2 + (qy / rt0) ** 2), 1e-6)
-                        ts[cap], tx[cap], ty[cap] = s0 + qs / r3, a0 + qx / r3, b0 + qy / r3
-                        rho[cap] = r3
-                    L_ = max(sf[-1] - sf[0], 1e-9)
-                    w = np.clip((ss - sf[0]) / (0.2 * L_), 0, 1) * (1 - sstep(lo, hi, rho))
-                    idx = on[sel]
-                    tgt[idx] = O + np.outer(ts, e) + np.outer(tx, a) + np.outer(ty, v)
-                    wt[idx] = w
+        def pull(G, fr):
+            tgt, wt = G.copy(), np.zeros(len(G))
+            for ids, O, ax, a, v, sc, xc, yc, ra, rt, s0, s1, _ in fr:
+                P = G[ids] - O
+                s, x, y = P @ ax, P @ a, P @ v
+                cx, cy = np.interp(s, sc, xc), np.interp(s, sc, yc)
+                Ra, Rt = np.interp(s, sc, ra), np.interp(s, sc, rt)
+                dx, dy = x - cx, y - cy
+                rho = np.maximum(np.sqrt((dx / Ra) ** 2 + (dy / Rt) ** 2), 1e-6)
+                ts, tx, ty = s.copy(), cx + dx / rho, cy + dy / rho
+                Rc = float(min(np.interp(s1 - 0.1 * (s1 - s0), sc, ra), np.interp(s1 - 0.1 * (s1 - s0), sc, rt)))
+                sk = s1 - Rc
+                cap = s > sk
+                if cap.any():   # (the tip: half an ellipsoid)
+                    a0, b0 = np.interp(sk, sc, xc), np.interp(sk, sc, yc)
+                    ra0, rt0 = np.interp(sk, sc, ra), np.interp(sk, sc, rt)
+                    qs, qx, qy = s[cap] - sk, x[cap] - a0, y[cap] - b0
+                    r3 = np.maximum(np.sqrt((qs / Rc) ** 2 + (qx / ra0) ** 2 + (qy / rt0) ** 2), 1e-6)
+                    ts[cap], tx[cap], ty[cap] = sk + qs / r3, a0 + qx / r3, b0 + qy / r3
+                w = np.clip((s - s0) / (0.2 * max(s1 - s0, 1e-9)), 0, 1)
+                tgt[ids] = O + np.outer(ts, ax) + np.outer(tx, a) + np.outer(ty, v)
+                wt[ids] = w
             return tgt, wt
 
-        bm.verts.ensure_lookup_table()
-        bm.verts.index_update()
-        co = np.array([vv.co[:] for vv in bm.verts], float)
-        _, w0 = targets(to_g(co), 2.0, 3.0)
-        near = set(np.nonzero(w0 > 0)[0].tolist())
+        G0, fing = finger_pieces()
+        # (the boolean's slivers along the cut lines - a fraction of a millimetre wide - collapsed first: pulled round,
+        # such a face turns over and glints)
+        wb0 = float(np.median(RH[:, 17]))
+        if fing and wb0 > 0:
+            on0 = set(int(i) for ids, _, _ in fing for i in ids)
+            sc_ = max(mw.to_scale())
+            short = [ed for ed in bm.edges if (ed.verts[0].index in on0 or ed.verts[1].index in on0)
+                     and ed.calc_length() * sc_ < 0.06 * wb0]
+            if short:
+                bmesh.ops.dissolve_degenerate(bm, dist=0.06 * wb0 / sc_, edges=short)
+                bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+            G0, fing = finger_pieces()
+        sq = {id(x[0]): x[-1] for x in frames_of(G0, fing)}
+        devs = [round(sq.get(id(f_[0]), 0.0), 3) for f_ in fing]
+        ROUND_ENOUGH = float(opt.get("round_enough", 0.15))   # (the share of «corner» points that makes a finger worth it)
+        fing = [f_ for f_, dv_ in zip(fing, devs) if dv_ >= ROUND_ENOUGH]
+        near = set(int(i) for ids, _, _ in fing for i in ids)
         faces = [f for f in bm.faces if any(vv.index in near for vv in f.verts)]
         edges = list({ed for f in faces for ed in f.edges})
-        rmean = float(np.median(RA[RA > 0])) if (RA > 0).any() else 0.01
         Ev = np.array([[ed.verts[0].co[:], ed.verts[1].co[:]] for ed in edges], float).reshape(-1, 2, 3)
         el = float(np.median(np.linalg.norm(to_g(Ev[:, 0]) - to_g(Ev[:, 1]), axis=1))) if len(Ev) else 0.0
-        cuts = int(np.clip(round(el / (0.4 * rmean)) - 1, 0, 3))
+        wb = float(np.median(RH[:, 17]))
+        cuts = int(np.clip(round(el / (0.2 * wb)) - 1, 0, 3)) if wb > 0 else 0
         if cuts and edges:
             bmesh.ops.subdivide_edges(bm, edges=edges, cuts=cuts, use_grid_fill=True)
             bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+        G, fing = finger_pieces() if near else (G0, [])
+        fr = [x for x in frames_of(G, fing) if x[-1] >= ROUND_ENOUGH * 0.7] if fing else []
+        on_f = set(int(i) for x in fr for i in x[0])
+        reg = [f for f in bm.faces if any(vv.index in on_f for vv in f.verts)]
+        n_before = {f: f.normal.copy() for f in reg}   # (to find the faces the pull turned over)
         moved = 0
-        # (pulled, relaxed - the points spread evenly round the fingers, no fold where a mitten's corner went round -,
-        # pulled again, a lighter relax, pulled a last time)
-        for it, (rel, fac) in enumerate(((3, 0.5), (2, 0.3), (0, 0.0))):
+        # (pulled, relaxed - the points spread evenly round the fingers -, pulled again, a lighter relax, pulled last)
+        r1, r2 = (int(x) for x in opt.get("round_relax", "3,2").split(","))
+        for rel, fac in ((r1, 0.5), (r2, 0.3), (0, 0.0)):
             bm.verts.ensure_lookup_table()
-            co = np.array([vv.co[:] for vv in bm.verts], float)
-            G = to_g(co)
-            tg, w = targets(G)
+            G = to_g(np.array([vv.co[:] for vv in bm.verts], float))
+            tg, w = pull(G, fr)
             onv = np.nonzero(w > 0)[0]
             newco = from_g(G[onv] + w[onv, None] * (tg[onv] - G[onv]))
             for i, c in zip(onv.tolist(), newco):
                 bm.verts[i].co = c
             moved = len(onv)
-            if rel and len(onv):
+            if rel and len(onv):   # (relaxed as much as pulled: by the web, where the pull is weak, hardly at all)
                 vs = [bm.verts[i] for i in onv.tolist()]
+                before = np.array([vv.co[:] for vv in vs], float)
                 for _ in range(rel):
                     bmesh.ops.smooth_vert(bm, verts=vs, factor=fac, use_axis_x=True, use_axis_y=True, use_axis_z=True)
-        rnd = {"fingers": int(len(RS)), "edge_cuts": cuts, "moved_vertices": moved}
+                after = np.array([vv.co[:] for vv in vs], float)
+                for vv, b0, a0, wi in zip(vs, before, after, w[onv]):
+                    vv.co = b0 + wi * (a0 - b0)
+        # (a face the pull turned over - a boolean's sliver by a slot's end - straightened: its corners relaxed)
+        flipped = 0
+        for _ in range(4):
+            bm.normal_update()
+            bad = [f for f in reg if f.is_valid and f.normal.dot(n_before[f]) < 0.2]
+            if not bad:
+                break
+            flipped = max(flipped, len(bad))
+            if opt.get("round_unfold", "1") == "0":
+                break
+            vs = list({vv for f in bad for vv in f.verts})
+            bmesh.ops.smooth_vert(bm, verts=vs, factor=0.7, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+        bm.normal_update()
+        left = sum(1 for f in reg if f.is_valid and f.normal.dot(n_before[f]) < 0.2)
+        if opt.get("round_debug"):   # (the turned faces: centre (glTF), a wall or not, the finger's s share)
+            dbg = []
+            for f in reg:
+                if f.is_valid and f.normal.dot(n_before[f]) < 0.2:
+                    c_ = to_g(np.array([f.calc_center_median()[:]]))[0]
+                    dbg.append([*c_, float(f.material_index == slot), float(f.calc_area()), float(len(f.verts))])
+            np.save(opt["round_debug"], np.array(dbg, float).reshape(-1, 6))
+        rnd = {"fingers": len(fr), "pieces_seen": len(devs), "off_round": devs, "edge_cuts": cuts if near else 0, "moved_vertices": moved,
+               "turned_over": flipped, "still_turned": left, "faces": len(reg)}
     walls = [f for f in bm.faces if slot is not None and f.material_index == slot]
     for f in walls:
         f.material_index = keep_mat

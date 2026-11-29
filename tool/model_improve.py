@@ -1979,13 +1979,13 @@ FINGER_JOINTS = ((0.42, 0.06), (0.72, 0.05))   # (the knuckles along a finger fr
 
 
 def finger_rounds(cuts, gap, centre, V, n=24) -> dict:
-    """the fingers between the marked gaps, each as a chain of phalanges: per hand (the gaps grouped by the body's
-    side) its frame - origin O (the webs' middle), e (web -> tips), a (across the fingers), v (palm -> back) - and its
-    gaps' middle lines in it (s, x, y, sorted across); per finger (between two gaps, and one past each outer gap, as wide
-    as the others) its axis and radii sampled from the web to the tip - the width the gaps leave, the thickness the
-    marks give (no more than 1.25 times the width: a mitten's fingers are flat boxes), tapering by an eighth to the tip,
-    a little wider at the knuckles (FINGER_JOINTS); the tip found as the farthest surface point along the axis.
-    All glTF -> arrays for blender_improve.py's rounding"""
+    """what the rounding needs to find the fingers after the cut, per hand (the gaps grouped by the body's side): its
+    frame - O (the webs' middle), e (web -> tips), a (across the fingers), v (palm -> back) -, s_cut (past the farthest
+    web: there the slots part every finger from the next), the band the fingers lie in (across: from a finger's width
+    past the first gap to past the last; through: the marks' thickness and more) and a finger's usual width. The
+    fingers themselves are found in Blender as the pieces of the surface past s_cut (blender_improve.py): each one's
+    axis and thickness from its own points - the rounding only evens out a finger that is there, it guesses none.
+    All glTF -> arrays (rh_*) for blender_improve.py"""
     V = np.asarray(V, float)
     lines = []
     for cut in cuts:
@@ -2001,7 +2001,7 @@ def finger_rounds(cuts, gap, centre, V, n=24) -> dict:
                 break
         else:
             groups.append([ln])
-    hands = []
+    rows = []
     for g in groups:
         e = np.mean([(mid[-1] - mid[0]) / max(np.linalg.norm(mid[-1] - mid[0]), 1e-9) for mid, _, _ in g], 0)
         e /= np.linalg.norm(e)
@@ -2010,58 +2010,14 @@ def finger_rounds(cuts, gap, centre, V, n=24) -> dict:
         v /= np.linalg.norm(v)
         a = np.cross(v, e)
         O = np.mean([mid[0] for mid, _, _ in g], 0)
-        loc = lambda P: np.stack([(P - O) @ e, (P - O) @ a, (P - O) @ v], -1)  # noqa: E731
-        gl = sorted(([loc(mid), th] for mid, th, _ in g), key=lambda q: q[0][:, 1].mean())
-        s_lo = max(q[0][0, 0] for q in gl)
-        s_hi = min(q[0][-1, 0] for q in gl)
-        if s_hi <= s_lo + 1e-6:
-            continue
-        ss = np.linspace(s_lo, s_hi, n)
-
-        def at(q, k):   # (a gap's x or y, its thickness, at the common s)
-            return np.interp(ss, q[0][:, 0], q[0][:, k] if k < 3 else q[1])
-        gx = np.array([at(q, 1) for q in gl])
-        gy = np.array([at(q, 2) for q in gl])
-        gt = np.array([at(q, 3) for q in gl])
-        widths = [gx[k + 1] - gx[k] - gap for k in range(len(gl) - 1)]
-        wbar = float(np.median(np.concatenate(widths))) if widths else float(np.median(gt)) * 0.6
-        fingers = []
-        for k in range(len(gl) + 1):   # (finger k: past gap k-1, before gap k)
-            if 0 < k < len(gl):
-                x, y, w, th = (gx[k - 1] + gx[k]) / 2, (gy[k - 1] + gy[k]) / 2, widths[k - 1], (gt[k - 1] + gt[k]) / 2
-            elif k == 0:
-                x, y, w, th = gx[0] - (wbar + gap) / 2, gy[0], np.full(n, wbar), gt[0]
-            else:
-                x, y, w, th = gx[-1] + (wbar + gap) / 2, gy[-1], np.full(n, wbar), gt[-1]
-            Ra = np.maximum(np.asarray(w, float), 0.2 * wbar) / 2
-            Rt = np.minimum(np.asarray(th, float) / 2, 1.25 * Ra)
-            # the tip: the farthest surface point along e inside this finger's band past the last mark
-            L_ = loc(V)
-            band = (np.abs(L_[:, 1] - x[-1]) < Ra[-1]) & (np.abs(L_[:, 2] - y[-1]) < 1.5 * Rt[-1]) & (L_[:, 0] > ss[-1] - 1e-6)
-            s_tip = float(L_[band, 0].max()) if band.any() else float(ss[-1])
-            s_tip = min(s_tip, ss[-1] + 3 * (ss[-1] - ss[0]))
-            sf = np.r_[ss, s_tip] if s_tip > ss[-1] + 1e-6 else ss.copy()
-            xf, yf = np.r_[x, x[-1]][:len(sf)], np.r_[y, y[-1]][:len(sf)]
-            raf, rtf = np.r_[Ra, Ra[-1]][:len(sf)], np.r_[Rt, Rt[-1]][:len(sf)]
-            f = (sf - sf[0]) / max(sf[-1] - sf[0], 1e-9)
-            prof = 1 - 0.12 * f + sum(h * np.exp(-((f - c) / 0.07) ** 2) for c, h in FINGER_JOINTS)
-            fingers.append({"s": sf, "x": xf, "y": yf, "ra": raf * prof, "rt": rtf * prof})
-        hands.append({"O": O, "e": e, "a": a, "v": v, "gaps_s": ss, "gaps_x": gx, "fingers": fingers})
-    # (flat arrays for the npz: fingers padded to the longest)
-    m = max((len(f["s"]) for h in hands for f in h["fingers"]), default=0)
-    pad = lambda q: np.r_[q, np.full(m - len(q), q[-1])]  # noqa: E731
-    out = {"rh_frame": np.array([[h["O"], h["e"], h["a"], h["v"]] for h in hands], float).reshape(-1, 4, 3),
-           "rh_gs": np.array([h["gaps_s"] for h in hands], float).reshape(len(hands), -1),
-           "rh_gx": [h["gaps_x"] for h in hands],
-           "rf_hand": np.array([i for i, h in enumerate(hands) for _ in h["fingers"]], np.int64),
-           "rf_k": np.array([k for h in hands for k in range(len(h["fingers"]))], np.int64),
-           "rf_n": np.array([len(f["s"]) for h in hands for f in h["fingers"]], np.int64)}
-    for key in ("s", "x", "y", "ra", "rt"):
-        out["rf_" + key] = np.array([pad(f[key]) for h in hands for f in h["fingers"]], float).reshape(-1, m)
-    G = max((len(g) for g in out["rh_gx"]), default=0)   # (gaps per hand padded with +inf: never «below» a vertex)
-    out["rh_gx"] = np.array([np.vstack([g, np.full((G - len(g), g.shape[1]), np.inf)]) for g in out["rh_gx"]], float) \
-        if hands else np.zeros((0, 0, 0))
-    return out
+        loc = [np.stack([(mid - O) @ e, (mid - O) @ a, (mid - O) @ v], -1) for mid, _, _ in g]
+        s_cut = max(q[0, 0] for q in loc) + gap
+        xs = sorted(float(q[:, 1].mean()) for q in loc)
+        wbar = float(np.median(np.diff(xs))) - gap if len(xs) > 1 else float(np.median(np.concatenate([th for _, th, _ in g]))) * 0.8
+        thick = float(np.median(np.concatenate([th for _, th, _ in g])))
+        ym = float(np.mean([q[:, 2].mean() for q in loc]))
+        rows.append([*O, *e, *a, *v, s_cut, xs[0] - 1.6 * wbar, xs[-1] + 1.6 * wbar, ym - 1.5 * thick, ym + 1.5 * thick, wbar])
+    return {"rh": np.asarray(rows, float).reshape(-1, 18)}
 
 
 def finger_cuts_of(st: dict, M) -> tuple:
