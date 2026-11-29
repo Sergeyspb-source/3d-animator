@@ -113,12 +113,18 @@ VIEW_POSE = {
                 "shoulder height. Seen from the side, the near arm points straight at the camera - a short, strongly "
                 "foreshortened arm at shoulder height with the hand towards the viewer - and the far arm points away, "
                 "hidden behind the body. The arms are NOT lowered and do NOT hang along the body.",
+        "hands": "The hands exactly as in the reference: open and flat, the fingers straight and together, the palms "
+                 "facing down, the thumb as there. Do not bend the fingers, do not make a fist, do not turn the wrists.",
+        "hands_side": " Seen from the side the near hand is seen end-on: the flat hand pointing at the camera, "
+                      "fingertips towards the viewer.",
     },
     "character": {
         "back": "It stands in the same relaxed A-pose as in the reference: the arms slightly away from the body, legs "
                 "apart.",
         "side": "It stands in the same relaxed A-pose as in the reference: the arms slightly away from the body, "
                 "angled down, legs apart.",
+        "hands": "The hands and fingers exactly as in the reference: the same finger positions, no fist, the wrists "
+                 "not turned.",
     },
 }
 VIEW_PROMPT = ("Depict the {what} from the attached reference picture, but seen {side}, in an orthographic projection: "
@@ -141,7 +147,9 @@ def build_prompt(obj, category, style_text, view="front", has_style_refs=False, 
             ("character" if category in ("character", "character_t", "creature") else "object")
         size = (f" Keep exactly the aspect ratio and size of the reference picture ({frame[0]}x{frame[1]} pixels), the "
                 "figure as tall in the frame and standing at the same height." if frame else "")
-        pose = VIEW_POSE.get(category, {}).get("back" if view == "back" else "side", "")
+        vp = VIEW_POSE.get(category, {})
+        pose = " ".join(x for x in (vp.get("back" if view == "back" else "side", ""),
+                                    vp.get("hands", "") + (vp.get("hands_side", "") if view != "back" else "")) if x)
         return VIEW_PROMPT.format(what=what, side=VIEW_SIDE[view], frame=size, pose=pose + " " if pose else "")
     parts = []
     if has_subject:
