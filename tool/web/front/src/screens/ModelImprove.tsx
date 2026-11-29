@@ -187,6 +187,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_queued') : r.log || '' });
   };
   const [heads, setHeads] = useState<string[]>(['head_front']);
+  const [headColour, setHeadColour] = useState('model');
   const aiView = async (spec: CloseupSpec) => {   // (a close-up framed in the brush on the model, for an AI)
     if (!m) return;
     const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/codex_view', { category: m.category, stem: m.stem, provider: ai, ...spec });
@@ -199,7 +200,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const runHeads = async () => {
     if (!m || !heads.length) return;
     await savePending();
-    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/codex', { category: m.category, stem: m.stem, views: heads, provider: ai });
+    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/codex', { category: m.category, stem: m.stem, views: heads, provider: ai, color: headColour });
     notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_codex_queued') : r.log || '' });
   };
   const runCodex = async () => {
@@ -335,6 +336,9 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                 {Object.keys(st.codex).filter((v) => v.startsWith('cu')).sort().map((v) => viewRow(v))}
                 <Group gap="sm">{HEAD_VIEWS.map((v) => <Checkbox key={v} size="xs" label={t(LABEL[v])} checked={heads.includes(v)}
                   onChange={(e) => setHeads((d) => (e.currentTarget.checked ? [...d, v] : d.filter((x) => x !== v)))} />)}</Group>
+                <Tooltip label={t('web.imp_cu_col_note')} multiline w={320}>
+                  <SegmentedControl size="xs" fullWidth value={headColour} onChange={setHeadColour} data={[
+                    { value: 'model', label: t('web.imp_cu_col_model') }, { value: 'concept', label: t('web.imp_cu_col_concept') }]} /></Tooltip>
                 <Button variant="default" leftSection={<IconSparkles size={16} />} disabled={!heads.length || (!!aiNow && !aiNow.ok)} onClick={runHeads}>
                   {t('web.imp_heads_btn', heads.length)}</Button>
                 {!!st.brush3d_head && (   // (strokes on the head would paint over an accepted close-up again)

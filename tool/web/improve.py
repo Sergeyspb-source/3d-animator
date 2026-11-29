@@ -126,6 +126,7 @@ def codex_task(p: dict) -> Task:
     cat, stem = p.get("category") or "", p.get("stem") or ""
     views = [v for v in (p.get("views") or []) if v in MI.VIEWS]
     provider = "openrouter" if p.get("provider") == "openrouter" else "codex"
+    colour = "concept" if p.get("color") == "concept" else "model"
 
     def run(task):
         cfg, d = _draft(cat, stem)
@@ -135,7 +136,7 @@ def codex_task(p: dict) -> Task:
         heads = [v for v in views if v in MI.HEAD_VIEWS]   # (the head close up: its own render, prompt and cut)
         r = MI.codex_sides(cat, stem, cfg, d, sides, log=say, provider=provider) if sides else {}
         if heads:
-            r.update(MI.codex_head(cat, stem, cfg, d, heads, log=say, provider=provider))
+            r.update(MI.codex_head(cat, stem, cfg, d, heads, log=say, provider=provider, colour=colour))
         return {"category": cat, "stem": stem, "codex": r}
     return Task("improve_codex", f"{'OpenRouter' if provider == 'openrouter' else 'ChatGPT'} · {stem}", run, gpu=False,
                 meta={"category": cat, "stem": stem})
@@ -145,7 +146,8 @@ def closeup_task(p: dict) -> Task:
     """a close-up framed in the brush on the model, repainted by an AI (model_improve.codex_closeup)"""
     cat, stem = p.get("category") or "", p.get("stem") or ""
     provider = "openrouter" if p.get("provider") == "openrouter" else "codex"
-    spec = {"dir": p["dir"], "c": p["c"], "size": float(p["size"]), "task": p.get("task") or "light", "text": p.get("text") or ""}
+    spec = {"dir": p["dir"], "c": p["c"], "size": float(p["size"]), "task": p.get("task") or "light", "text": p.get("text") or "",
+            "color": "concept" if p.get("color") == "concept" else "model"}
 
     def run(task):
         cfg, d = _draft(cat, stem)

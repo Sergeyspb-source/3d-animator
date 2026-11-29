@@ -105,7 +105,7 @@ varying float vBlendS;
 
 // (a close-up framed here for an AI: the view's direction towards the camera, its middle, the frame's side - all in
 // the model's own units; model_improve.codex_closeup)
-export interface CloseupSpec { dir: number[]; c: number[]; size: number; task: string; text?: string }
+export interface CloseupSpec { dir: number[]; c: number[]; size: number; task: string; text?: string; color?: string }
 export default function ModelPaint({ url, strokes: initial, onSave, onClose, pending, drop, onAiView }: {
   url: string; strokes: Stroke3D[]; onSave: (s: Stroke3D[]) => Promise<void> | void; onClose: () => void;
   onAiView?: (spec: CloseupSpec) => Promise<void> | void;
@@ -743,6 +743,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
   const [aiOpen, setAiOpen] = useState(false);
   const [aiTask, setAiTask] = useState('fingers');
   const [aiText, setAiText] = useState('');
+  const [aiColour, setAiColour] = useState('model');
   const [aiBusy, setAiBusy] = useState(false);
   const sendAi = async () => {
     const c = ctx.current; if (!c || !onAiView) return;
@@ -754,7 +755,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
     setAiBusy(true);
     try {
       if (dirty) await save();
-      await onAiView({ dir: [dv.x, dv.y, dv.z], c: [tg.x, tg.y, tg.z], size, task: aiTask, text: aiTask === 'custom' ? aiText : '' });
+      await onAiView({ dir: [dv.x, dv.y, dv.z], c: [tg.x, tg.y, tg.z], size, task: aiTask, text: aiTask === 'custom' ? aiText : '', color: aiColour });
       setAiOpen(false);
     } finally { setAiBusy(false); }
   };
@@ -798,6 +799,9 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
               { value: 'fingers', label: t('web.imp_cu_fingers') }, { value: 'light', label: t('web.imp_cu_light') },
               { value: 'dark', label: t('web.imp_cu_dark') }, { value: 'custom', label: t('web.imp_cu_custom') }]} />
             {aiTask === 'custom' && <TextInput size="xs" value={aiText} onChange={(e) => setAiText(e.currentTarget.value)} placeholder={t('web.imp_cu_custom_ph')} />}
+            <Tooltip label={t('web.imp_cu_col_note')} multiline w={320}>
+              <SegmentedControl size="xs" fullWidth value={aiColour} onChange={setAiColour} data={[
+                { value: 'model', label: t('web.imp_cu_col_model') }, { value: 'concept', label: t('web.imp_cu_col_concept') }]} /></Tooltip>
             <Button size="compact-sm" leftSection={<IconSparkles size={14} />} loading={aiBusy} disabled={aiTask === 'custom' && !aiText.trim()} onClick={sendAi}>{t('web.imp_cu_send')}</Button>
           </Stack></Popover.Dropdown></Popover>}
         <Tooltip label={t('web.imp_p3_clear_tip')} multiline w={280}>

@@ -13,7 +13,7 @@ blender -b --factory-startup -P blender_improve.py -- <in.glb> <out> [bake=<dens
         or the -X half (neg); the mirrored half takes the kept half's UVs, so its texture (and normal map) too
   -> <out> GLB (its pictures as they were, the baked normal map added)
 blender ... -- <in.glb> <prefix> render=back,left,right,top [w=864] [h=1152]
-                                  render=head_front,head_left,... frame=<x,y,z (glTF),side>
+                                  render=head_front,head_left,... frame=<x,y,z (glTF),side> [shape=1: also <prefix>_<view>_shape.png, grey]
   (E) the model in EEVEE under Blender's courtyard light, orthographic, framed by its own bounds like the app's
   previews -> <prefix>_<view>.png
 Prints IMPROVE_OK {json} at the end."""
@@ -123,6 +123,17 @@ if "render" in opt:
         cam.data.clip_end = 100
         sc.render.filepath = f"{out}_{view}.png"
         bpy.ops.render.render(write_still=True)
+        if "shape" in opt:   # (the same view, the shape alone: plain grey - where the surface really has a feature)
+            if "shape_mat" not in bpy.data.materials:
+                gm = bpy.data.materials.new("shape_mat")
+                gm.use_nodes = True
+                gb = next(n for n in gm.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+                gb.inputs["Base Color"].default_value = (0.55, 0.55, 0.55, 1)
+                gb.inputs["Roughness"].default_value = 0.7
+            bpy.context.view_layer.material_override = bpy.data.materials["shape_mat"]
+            sc.render.filepath = f"{out}_{view}_shape.png"
+            bpy.ops.render.render(write_still=True)
+            bpy.context.view_layer.material_override = None
         done.append(view)
     print("IMPROVE_OK" + json.dumps({"rendered": done, "seconds": round(time.time() - t0, 1)}))
     raise SystemExit(0)

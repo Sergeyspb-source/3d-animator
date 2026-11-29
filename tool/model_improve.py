@@ -1980,7 +1980,10 @@ def codex_sides(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, lo
 HEAD_SIDE = {"head_front": "from the front", "head_left": "from its own left side (the face looks to the left edge)",
              "head_right": "from its own right side (the face looks to the right edge)", "head_back": "from behind"}
 HEAD_PROMPT = ("The FIRST attached picture is a close-up render of a 3D game character's head, seen {side}. The SECOND "
-               "attached picture is the character's concept art, its head seen from the front.\n"
+               "attached picture is the character's concept art, its head seen from the front. The THIRD attached "
+               "picture is the first one's shape alone, plain grey, the same camera: paint each feature only where that "
+               "shape has it (a brow, an eye, a nostril the render's colours carry where the shape has none: plain skin "
+               "there).\n"
                "Repaint the first picture so the head matches the concept art exactly: the skin and its colour, the "
                "eyes with their lids and lashes, the brows, the nose, the lips, the ears, the hair - crisp, clean and "
                "natural where the render has them smudged, doubled or blotchy. Keep the first picture's silhouette, "
@@ -2019,7 +2022,8 @@ def head_cam(view, c, size, W):
     return (s, W / 2 - s * float(c @ r), W / 2 + s * float(c @ u))
 
 
-def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log=None, provider: str = "codex") -> dict:
+def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log=None, provider: str = "codex",
+               colour: str = "model") -> dict:
     """the head close up from each side asked - the draft as it is now, rendered square (its camera known), repainted
     by an AI after the front picture's head -> state["codex"][head_*] = {path, render, cam, accepted: False}"""
     import refgen as RF
@@ -2062,14 +2066,15 @@ def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log
     im.crop((int(px - half), int(py - half), int(px + half), int(py + half))).save(ref)
     cb = (float(c[0]), float(c[1]), float(c[2]))
     blender(cfg, [clean, d / "codex_head", f"render={','.join(views)}", f"w={W}", f"h={W}",
-                  f"frame={cb[0]},{cb[1]},{cb[2]},{size}"])
+                  f"frame={cb[0]},{cb[1]},{cb[2]},{size}", "shape=1"])
+    Mclean = load(clean)
     out = {}
     for v in views:
         t = time.time()
         say(f"Codex {v}")
         png = d / f"codex_{v}.png"
         try:
-            prompt, srcs = HEAD_PROMPT.format(side=HEAD_SIDE[v]), [d / f"codex_head_{v}.png", ref]
+            prompt, srcs = HEAD_PROMPT.format(side=HEAD_SIDE[v]), [d / f"codex_head_{v}.png", ref, d / f"codex_head_{v}_shape.png"]
             if provider == "openrouter":
                 RF.openrouter_image(cfg.get("openrouter_key", ""), cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image"),
                                     prompt, srcs, png, aspect="1:1")
@@ -2077,6 +2082,9 @@ def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log
             else:
                 RF.codex_image(prompt, srcs, png, timeout=900)
                 RF.fit_frame(png, (W, W))
+            if colour == "model":   # (the AI's detail on the model's own colour)
+                unlit, cov = unlit_view(Mclean, v, head_cam(v, c, size, W), W)
+                keep_model_colour(png, unlit, cov)
             st.setdefault("codex", {})[v] = {"path": str(png), "render": str(d / f"codex_head_{v}.png"), "accepted": False,
                                              "seconds": round(time.time() - t, 1), "provider": provider,
                                              "cam": [float(x) for x in head_cam(v, c, size, W)]}
@@ -2088,18 +2096,45 @@ def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log
 
 
 CU_TASKS = {
-    "fingers": ("Repaint the hands and the fingers: each finger clearly apart, natural skin creases at the knuckles, a "
-                "neat fingernail on every fingertip (the nail plate with its cuticle), the skin's colour and pattern of "
-                "the concept art. "),
+    "fingers": ("Repaint the hands and the fingers: each finger clearly apart, natural skin creases at the knuckles, "
+                "a neat fingernail (the nail plate with its cuticle) on the end of every finger's and the thumb's upper "
+                "side that the camera sees - the model has no nails of its own, paint them there; none on a palm, on "
+                "the fingers' pads, on the back of the hand or halfway along a finger - and the concept art's skin "
+                "pattern. "),
     "light": ("Repaint the skin so pale, white or bleached patches take the colour and the pattern of the skin round "
               "them (the concept art's skin tone); nothing else changes. "),
     "dark": ("Lighten the dark, shadowed patches of skin (under the chin, in the armpits, in the creases) to the "
              "brightness and the colour of the skin round them, keeping the skin's pattern; nothing else changes. "),
 }
-CU_PROMPT = ("The FIRST attached picture is a close-up render of a part of a 3D game character. The SECOND attached "
-             "picture is the character's concept art.\n{task}Keep the first picture's silhouette, every outline, the "
-             "camera, the framing and the picture size exactly as they are; paint every part where the render has it. "
+CU_PROMPT = ("The FIRST attached picture is a close-up render of a part of a 3D game character, seen {side}. The SECOND "
+             "attached picture is the same part on the character's concept art. The THIRD attached picture is the "
+             "first one's shape alone, plain grey, the same camera.\n{task}Keep the first picture's silhouette, every "
+             "outline, the camera, the framing and the picture size exactly as they are. The THIRD picture shows where "
+             "the surface really is (a fingertip, the back of a hand, a palm, a brow ridge): the render's colours may "
+             "carry mistakes - a fingernail on the back of a hand, on a palm or halfway along a finger, a doubled brow, "
+             "an eye or a nostril where the shape has none - paint plain skin there. "
              "Even flat light: no shadows, no highlights. The background stays plain flat grey. No text.")
+
+
+def view_side(d) -> str:
+    """where a close-up looks from, in words, for an AI (the character upright, facing +Z, T-posed: the palms face
+    down - from below a hand shows its palm and its fingers' pads, the nails are on the other side)"""
+    d = np.asarray(d, float) / max(float(np.linalg.norm(d)), 1e-9)
+    parts = []
+    if d[1] < -0.35:
+        parts.append("from below (the camera under it: a T-posed hand shows its palm and the fingers' pads here, "
+                     "with no fingernails - the nails are on the fingers' upper side; under the chin, the armpits)")
+    elif d[1] > 0.35:
+        parts.append("from above (a T-posed hand shows its back here: a fingernail on each fingertip)")
+    if d[2] > 0.35:
+        parts.append("from the character's front")
+    elif d[2] < -0.35:
+        parts.append("from behind the character")
+    if d[0] > 0.35:
+        parts.append("from the character's own left side")
+    elif d[0] < -0.35:
+        parts.append("from the character's own right side")
+    return ", ".join(parts) or "from the front"
 
 
 def view_frame(d_, c, size, W):
@@ -2109,6 +2144,67 @@ def view_frame(d_, c, size, W):
     s = W / size
     c = np.asarray(c, float)
     return (d, r, u), (s, W / 2 - s * float(c @ r), W / 2 + s * float(c @ u))
+
+
+def unlit_view(M, view, cam, W):
+    """the model drawn with its texture alone (no light) by a close-up's camera -> (rgb float (W, W, 3), covered)"""
+    P2, z = project_pts(M["V"], view, cam)
+    fid, bary, _ = raster(P2, M["F"], W, W, z=z)
+    ok = fid >= 0
+    uv = (M["UV"][M["F"][fid[ok]]] * bary[ok][..., None].astype(np.float64)).sum(1)
+    H0, W0 = M["tex"].shape[:2]
+    img = np.zeros((W, W, 3), np.float32)
+    img[ok] = sample(M["tex"].astype(np.float32), np.stack([uv[:, 0] * W0, uv[:, 1] * H0], 1))
+    return img, ok
+
+
+def keep_model_colour(png: Path, unlit, covered):
+    """an AI's close-up on the model's own colour: inside the model's outline its broad colour (Lab; a median over
+    about 1/18 of the side, then smoothed - small things such as a stray nail on the model do not come back, the
+    background does not bleed in) replaced by the model's unlit one - only the AI's detail (nails, creases, pores) is
+    kept, so a close-up sits in the colour of everything round it. The AI's own picture kept as <png>_raw.png"""
+    from scipy.ndimage import distance_transform_edt, gaussian_filter, median_filter, zoom
+    im = Image.open(png).convert("RGB")
+    im.save(png.with_name(png.stem + "_raw.png"))
+    a = np.asarray(im).astype(np.float32)
+    W = a.shape[0]
+    k = 8
+    _, (iy, ix) = distance_transform_edt(~covered, return_indices=True)
+
+    def low(x):
+        x = x[iy, ix]   # (outside the outline: the nearest colour inside)
+        n = W // k
+        s = x[:n * k, :n * k].reshape(n, k, n, k, 3).mean((1, 3))
+        s = gaussian_filter(median_filter(s, size=(7, 7, 1)), (1.5, 1.5, 0))
+        return zoom(s, (W / n, W / n, 1), order=1)[:W, :W]
+    La = lab(a.reshape(-1, 3)).reshape(a.shape)
+    Lm = lab(unlit.reshape(-1, 3).clip(0, 255)).reshape(a.shape)
+    out = La - low(La) + low(Lm)
+    res = a.copy()
+    res[covered] = rgb(out[covered].reshape(-1, 3)).reshape(-1, 3)
+    Image.fromarray(res.clip(0, 255).astype(np.uint8)).save(png)
+
+
+def ref_cut(d: Path, st: dict, base: Path, front: str, c, size, M, out: Path, dview=None) -> str:
+    """the concept's front picture cut round a place (its middle c, a side of size in the model's units) as the front
+    camera draws it; the whole picture when the place is not on it or looked at from behind"""
+    camf, _, _ = fitted(d, st, base, "front", front, M)
+    (px, py), = project_pts(np.asarray([c], float), "front", camf)[0]
+    half = size * camf[0] * 0.6
+    im = Image.open(front).convert("RGB")
+    W, H = im.size
+    if dview is not None and float(np.asarray(dview, float)[2]) < -0.35 or not (0 <= px < W and 0 <= py < H):
+        return front
+    a = np.asarray(im)
+    bg = tuple(int(x) for x in np.median(np.concatenate([a[0], a[-1], a[:, 0], a[:, -1]]), 0))
+    x0, y0, side = int(px - half), int(py - half), int(2 * half)
+    cut = Image.new("RGB", (side, side), bg)   # (past the picture's edge: its own background, not black)
+    cut.paste(im.crop((max(x0, 0), max(y0, 0), min(x0 + side, W), min(y0 + side, H))), (max(-x0, 0), max(-y0, 0)))
+    im = cut
+    if im.width < 768:   # (a small place on the picture: enlarged, so the AI sees its pattern)
+        im = im.resize((768, 768), Image.LANCZOS)
+    im.save(out)
+    return str(out)
 
 
 def codex_closeup(cat: str, stem: str, cfg: dict, draft_dir: Path, spec: dict, log=None, provider: str = "codex") -> dict:
@@ -2148,22 +2244,28 @@ def codex_closeup(cat: str, stem: str, cfg: dict, draft_dir: Path, spec: dict, l
             skin_warp=skin_warp_of(d, st, base))
     c = np.asarray(spec["c"], float)
     free = ",".join(f"{x:.6f}" for x in (*dv, *r, *u, *c, float(spec["size"])))
-    blender(cfg, [clean, d / f"codex_{name}_src", "render=free", f"w={W}", f"h={W}", f"free={free}"])
+    blender(cfg, [clean, d / f"codex_{name}_src", "render=free", f"w={W}", f"h={W}", f"free={free}", "shape=1"])
     src = d / f"codex_{name}_src_free.png"
+    shape = d / f"codex_{name}_src_free_shape.png"
     task = spec.get("task") or "light"
     text = CU_TASKS.get(task) or (str(spec.get("text") or "").strip()[:600] + " ")
     png = d / f"codex_{name}.png"
     t0 = time.time()
     say(f"Codex {name}")
-    prompt, srcs = CU_PROMPT.format(task=text), [src, front]
+    ref = ref_cut(d, st, base, front, c, float(spec["size"]), Mb, d / f"codex_{name}_ref.png", dv)
+    prompt, srcs = CU_PROMPT.format(task=text, side=view_side(dv)), [src, ref, shape]
     if provider == "openrouter":
         RF.openrouter_image(cfg.get("openrouter_key", ""), cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image"),
                             prompt, srcs, png, aspect="1:1")
     else:
         RF.codex_image(prompt, srcs, png, timeout=900)
     RF.fit_frame(png, (W, W))
+    colour = spec.get("color") or "model"
+    if colour == "model":   # (the AI's detail on the model's own colour: no patch of another shade)
+        unlit, cov = unlit_view(load(clean), name, cam, W)
+        keep_model_colour(png, unlit, cov)
     st = load_state(d)
-    st.setdefault("codex", {})[name] = {"path": str(png), "render": str(src), "accepted": False, "provider": provider,
+    st.setdefault("codex", {})[name] = {"path": str(png), "render": str(src), "accepted": False, "provider": provider, "color": colour,
                                         "seconds": round(time.time() - t0, 1), "cam": [float(x) for x in cam],
                                         "dir": [float(x) for x in dv], "task": task, "text": spec.get("text") or ""}
     save_state(d, st)
