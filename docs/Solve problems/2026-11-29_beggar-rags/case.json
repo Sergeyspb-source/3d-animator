@@ -1,0 +1,65 @@
+{
+  "id": "2026-11-29_beggar-rags",
+  "title_ru": "Как одеть нищего гоблина в лохмотья?",
+  "title_en": "How do you dress a beggar goblin in rags?",
+  "hook_ru": "Чтобы одежда выглядела рваной, её пришлось сначала сшить целой, а потом порвать: вынуть куски ткани и закрыть края дыр.",
+  "status": "solved",
+  "date": "2026-11-29",
+  "sessions": [{"name": "Одежда магов и пояса (ветка, запущенная координатором)", "id": "local_1013af94"},
+               {"name": "Правки проекта (координатор)", "id": "local_e34b3455"}],
+  "commits": ["COMMIT"],
+  "tags": ["clothes", "armour", "godot", "goblin"],
+  "video": {
+    "potential": 4,
+    "why_ru": "Наглядная задача (научить редактор рвать одежду), шесть концептов против результата, зрелищный провал: заплатка ушла под ткань, торчат одни стежки.",
+    "wow_moment_ru": "Над тканью видны только стежки заплатки, а после исправления гоблин бежит в целой нашитой заплатке и рваном подоле.",
+    "length_seconds": 85,
+    "thumbnail": {"image": "src/hero.png", "text_ru": "ЛОХМОТЬЯ ПО КОДУ"}
+  },
+  "numbers": [
+    {"what_ru": "Фасонов «Туники»", "before": 7, "after": 11, "unit_ru": "фасонов", "better": "higher",
+     "measured_on": "", "run": null, "note_ru": "лохмотья, повязка на грудь, рваная юбка, набедренная повязка"},
+    {"what_ru": "Фасонов пояса", "before": 3, "after": 4, "unit_ru": "фасонов", "better": "higher",
+     "measured_on": "", "run": null, "note_ru": "верёвка в два оборота с кистями"},
+    {"what_ru": "Точек заплатки на груди под тканью", "before": 24, "after": 0, "unit_ru": "из 169", "better": "lower",
+     "measured_on": "гоблинша, повязка на грудь", "run": null, "note_ru": "до 28 мм под тканью; после — на сильном изгибе заплаток нет"},
+    {"what_ru": "Кожа сквозь вещь в худшем клипе (бег)", "before": 10.4, "after": 7.0, "unit_ru": "%", "better": "lower",
+     "measured_on": "гоблинша, «Проверка» Blender, 12 клипов", "run": null, "note_ru": "было — обычная рубаха без рукавов той же длины; рваная юбка 3,4 %, повязка 0,9 %"}
+  ],
+  "media": [
+    {"file": "img/01_concept_vs_result.jpg", "clean": null, "kind": "render", "role": "result",
+     "pair": null, "caption_ru": "Концепты №31–36 и результат в редакторе"},
+    {"file": "img/02_godot_motion.jpg", "clean": "src/hero.png", "kind": "render", "role": "result",
+     "pair": null, "caption_ru": "Примерочная Godot: покой, ходьба спереди и сзади, бег, удар"},
+    {"file": "img/03_details.jpg", "clean": null, "kind": "screenshot", "role": "context",
+     "pair": null, "caption_ru": "Узел и два витка верёвки, кисть, прорезь в подоле, заплатки"},
+    {"file": "img/04_patch_fix.jpg", "clean": null, "kind": "screenshot", "role": "attempt",
+     "pair": "patch", "caption_ru": "Заплатка ушла под ткань на груди; после — лежит поверх"}
+  ],
+  "models": [
+    {"role": "after", "path": "work/rag_clothes/export/character/women_young_no_segment_no_rig/clothes/tunic_rags_rg.glb",
+     "label_ru": "Лохмотья на одно плечо (гоблинша)", "height_m": null, "front_yaw_deg": 0, "quirks_ru": "надевается на скелет гоблинши"},
+    {"role": "after", "path": "work/rag_clothes/export/character/women_young_no_segment_no_rig/clothes/tunic_ragskirt_rg.glb",
+     "label_ru": "Рваная юбка (гоблинша)", "height_m": null, "front_yaw_deg": 0, "quirks_ru": "надевается на скелет гоблинши"}
+  ],
+  "beats": [
+    {"n": 1, "seconds": 9, "say_ru": "Пользователь прислал шесть рисунков маленьких гоблинов в лохмотьях: ткань на одно плечо, рваный подол, дыры, заплатки, верёвка вместо ремня.",
+     "sub_ru": "Концепты №31–36", "show": ["img/01_concept_vs_result.jpg"]},
+    {"n": 2, "seconds": 7, "say_ru": "А редактор одежды умел шить только опрятное: рубаха на оба плеча, ровный подшитый подол.",
+     "sub_ru": "Было: только целая одежда", "show": ["app:Экипировка → Мастерская → Туника"]},
+    {"n": 3, "seconds": 10, "say_ru": "Мы научили его рвать. Ткань строится по телу как обычно, потом с одного плеча срезается наискосок, а подол рвётся на языки разной длины.",
+     "sub_ru": "Отрез через плечо, подол языками", "show": ["diagram:кожа → ткань → отрез → подол → дыры → заплатки"]},
+    {"n": 4, "seconds": 11, "say_ru": "Самое хитрое — дыры. Ткань толстая, у неё лицо и изнанка. Если просто вынуть кусок, внутри пустота, как в разрезанной коробке. Поэтому край дыры закрывается стенкой.",
+     "sub_ru": "Дыра + стенка по краю", "show": ["img/03_details.jpg"]},
+    {"n": 5, "seconds": 12, "say_ru": "Первая заплатка на груди гоблинши почти целиком ушла под ткань, снаружи остались одни стежки. На изгибе треугольники ткани смотрели куда попало.",
+     "sub_ru": "24 из 169 точек под тканью", "show": ["img/04_patch_fix.jpg"]},
+    {"n": 6, "seconds": 9, "say_ru": "Теперь заплатка кладётся по гладкому направлению самой ткани и не попадает на сильные изгибы.",
+     "sub_ru": "0 точек под тканью", "show": ["img/04_patch_fix.jpg"]},
+    {"n": 7, "seconds": 8, "say_ru": "И вот гоблин в лохмотьях бежит по примерочной, а рваный подол болтается у него на ногах.",
+     "sub_ru": "Godot: ходьба, бег, удар", "show": ["img/02_godot_motion.jpg"]}
+  ],
+  "reproduce_in_app": ["Экипировка → Мастерская → Туника → «Лохмотья на одно плечо (нищий)»", "Ползунки «Дыры», «Заплатки»",
+                       "Пояс → «Верёвка в два оборота с кистями»", "Сгенерировать, затем кнопка «Godot» — примерочная"],
+  "regenerate": ["node work/wear_test/ui/mage/ag_gen.mjs 7877 work/rag_clothes/specs/rg_girl.json work/rag_clothes/shots/gen_girl",
+                 "python work/rag_clothes/godot_set.py women_young_no_segment_no_rig girl_rags tunic_rags_rg+belt_cord_rg"]
+}

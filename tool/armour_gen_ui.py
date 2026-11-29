@@ -159,10 +159,11 @@ SHIELDS = ("round", "kite", "heater", "tower", "scutum")
 SHEATHS = ("scabbard", "dagger", "quiver", "quiver_hip")
 CLOTHS = ("cloth_fitted", "cloth_shirt", "cloth_aketon", "cloth_gambeson", "cloth_doublet", "cloth_voider", "cloth_vest", "cloth_braies", "cloth_braies_long",
           "cloth_coif")
-TUNICS = ("tunic_shirt", "tunic_short", "tunic_sleeveless", "tunic_long", "tunic_rolled", "tunic_layered", "tunic_dagged")   # (everyday clothes: armour_gen_editor TUNICS...)
+TUNICS = ("tunic_shirt", "tunic_short", "tunic_sleeveless", "tunic_long", "tunic_rolled", "tunic_layered", "tunic_dagged",
+          "tunic_rags", "tunic_wrap", "tunic_ragskirt", "tunic_loincloth")   # (everyday clothes: armour_gen_editor TUNICS...)
 VESTS = ("vest_embroidered", "vest_buttons", "vest_long")
 APRONS = ("apron_smith", "apron_leather", "apron_potter", "apron_waist")
-BELTS = ("belt_buckle", "belt_sash", "belt_rope")
+BELTS = ("belt_buckle", "belt_sash", "belt_rope", "belt_cord")
 HOODS = ("hood_capelet", "hood_pointed", "hood_scarf", "hood_cowl")
 WRAPS = ("wraps_cross", "wraps_short", "wraps_arm")
 STYLE_LAYER = {"wraps_arm": 1.4}   # a style worn on another layer than its kind's (the editor's STYLE_LAYER): forearm wraps over a sleeve

@@ -3004,6 +3004,19 @@ const TUNICS = {
   dagged: { slit: .07, points: { n: 12, depth: .1, phase: 0 }, ramp: .45, legRide: { shin: .8, back: .55 },
     slits: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((k) => [k * 30, .42, 1.6]),
     layers: [{ up: .38, mat: 'cloth2', points: { n: 8, depth: .14, phase: 0 }, slits: [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [k * 45, .55, 1.8]) }] },
+  // a beggar's (2026-11-29, the user's sheets #31-#36 - the poor in a world ruled by strength; tried on the goblin boy and
+  // girl): #31, #35 a sleeveless rag over the left shoulder knotted there (the right one bare), its edges torn, no hems,
+  // its skirt torn into tongues and strips, a shorter torn layer over it; holes and patches: tn_holes, tn_patches
+  rags: { oneShoulder: 'R', knot: true, raw: true, noSleeve: true, tatter: 1, ramp: .35,
+    slits: [[90, .45, 4], [-90, .45, 4], [25, .3, 1], [140, .35, 1], [205, .28, 1], [250, .32, 1], [325, .26, 1]],
+    layers: [{ up: .45, tatter: .8, ragged: .4, slits: [[90, .5, 5], [-90, .5, 5], [60, .35, 1], [170, .3, 1], [235, .35, 1], [300, .3, 1]] }] },
+  // #32, #33 a short top: a rag over the left shoulder and the chest knotted there, the midriff bare (a rag skirt under it)
+  wrap: { oneShoulder: 'R', knot: true, raw: true, noSleeve: true, crop: .52 },
+  // #32, #33 a rag skirt alone: from a band at the waist, torn into tongues and strips, a torn layer of the second cloth
+  ragskirt: { skirtTop: .3, noSleeve: true, tatter: 1, ramp: .3, slits: [[90, .5, 3], [-90, .5, 3], [30, .35, 1], [150, .4, 1], [215, .3, 1], [300, .38, 1]],
+    layers: [{ up: .42, mat: 'cloth2', tatter: .8, ragged: .5, slits: [[90, .5, 4], [-90, .5, 4], [110, .3, 1], [250, .35, 1]] }] },
+  // #36 a loincloth: a band round the hips, a flap before and one behind, the sides open up to the band
+  loincloth: { skirtTop: .2, noSleeve: true, tatter: .6, ramp: .25, slits: [[90, 1, 36], [-90, 1, 36]] },
 };
 const VESTS = {
   embroidered: { open: true, vNeck: 16, border: true, slits: [[90, .55, 7], [-90, .55, 7]] },
@@ -3074,7 +3087,8 @@ function clothSkirt(acc, cols, closed, t0, o) {
     const sv = (k / NV) ** 1.6, row = [];
     for (const c of cols) {
       const Po = vx(c.o), Pn = vx(c.n), a = angOfP(Po), t0j = torsoT(Po);
-      const hem = t0 + (o.ragged ? o.ragged * .06 * jagAt(relF(a) / TAU, 26) : 0) - (o.points ? pointsAt(o.points, relF(a)) : 0) - cornerAt(a), t = t0j + (hem - t0j) * sv;   // (o.points: a hem cut to big points)
+      const hem = t0 + (o.ragged ? o.ragged * .06 * jagAt(relF(a) / TAU, 26) : 0) - (o.points ? pointsAt(o.points, relF(a)) : 0) - cornerAt(a)
+        - (o.tatter ? o.tatter * (.26 * jagAt(relF(a) / TAU + .03, 11, 41) ** 1.3 + .07 * jagAt(relF(a) / TAU + .01, 23, 43)) : 0), t = t0j + (hem - t0j) * sv;   // (o.points: a hem cut to big points; o.tatter: torn into tongues of their own lengths - a rag)
       const r0 = Po.clone().sub(tl.axis(t0j)).addScaledVector(tl.u, -Po.clone().sub(tl.axis(t0j)).dot(tl.u)).length(), th = Po.distanceTo(Pn);
       // (pleats: out only, more going down, fourteen round)
       const rh = Math.max(r0, hullAt(t, a) + gap), e = smooth(0, o.ramp ?? .3, sv);   // (o.ramp: a long coat's skirt eases out over half its length)
@@ -3188,7 +3202,20 @@ function clothPiece(p, o) {
     for (const [kk, c] of ec) if (c === 1) for (const v of kk.split(',')) { const t = torsoT(S0.pos[+v]); if (t < .45) bt.push(t); }
     bt.sort((x, y) => x - y); if (bt.length) tcut = Math.max(tcut, bt[Math.floor(.97 * (bt.length - 1))] + .015);
   }
+  if (o.crop) tcut = Math.max(tcut, o.crop);   // (a short top: its bottom edge so high up the torso, no skirt - the midriff bare)
+  const sTop = o.skirtTop ? Math.max(o.skirtTop, tcut + .06) : 0;   // (a skirt alone: its band from the bottom edge up to here)
   const { NJ, HJ2, neckR, neckF } = neckLine();
+  // (o.oneShoulder 'L' / 'R': that shoulder bare, the cloth over the other one - a beggar's rag: its edge from by the
+  // neck's foot down across the chest and the back to under the bare arm, frayed with o.ragged; > 0 kept)
+  const shoulderF = (() => {
+    const sd = o.oneShoulder, JA = sd && joint('arm_' + sd); if (!JA || !NJ) return null;
+    const X = new V3(sd === 'L' ? 1 : -1, 0, 0); X.addScaledVector(tl.u, -X.dot(tl.u)).normalize();
+    const sOf = (v) => v.clone().sub(tl.a).dot(X), yOf = (v) => v.clone().sub(tl.a).dot(tl.u);
+    const A = [sOf(NJ) + .6 * neckR, yOf(NJ)], B = [sOf(JA) + .02 * H, yOf(JA) - (o.pitDrop ?? .1) * H];
+    const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy), nx = dy / L, ny = -dx / L, rg = o.ragged || 0;
+    return (v) => { const s = sOf(v) - A[0], y = yOf(v) - A[1], al = (s * dx + y * dy) / L;
+      return s * nx + y * ny + (rg ? rg * MM(10) * (jagAt(al / (MM(30) * 64), 64, 33) - .5) : 0); };
+  })();
   const fr2 = fronts.filter((v) => neckF(v) > 0), tFront = fr2.length ? Math.max(...fr2.map(torsoT)) : fronts.length ? Math.max(...fronts.map(torsoT)) : .9;   // (below the neckline)
   const slitW = (t) => D(2.5) + D(5) * smooth(tFront - o.slit, tFront + .02, t);
   const vW = (t) => (o.front || 0) + D(o.vNeck || 0) * smooth(tFront - .32, tFront, t);
@@ -3200,6 +3227,8 @@ function clothPiece(p, o) {
     const d = v.clone().sub(tl.a), tt = d.dot(tl.u), t = tt / tl.len; d.addScaledVector(tl.u, -tt);
     const R = Math.max(d.length(), MM(20)), r = Math.abs(relF(v));
     let f = Math.min((t - tcut) * tl.len, neckF(v));
+    if (shoulderF) f = Math.min(f, shoulderF(v));
+    if (sTop) f = Math.min(f, (sTop - t) * tl.len);   // (a skirt alone: the torso's skin from its waistband down)
     if (o.front || o.vNeck) f = Math.min(f, (r - vW(t)) * R);
     if (o.slit) f = Math.min(f, Math.max((r - slitW(t)) * R, (tFront - o.slit - t) * tl.len));
     return f;
@@ -3207,13 +3236,14 @@ function clothPiece(p, o) {
   const keep = (v, part) => {
     if (part === 'torso') return cutF(v, part) > -MM(40);
     // (the neck's base too: the neckline cut across it where the torso's skin ends short of it)
-    if (part === 'neck') return !!neckR && v.clone().sub(NJ).dot(HJ2.clone().sub(NJ)) < .45 * HJ2.distanceToSquared(NJ);
+    if (part === 'neck') return !!neckR && !o.skirtTop && v.clone().sub(NJ).dot(HJ2.clone().sub(NJ)) < .45 * HJ2.distanceToSquared(NJ);
     // (a whole sleeve: all of the upper arm - the elbow's point, weighted to it but past the joint, was a hole)
     if (part === 'upper_arm') return sl > 0 && (sl > .55 || along(v, sideOf(v), 'arm', 'forearm') <= sl / .5);
     if (part === 'forearm') return sl > .5 && along(v, sideOf(v), 'forearm', 'hand') <= (sl - .5) / .5 * CUFF_AT;
     return false;
   };
-  keep.key = 'clothc' + [Math.round(sl * 40), Math.round((o.front || 0) * 100), o.vNeck || 0, Math.round((o.slit || 0) * 100), Math.round(tcut * 1000)].join('_');
+  keep.key = 'clothc' + [Math.round(sl * 40), Math.round((o.front || 0) * 100), o.vNeck || 0, Math.round((o.slit || 0) * 100), Math.round(tcut * 1000)].join('_')
+    + (o.oneShoulder || sTop ? '_' + [o.oneShoulder || '', Math.round(sTop * 1000), Math.round((o.ragged || 0) * 100), Math.round((o.pitDrop ?? .1) * 1000)].join('_') : '');
   // the UVs: round the torso's axis (its seam behind) or an arm's (under it), along them, in the weave's unit
   const armAx = {};
   for (const s of 'LR') if (joint('arm_' + s) && joint('hand_' + s)) armAx[s] = new Limb(joint('arm_' + s), joint('hand_' + s));
@@ -3233,6 +3263,7 @@ function clothPiece(p, o) {
   const ray = (t, a) => { const d = tl.out(a), h = castOn(bodyGeo, tl.axis(t).addScaledVector(d, .6 * H), d.clone().negate(), .6 * H); return h ? .6 * H - h.distance : 0; };
   let waistT = tcut + .15, wm = Infinity;
   for (let t = tcut + .04; t <= tcut + .4; t += .02) { let m = 0; for (let j = 0; j < 16; j++) m += ray(t, j / 16 * TAU); if (m < wm) { wm = m; waistT = t; } }
+  if (o.crop) waistT = tcut;   // (a short top: nothing hangs from it)
   // (o.hangFrom 'chest' - a kaftan, a robe without a belt: it falls free from the chest and the shoulder blades, not in to
   // the waist and out over the hips and the seat - the user: «as if lying on his backside»; from the fullest row of the
   // chest, under the arms' roots: rays there met no arm)
@@ -3465,10 +3496,12 @@ function clothPiece(p, o) {
   const thighs = ['L', 'R'].filter((sd) => PB['upleg_' + sd] && PB['leg_' + sd]).map((sd) => joint('upleg_' + sd).distanceTo(joint('leg_' + sd)));
   const thigh = (thighs.length ? thighs.reduce((x, y) => x + y) / thighs.length : .25 * H) / tl.len, t0 = crotchT(tl) - (o.hem ?? .4) * thigh;
   let grid = null;
-  if (cols.length > 3 && t0 < tMin - .02) grid = clothSkirt(acc, cols, closed, t0, { gap: MM(1) + q.gap * .02 * H, folds, slits: o.slits, ragged: o.ragged, flare: o.flare, ramp: o.ramp, points: o.points, legRide: o.legRide, floor: skirtFloor, hemOf, corner: o.corner, uv: torsoUV, mat: PLATE, role: 'plate' });
+  if (!o.crop && cols.length > 3 && t0 < tMin - .02) grid = clothSkirt(acc, cols, closed, t0, { gap: MM(1) + q.gap * .02 * H, folds, slits: o.slits, ragged: o.ragged, tatter: o.tatter, flare: o.flare, ramp: o.ramp, points: o.points, legRide: o.legRide, floor: skirtFloor, hemOf, corner: o.corner, uv: torsoUV, mat: PLATE, role: 'plate' });
+  // (the cloth's outer vertices -> their inner ones: the body's and its skirt's - ragsFinish's holes go through both)
+  const pairs = new Map();
+  for (const [, k] of rim.sh.ids) pairs.set(rim.sh.out[k], rim.sh.inn[k]);
+  sh0.pairs = pairs;
   if (grid) {   // from the waist down over the hips with no step (drapeOut): the body and its skirt's top rows
-    const pairs = new Map();
-    for (const [, k] of rim.sh.ids) pairs.set(rim.sh.out[k], rim.sh.inn[k]);
     for (const row of grid) for (const g2 of row) pairs.set(g2.o, g2.n);
     drapeOut(acc, pairs, waistT, tcut - DRAPE_SKIRT);
   }
@@ -3498,8 +3531,8 @@ function clothPiece(p, o) {
   }
   // the neck's and the sleeves' edges hemmed: a narrow band over each (the cut's staircase hidden; the bottom edge goes on
   // into the skirt). A vest has its border, a rolled sleeve its roll
-  if (!opened) for (const l0 of rim.loops) {
-    if (l0 === loop) continue;
+  if (!opened && !o.raw) for (const l0 of rim.loops) {   // (o.raw: a rag's torn edges, no hem)
+    if (l0 === loop && !o.crop) continue;   // (a short top's bottom edge hemmed too: no skirt goes on from it)
     const l = l0.filter((i) => rim.sh.ids.has(i)); if (l.length < 6) continue;
     const c = l.reduce((z, i) => z.add(HH.pos[i]), new V3()).multiplyScalar(1 / l.length);
     if (o.roll && ['L', 'R'].map((sd) => joint('forearm_' + sd)).filter(Boolean).some((J) => J.distanceTo(c) < .08 * H)) continue;
@@ -3595,9 +3628,10 @@ function clothPiece(p, o) {
 function tunic(p) {
   const T = TUNICS[String(p.tunic || 'tunic_shirt').replace(/^tunic_/, '')] || TUNICS.shirt;
   // (ease: a goblin's shoulder blades came out through a shirt 3 mm off them as the arms moved)
-  const out = clothPiece({ ...p }, { ...T, sleeve: (p.tn_sleeve ?? 100) / 100, hem: (p.tn_hem ?? 45) / 100, ease: (p.tn_ease ?? 8) / 100 * 1.2,
+  const out = clothPiece({ ...p }, { ...T, sleeve: T.noSleeve ? 0 : (p.tn_sleeve ?? 100) / 100, hem: (p.tn_hem ?? 45) / 100, ease: (p.tn_ease ?? 8) / 100 * 1.2,
     ragged: p.tn_ragged ?? 0, folds: p.tn_folds ?? 1, hemW: (p.vs_hem_w ?? 0) / 100 });
   if (T.layers && out[0] && out[0].hem) skirtLayers(out[0], T.layers, p);
+  if (out[0] && out[0].acc) ragsFinish(out[0], p, T);
   return out;
 }
 // more skirts over a tunic's (the concept sheets' mages: a layered robe, each layer shorter, its hem cut to points, frayed):
@@ -3614,10 +3648,184 @@ function skirtLayers(part, layers, p) {
       return { o: acc.vert(O, u, v, { direct: c.w }), n: acc.vert(I, u, v, { direct: c.w }), w: c.w };
     });
     const f0 = acc.f.length, two = L.mat === 'cloth2';
-    clothSkirt(acc, cols2, h.closed, tL, { gap: h.gap + lift + (k + 1) * MM(3), folds: h.folds * (1 + .35 * (k + 1)), slits: L.slits ?? h.slits, ragged: (L.ragged ?? 0) + (p.tn_ragged ?? 0),
-      points: L.points, flare: (h.flare ?? .012) + .012 * (k + 1), ramp: h.ramp, legRide: h.legRide, uv: h.uv, mat: two ? CLOTH : PLATE, role: two ? 'quilt' : 'plate' });
+    const g = clothSkirt(acc, cols2, h.closed, tL, { gap: h.gap + lift + (k + 1) * MM(3), folds: h.folds * (1 + .35 * (k + 1)), slits: L.slits ?? h.slits, ragged: (L.ragged ?? 0) + (p.tn_ragged ?? 0),
+      tatter: L.tatter, points: L.points, flare: (h.flare ?? .012) + .012 * (k + 1), ramp: h.ramp, legRide: h.legRide, uv: h.uv, mat: two ? CLOTH : PLATE, role: two ? 'quilt' : 'plate' });
+    if (g && part.pairs) for (const row of g) for (const g2 of row) part.pairs.set(g2.o, g2.n);   // (ragsFinish: its holes through these too)
     h.fix(f0);
   });
+}
+// ---- a beggar's rags (2026-11-29, the user's sheets #31-#36: the poor in a world ruled by strength wear rags, torn and
+// patched): holes torn through the cloth (tn_holes: its faces taken out within a ragged round, the cut's edge closed
+// between the cloth's outside and inside), patches sewn on (tn_patches: a thin sheet laid on the cloth, every other one
+// of the second cloth or of leather, stitched round in the other), a one-shoulder rag knotted on its shoulder (T.knot),
+// its two ends hanging. part.pairs: the cloth's outer vertex -> its inner one (its body, its skirt and the layers)
+const RAG_HOLE = [20, 36], RAG_PATCH = [30, 55];   // mm: a hole's radius, a patch's half side (least, most)
+function ragsFinish(part, p, T) {
+  const acc = part.acc, pairs = part.pairs, nH = Math.round(p.tn_holes ?? 0), nP = Math.round(p.tn_patches ?? 0);
+  if (!pairs || !pairs.size || !(nH || nP || T.knot)) return;
+  const { limb: tl } = limbOf('cuirass', 'C'), fr = angAt(tl, FRONT), seed = 7 + (p.seed ?? 1) * 13, H = HEIGHT;
+  const vx = (id) => new V3(acc.v[3 * id], acc.v[3 * id + 1], acc.v[3 * id + 2]);
+  // (one place, one vertex: fixSeams copied a corner where the weave's map wraps - the copy is the same cloth)
+  const NV0 = acc.v.length / 3, canon = new Int32Array(NV0), seenAt = new Map();
+  for (let id = 0; id < NV0; id++) { const k = acc.v[3 * id].toFixed(6) + ',' + acc.v[3 * id + 1].toFixed(6) + ',' + acc.v[3 * id + 2].toFixed(6); if (!seenAt.has(k)) seenAt.set(k, id); canon[id] = seenAt.get(k); }
+  const inner = new Map(); for (const [a, b] of pairs) inner.set(b, a);
+  const outerOf = (id) => { const c = canon[id]; return pairs.has(c) ? c : inner.has(c) ? inner.get(c) : -1; };
+  const isOut = (id) => id < NV0 && pairs.has(canon[id]), nrmOf = (o2) => vx(o2).sub(vx(pairs.get(o2))).normalize();
+  // the outer faces, their edges; each outer point's distance in from the cloth's edges (along it)
+  const ek = (a, b) => (a < b ? a * NV0 + b : b * NV0 + a), edges = new Map(), outerF = [];
+  acc.f.forEach((ids, f) => {
+    if (!ids.every(isOut)) return;
+    outerF.push(f);
+    for (let k = 0; k < ids.length; k++) { const e = ek(canon[ids[k]], canon[ids[(k + 1) % ids.length]]); (edges.get(e) || edges.set(e, []).get(e)).push(f); }
+  });
+  const nb = new Map(), link = (a, b) => (nb.get(a) || nb.set(a, []).get(a)).push(b), dist = new Map(), q = [], LIM = MM(200);
+  for (const [e, fs] of edges) { const a = Math.floor(e / NV0), b = e % NV0; link(a, b); link(b, a); if (fs.length === 1) for (const v of [a, b]) if (!dist.has(v)) { dist.set(v, 0); q.push(v); } }
+  for (let h = 0; h < q.length; h++) { const i = q[h], di = dist.get(i), Pi = vx(i); for (const j of nb.get(i) || []) { const d = di + Pi.distanceTo(vx(j)); if (d < LIM && d < (dist.get(j) ?? Infinity)) { dist.set(j, d); q.push(j); } } }
+  const inFrom = (v) => dist.get(v) ?? LIM;
+  // places: the k-th in front, behind, at a side in turn where one fits there (else anywhere), in the seed's order;
+  // none where a belt goes (bl_at: hidden under it, a patch pressed in)
+  const outs = [...nb.keys()].filter((v) => pairs.has(v)), tBelt = (p.bl_at ?? 22) / 100;
+  const relA = (P) => { const d = P.clone().sub(tl.a); d.addScaledVector(tl.u, -d.dot(tl.u)); return ((tl.angOf(d.normalize()) - fr + 3 * Math.PI) % TAU) - Math.PI; };
+  const sector = (P) => { const a = Math.abs(relA(P)); return a < D_(55) ? 0 : a > D_(125) ? 1 : 2; };
+  const pick = (n, s0, ok) => {
+    const order = outs.map((v) => [v, hash(v, s0, seed)]).sort((x, y) => x[1] - y[1]).map((x) => x[0]), got = [];
+    for (let k = 0; k < n; k++) {
+      let best = null;
+      for (const pass of [0, 1]) { for (const v of order) { const P = vx(v); if (pass === 0 && sector(P) !== k % 3) continue; best = ok(v, P, got, k); if (best) break; } if (best) break; }
+      if (!best) break;
+      got.push(best);
+    }
+    return got;
+  };
+  const holes = pick(nH, 3, (v, P, got, k) => {
+    const R = MM(RAG_HOLE[0] + (RAG_HOLE[1] - RAG_HOLE[0]) * hash(v, 5, seed));
+    if (inFrom(v) < R + MM(25) || Math.abs(torsoT(P) - tBelt) < .06 || got.some((g) => g.C.distanceTo(P) < g.R + R + MM(60))) return null;
+    const n = nrmOf(v), e1 = tl.u.clone().addScaledVector(n, -tl.u.dot(n)).normalize(), e2 = n.clone().cross(e1);
+    // (not where the cloth bends much round it - on a girl's bust the hole's walls crumpled into a dark fold: the cloth
+    // within 1.5 x its radius no more than 30 degrees off its middle's way out)
+    const near = [v], seen2 = new Set(near);
+    for (let h = 0; h < near.length; h++) for (const j of nb.get(near[h]) || []) if (!seen2.has(j) && pairs.has(j) && vx(j).distanceTo(P) < 1.5 * R) { seen2.add(j); near.push(j); }
+    if (near.some((j) => nrmOf(j).dot(n) < Math.cos(D_(30)))) return null;
+    return { v, C: P, n, e1, e2, R, s: 50 + k };
+  });
+  // (torn: its edge in teeth of their own depths; only the cloth on this side - not a skirt's far side)
+  const inHole = (o2, grow = 0) => { const P = vx(o2); return holes.some((h) => { const d = P.clone().sub(h.C), dn = d.dot(h.n); if (Math.abs(dn) > .7 * h.R + grow) return false;
+    const x = d.dot(h.e1), y = d.dot(h.e2); return Math.hypot(x, y) < h.R * (.6 + .4 * jagAt(Math.atan2(y, x) / TAU, 9, h.s)) + grow; }); };
+  if (holes.length) {
+    const inH = new Map(), hit = (o2) => { if (!inH.has(o2)) inH.set(o2, inHole(o2)); return inH.get(o2); }, gone = new Set();
+    acc.f.forEach((ids, f) => { if (ids.every((id) => { const o2 = id < NV0 ? outerOf(id) : -1; return o2 >= 0 && hit(o2); })) gone.add(f); });
+    const walls = [];
+    for (const f of outerF) {   // the hole's edge: a wall from each outer edge left to its inner one, facing into the hole
+      if (gone.has(f)) continue;
+      const ids = acc.f[f];
+      for (let k = 0; k < ids.length; k++) {
+        const a = ids[k], b = ids[(k + 1) % ids.length], g = edges.get(ek(canon[a], canon[b])).find((x) => x !== f && gone.has(x));
+        if (g === undefined) continue;
+        const na = pairs.get(canon[a]), nb2 = pairs.get(canon[b]), A = vx(a), B = vx(b);
+        const into = acc.f[g].reduce((z, id) => z.add(vx(id)), new V3()).multiplyScalar(1 / acc.f[g].length).sub(A.clone().add(B).multiplyScalar(.5));
+        walls.push([B.clone().sub(A).cross(vx(na).sub(A)).dot(into) > 0 ? [a, b, nb2, na] : [na, nb2, b, a], acc.m[f], acc.role[f], acc.g[f]]);
+      }
+    }
+    const kept = (arr) => arr.filter((_, f) => !gone.has(f));
+    acc.f = kept(acc.f); acc.m = kept(acc.m); acc.role = kept(acc.role); acc.g = kept(acc.g);
+    for (const [w, m, r, g] of walls) { acc.f.push(w); acc.m.push(m); acc.role.push(r); acc.g.push(g); }
+    // the skin seen through a hole never hidden (12 mm round it too: seen aslant)
+    const rim = part.rim;
+    if (rim && part.mask) {
+      const free = new Set();
+      rim.S.pos.forEach((_, i) => { const k = rim.sh.ids.get(i); if (k !== undefined && inHole(rim.sh.out[k], MM(12))) for (const kk of rim.S.lks[i] || []) free.add(kk); });
+      if (free.size) { part.mask = new Set([...part.mask].filter((kk) => !free.has(kk))); part.maskFree = [...(part.maskFree || []), ...free]; }
+    }
+  }
+  if (!nP && !T.knot) return;
+  // the cloth's outside (what is left of it) to lay things on: its nearest point, the way out there, the weights there
+  const tri = [];
+  acc.f.forEach((ids) => { if (ids.every(isOut)) for (let k = 1; k + 1 < ids.length; k++) tri.push(ids[0], ids[k], ids[k + 1]); });
+  if (!tri.length) return;
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(acc.v.slice(0, 3 * NV0), 3)); geo.setIndex(tri); geo.computeBoundsTree();
+  const T3 = new THREE.Triangle(), bc = new V3();
+  const onCloth = (Q) => {
+    const c = geo.boundsTree.closestPointToPoint(Q); if (!c) return null;
+    const I = geo.index.array, ids = [I[3 * c.faceIndex], I[3 * c.faceIndex + 1], I[3 * c.faceIndex + 2]];
+    T3.set(vx(ids[0]), vx(ids[1]), vx(ids[2])); T3.getBarycoord(c.point, bc);
+    // (the cloth's own way out there - its outside minus its inside, between the corners: a triangle's own, by a fold or a
+    // clipped sliver, turned up to 120 degrees off it - a patch laid along it went in under the cloth)
+    const n = nrmOf(canon[ids[0]]).multiplyScalar(bc.x).addScaledVector(nrmOf(canon[ids[1]]), bc.y).addScaledVector(nrmOf(canon[ids[2]]), bc.z).normalize();
+    const m = new Map();
+    [bc.x, bc.y, bc.z].forEach((b, k) => { for (let j = 0; j < 4; j++) { const w = acc.bw[4 * ids[k] + j] * b; if (w > 0) m.set(acc.bi[4 * ids[k] + j], (m.get(acc.bi[4 * ids[k] + j]) || 0) + w); } });
+    const top = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4), tot = top.reduce((z, x) => z + x[1], 0) || 1;
+    while (top.length < 4) top.push([top.length ? top[0][0] : 0, 0]);
+    return { P: c.point.clone(), n, w: [top.map((x) => x[0]), top.map((x) => x[1] / tot)] };
+  };
+  const U = (p.cell || 5) / 1000 * H * 8;   // (the weave's tile, as clothPiece's)
+  const N = 13, lift = MM(1.7), th = MM(.9);   // (a fine grid: over a nipple's bump the cloth came through a coarser one)
+  const patchGrid = (v, hw, hh, rot, k) => {
+    const C = vx(v), n0 = nrmOf(v), up = tl.u.clone().addScaledVector(n0, -tl.u.dot(n0)).normalize(), side = n0.clone().cross(up);
+    const E1 = side.clone().multiplyScalar(Math.cos(rot)).addScaledVector(up, Math.sin(rot)), E2 = n0.clone().cross(E1), xs = lin(-hw, hw, N), ys = lin(-hh, hh, N);
+    const grid = ys.map((y, i) => xs.map((x, j) => {   // (its edges a little uneven: cut by hand)
+      const jx = j === 0 || j === N - 1 ? MM(3) * (hash(i, j + 31 * k, seed) - .5) : 0, jy = i === 0 || i === N - 1 ? MM(3) * (hash(j, i + 37 * k, seed) - .5) : 0;
+      return onCloth(C.clone().addScaledVector(E1, x + jx).addScaledVector(E2, y + jy));
+    }));
+    // (not where the cloth bends much under it - round a girl's bust, over a shoulder: laid flat on a ball its middle went
+    // under the cloth; nor across a fold that throws it off its row)
+    const sp = 2.5 * Math.max(hw, hh) / (N - 1);
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const g = grid[i][j]; if (!g || g.n.dot(n0) < Math.cos(D_(30)) || (j && g.P.distanceTo(grid[i][j - 1].P) > sp) || (i && g.P.distanceTo(grid[i - 1][j].P) > sp)) return null; }
+    return { grid, xs, ys };
+  };
+  const patches = pick(nP, 9, (v, P, got, k) => {
+    const hw = MM(RAG_PATCH[0] + (RAG_PATCH[1] - RAG_PATCH[0]) * hash(v, 7, seed)), hh = hw * (.65 + .5 * hash(v, 8, seed)), dg = Math.hypot(hw, hh);
+    if (inFrom(v) < dg + MM(10) || Math.abs(torsoT(P) - tBelt) * tl.len < MM(25) + dg) return null;
+    if (holes.some((h) => h.C.distanceTo(P) < h.R + dg + MM(15)) || got.some((g) => g.C.distanceTo(P) < g.dg + dg + MM(25))) return null;
+    const rot = D_(-18 + 36 * hash(v, 12, seed)), G = patchGrid(v, hw, hh, rot, k);
+    return G && { v, C: P, hw, hh, dg, rot, k, ...G };
+  });
+  for (const pa of patches) {
+    const { grid, xs, ys } = pa, leather = pa.k % 2 === 1, mat = leather ? LEATHER : CLOTH, role = leather ? 'strap' : 'quilt', u0 = 4 * hash(pa.v, 13, seed);
+    // (over the cloth everywhere: where it stands higher than the grid's own point - a fold between - the patch up over it)
+    for (const row of grid) for (const g of row) { const h = castOn(geo, g.P.clone().addScaledVector(g.n, MM(25)), g.n.clone().negate(), MM(30)); if (h && h.distance < MM(25)) g.P.addScaledVector(g.n, MM(25) - h.distance); }
+    const at = (i, j, s) => grid[i][j].P.clone().addScaledVector(grid[i][j].n, lift + s * th);
+    solid(acc, ys, xs, false, at, mat, role, (i, j) => [u0 + xs[j] / U, ys[i] / U], (i, j) => ({ direct: grid[i][j].w }));
+    // stitched round across its edge (dark leather on the cloth one, the second cloth on the leather one)
+    const ring = [...xs.map((_, j) => [0, j]), ...ys.map((_, i) => [i, N - 1]).slice(1), ...xs.map((_, j) => [N - 1, N - 1 - j]).slice(1), ...ys.map((_, i) => [N - 1 - i, 0]).slice(1)];
+    const pts = ring.map(([i, j]) => at(i, j, 1)), ns = ring.map(([i, j]) => grid[i][j].n), ws = ring.map(([i, j]) => grid[i][j].w), step = MM(8);
+    for (let k = 0, run = step / 2; k + 1 < pts.length; k++) {
+      const L = pts[k].distanceTo(pts[k + 1]);
+      for (; run < L; run += step) {
+        const f = run / L, C = pts[k].clone().lerp(pts[k + 1], f), n = ns[k].clone().lerp(ns[k + 1], f).normalize(), Tg = pts[k + 1].clone().sub(pts[k]).normalize();
+        const X = Tg.clone().cross(n).normalize(), Y = n.clone().cross(X);
+        box(acc, C.addScaledVector(n, MM(.35)), [X, Y, n], MM(2.3), MM(.55), MM(.4), leather ? CLOTH : LEATHER, leather ? 'quilt' : 'strap', { direct: f < .5 ? ws[k] : ws[k + 1] });
+      }
+      run -= L;
+    }
+  }
+  if (T.knot && T.oneShoulder) {   // the knot on the shoulder it hangs from, its two ends down the chest
+    const cs = T.oneShoulder === 'L' ? 'R' : 'L', JA = joint('arm_' + cs), NJ = joint('neck'), top = JA && NJ && onCloth(JA.clone().lerp(NJ, .42).addScaledVector(UP, .06 * H));
+    if (top) {
+      const n = top.n, out = JA.clone().sub(NJ); out.addScaledVector(n, -out.dot(n)).normalize();
+      const fw = n.clone().cross(out); if (fw.dot(FRONT) < 0) fw.negate();
+      const C = top.P.clone().addScaledVector(fw, MM(8)).addScaledVector(n, MM(6));
+      blob(acc, C, [out, n.clone().cross(out), n], [MM(15), MM(12), MM(9)], PLATE, 'plate', { direct: top.w });
+      for (const [k, L] of [[-1, 75], [1, 55]]) {
+        const pts = [], ws = [];
+        for (let s = 0; s <= 8; s++) {
+          const h = onCloth(C.clone().addScaledVector(fw, MM(10)).addScaledVector(out, k * MM(6 + 2 * s)).addScaledVector(UP, -s / 8 * MM(L))); if (!h) break;
+          pts.push(h.P.clone().addScaledVector(h.n, MM(5))); ws.push({ direct: h.w });
+        }
+        if (pts.length > 2) tubeAlong(acc, pts, MM(5), PLATE, 'plate', ws, 6, false);
+      }
+    }
+  }
+}
+// a lump (a knot of cloth): an ellipsoid at C, its axes [a, b, c] (right-handed), radii [ra, rb, rc]
+function blob(acc, C, [a, b, c], [ra, rb, rc], mat, role, face, nLat = 6, nLon = 10) {
+  const P = (la, lo) => C.clone().addScaledVector(c, rc * Math.cos(la)).addScaledVector(a, ra * Math.sin(la) * Math.cos(lo)).addScaledVector(b, rb * Math.sin(la) * Math.sin(lo));
+  const top = acc.vert(P(0, 0), .5, 0, face), bot = acc.vert(P(Math.PI, 0), .5, 1, face), rings = [];
+  for (let i = 1; i < nLat; i++) rings.push(Array.from({ length: nLon }, (_, j) => acc.vert(P(i / nLat * Math.PI, j / nLon * TAU), j / nLon, i / nLat, face)));
+  for (let j = 0; j < nLon; j++) {
+    const j2 = (j + 1) % nLon;
+    acc.face([top, rings[0][j], rings[0][j2]], mat, role); acc.face([bot, rings.at(-1)[j2], rings.at(-1)[j]], mat, role);
+    for (let i = 0; i + 1 < rings.length; i++) acc.face([rings[i][j], rings[i + 1][j], rings[i + 1][j2], rings[i][j2]], mat, role);
+  }
 }
 function vest(p) {
   const V = VESTS[String(p.vest || 'vest_embroidered').replace(/^vest_/, '')] || VESTS.embroidered;
@@ -3803,20 +4011,34 @@ function garbBag(acc, F, w, h, d, flap, mat, role, H) {   // a leather bag from 
 function beltPiece(p) {
   const st = String(p.belt || 'belt_buckle').replace(/^belt_/, ''), { limb } = limbOf('cuirass', 'C'), H = HEIGHT, mid = garbFront(limb);
   if (!PB.hips) return [];
-  const tw = (p.bl_at ?? 22) / 100, bw = (st === 'sash' ? .028 : st === 'rope' ? .006 : .012) * H * (p.bl_width ?? 100) / 100;
+  const tw = (p.bl_at ?? 22) / 100, bw = (st === 'sash' ? .028 : st === 'rope' ? .006 : st === 'cord' ? .01 : .012) * H * (p.bl_width ?? 100) / 100;
   const W = waistRing(limb, tw, Math.max(.004 * H, bw) / limb.len, MM(1.2), true);   // (pulled tight: on what is under it, clothes pressed in)
   const acc = new Acc(); acc.w = weigher('torso', PB.hips, .1);   // (as the skin under it: held to the hips, the belly bent through it)
   const out = [{ side: 'C', acc, R: median(W.top), cinch: true }];
   const under = (a) => (y) => { const t = (y - limb.a.y) / (limb.u.y * limb.len), o = limb.axis(t), d = limb.out(a); const h = layerHit(o, d, .6 * H, ['Arm', 'Hand']); return { o, d, r: (h ? h.r : W.rAt(a)) + MM(3) }; };
   if (st === 'sash') garbSash(acc, limb, W, mid + D_(35), CLOTH, 'quilt', MM(3), under(mid + D_(35)));
-  else if (st === 'rope') {   // a rope round, a knot in front, its two ends hanging
-    const r = .0045 * H * (p.bl_width ?? 100) / 100, pts = lin(0, TAU, 73).slice(0, 72).map((a) => limb.axis(tw).addScaledVector(limb.out(a), W.rAt(a) + r));
-    tubeAlong(acc, pts, r, CLOTH, 'quilt', W.faceAt(mid), 8, true);
+  else if (st === 'rope' || st === 'cord') {   // a rope round, a knot in front, its two ends hanging
+    // (a beggar's cord, the user's sheets #31-#36: twice round, one turn over the other, its ends frayed into tassels)
+    const r = .0045 * H * (p.bl_width ?? 100) / 100, turns = st === 'cord' ? [-1.05, 1.05] : [0];
+    for (const dz of turns) {
+      const pts = lin(0, TAU, 73).slice(0, 72).map((a) => limb.axis(tw + dz * r / limb.len).addScaledVector(limb.out(a), W.rAt(a) + r * (1 + .15 * Math.abs(dz))));
+      tubeAlong(acc, pts, r, CLOTH, 'quilt', W.faceAt(mid), 8, true);
+    }
     const K = limb.axis(tw).addScaledVector(limb.out(mid + D_(15)), W.rAt(mid + D_(15)) + 2 * r), n = limb.out(mid + D_(15)).setY(0).normalize();
     itemMesh(acc, { C: K, A: n, E: new V3().crossVectors(n, UP).normalize(), S: UP.clone() }).lathe([[-r, r], [0, 2.2 * r], [2 * r, 2.2 * r], [3 * r, r]], CLOTH, 'quilt', 10);
     for (const [k, L] of [[-1, .12], [1, .09]]) {
       const pts2 = lin(0, 1, 10).map((v) => { const y = K.y - v * L * H, q = under(mid + D_(15) + k * D_(4))(y); return q.o.clone().addScaledVector(q.d, Math.max(q.r + r, K.clone().sub(q.o).dot(q.d))).setY(y); });
       tubeAlong(acc, pts2, r * .9, CLOTH, 'quilt', W.faceAt(mid), 6);
+      if (st === 'cord') {   // its end whipped, then unravelled: strands spreading down
+        const E0 = pts2.at(-1), dn = E0.clone().sub(pts2.at(-2)).normalize(), side = new V3().crossVectors(dn, n).normalize();
+        itemMesh(acc, { C: E0.clone().addScaledVector(dn, -1.2 * r), A: dn, E: side, S: n.clone() }).lathe([[0, r * 1.05], [.4 * r, r * 1.2], [1.2 * r, r * 1.2], [1.6 * r, r * 1.05]], CLOTH, 'quilt', 8);
+        for (let s = 0; s < 7; s++) {
+          const ang = s / 7 * TAU + k, sp = .25 + .15 * hash(s, k + 3, 61), len = .028 * H * (.75 + .5 * hash(s, k + 5, 62));
+          const off = side.clone().multiplyScalar(Math.cos(ang)).addScaledVector(n, .6 * Math.sin(ang)), B = E0.clone().addScaledVector(off, .55 * r);
+          const strand = [0, .5, 1].map((u) => B.clone().addScaledVector(dn, u * len).addScaledVector(off, sp * u * u * len));
+          tubeAlong(acc, strand, r * .28, CLOTH, 'quilt', W.faceAt(mid), 4);
+        }
+      }
     }
   } else {   // leather: the band, a buckle in front, its end through it hanging down
     const th = MM(2.5);
@@ -7688,13 +7910,18 @@ Object.assign(STYLES, {
   },
   // everyday clothes (GARB): each style the whole of its look, so another chosen after it leaves nothing of it
   tunic: {
-    tunic_shirt: { tunic: 'tunic_shirt', material: 'cloth', cloth: '#d6c9a8', weave: 'plain', trim: '', tn_hem: 55, tn_sleeve: 100, tn_ease: 9, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2 },
-    tunic_short: { tunic: 'tunic_short', material: 'cloth', cloth: '#7d8a78', weave: 'plain', trim: '', tn_hem: 40, tn_sleeve: 30, tn_ease: 9, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2 },
-    tunic_sleeveless: { tunic: 'tunic_sleeveless', material: 'cloth', cloth: '#cdbd9c', weave: 'plain', trim: '', tn_hem: 35, tn_sleeve: 0, tn_ease: 8, tn_ragged: .7, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2 },
-    tunic_long: { tunic: 'tunic_long', material: 'cloth', cloth: '#5f5a3a', weave: 'twill', trim: '', tn_hem: 65, tn_sleeve: 100, tn_ease: 10, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2.5 },
-    tunic_layered: { tunic: 'tunic_layered', material: 'cloth', cloth: '#3e2a3c', cloth2: '#3b3a3d', weave: 'twill', trim: '', tn_hem: 150, tn_sleeve: 0, tn_ease: 10, tn_ragged: .4, tn_folds: 1.1, vs_hem_w: 0, gap: 4, thickness: 2.5 },
-    tunic_dagged: { tunic: 'tunic_dagged', material: 'cloth', cloth: '#7d8696', cloth2: '#3f5070', weave: 'twill', trim: '', tn_hem: 160, tn_sleeve: 60, tn_ease: 10, tn_ragged: .2, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2.5 },
-    tunic_rolled: { tunic: 'tunic_rolled', material: 'cloth', cloth: '#7a4a2e', weave: 'twill', trim: '', tn_hem: 35, tn_sleeve: 55, tn_ease: 9, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, gap: 4, thickness: 2.5 },
+    tunic_shirt: { tunic: 'tunic_shirt', material: 'cloth', cloth: '#d6c9a8', weave: 'plain', trim: '', tn_hem: 55, tn_sleeve: 100, tn_ease: 9, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, tn_holes: 0, tn_patches: 0, gap: 4, thickness: 2 },
+    tunic_short: { tunic: 'tunic_short', material: 'cloth', cloth: '#7d8a78', weave: 'plain', trim: '', tn_hem: 40, tn_sleeve: 30, tn_ease: 9, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, tn_holes: 0, tn_patches: 0, gap: 4, thickness: 2 },
+    tunic_sleeveless: { tunic: 'tunic_sleeveless', material: 'cloth', cloth: '#cdbd9c', weave: 'plain', trim: '', tn_hem: 35, tn_sleeve: 0, tn_ease: 8, tn_ragged: .7, tn_folds: 1, vs_hem_w: 0, tn_holes: 0, tn_patches: 0, gap: 4, thickness: 2 },
+    tunic_long: { tunic: 'tunic_long', material: 'cloth', cloth: '#5f5a3a', weave: 'twill', trim: '', tn_hem: 65, tn_sleeve: 100, tn_ease: 10, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, tn_holes: 0, tn_patches: 0, gap: 4, thickness: 2.5 },
+    tunic_layered: { tunic: 'tunic_layered', material: 'cloth', cloth: '#3e2a3c', cloth2: '#3b3a3d', weave: 'twill', trim: '', tn_hem: 150, tn_sleeve: 0, tn_ease: 10, tn_ragged: .4, tn_folds: 1.1, vs_hem_w: 0, tn_holes: 0, tn_patches: 0, gap: 4, thickness: 2.5 },
+    tunic_dagged: { tunic: 'tunic_dagged', material: 'cloth', cloth: '#7d8696', cloth2: '#3f5070', weave: 'twill', trim: '', tn_hem: 160, tn_sleeve: 60, tn_ease: 10, tn_ragged: .2, tn_folds: 1, vs_hem_w: 0, tn_holes: 0, tn_patches: 0, gap: 4, thickness: 2.5 },
+    tunic_rolled: { tunic: 'tunic_rolled', material: 'cloth', cloth: '#7a4a2e', weave: 'twill', trim: '', tn_hem: 35, tn_sleeve: 55, tn_ease: 9, tn_ragged: 0, tn_folds: 1, vs_hem_w: 0, tn_holes: 0, tn_patches: 0, gap: 4, thickness: 2.5 },
+    // a beggar's rags (TUNICS.rags...): sackcloth, patches of a rusty red cloth and of a blue-grey leather
+    tunic_rags: { tunic: 'tunic_rags', material: 'cloth', cloth: '#8a7a5c', cloth2: '#7a3e30', tint: '#4e5a6a', weave: 'plain', trim: '', tn_hem: 40, tn_sleeve: 0, tn_ease: 10, tn_ragged: .8, tn_folds: 1.2, vs_hem_w: 0, tn_holes: 3, tn_patches: 3, gap: 4, thickness: 2 },
+    tunic_wrap: { tunic: 'tunic_wrap', material: 'cloth', cloth: '#9a8a68', cloth2: '#7a3e30', tint: '#4e5a6a', weave: 'plain', trim: '', tn_hem: 40, tn_sleeve: 0, tn_ease: 8, tn_ragged: .6, tn_folds: .8, vs_hem_w: 0, tn_holes: 1, tn_patches: 1, gap: 4, thickness: 2 },
+    tunic_ragskirt: { tunic: 'tunic_ragskirt', material: 'cloth', cloth: '#7e6e52', cloth2: '#6e4a38', tint: '#4e5a6a', weave: 'plain', trim: '', tn_hem: 35, tn_sleeve: 0, tn_ease: 10, tn_ragged: .7, tn_folds: 1.2, vs_hem_w: 0, tn_holes: 2, tn_patches: 3, gap: 4, thickness: 2 },
+    tunic_loincloth: { tunic: 'tunic_loincloth', material: 'cloth', cloth: '#8a7a58', cloth2: '#7a3e30', tint: '#4e5a6a', weave: 'plain', trim: '', tn_hem: 30, tn_sleeve: 0, tn_ease: 8, tn_ragged: .6, tn_folds: 1, vs_hem_w: 0, tn_holes: 0, tn_patches: 1, gap: 4, thickness: 2 },
   },
   vest: {
     vest_embroidered: { vest: 'vest_embroidered', material: 'cloth', cloth: '#7a3426', weave: 'herring', trim: 'embroidery', thread: '#c9903a', tn_hem: 45, tn_ease: 14, vs_gap: 34, tn_folds: 1, vs_hem_w: 0, vs_corner: 0, tr_width: 100, tr_fringe: 0, tr_lozenge: 0, gap: 3, thickness: 4 },
@@ -7711,6 +7938,7 @@ Object.assign(STYLES, {
     belt_buckle: { belt: 'belt_buckle', material: 'leather', tint: '#5f3a20', cloth2: '#c9b48e', trim: '', bl_at: 22, bl_width: 100, bl_pouch: true, bl_purse: false, bl_satchel: false, bl_rag: false, bl_coil: false },
     belt_sash: { belt: 'belt_sash', material: 'leather', tint: '#5f3a20', cloth2: '#8a3c30', trim: '', bl_at: 22, bl_width: 100, bl_pouch: false, bl_purse: true, bl_satchel: false, bl_rag: false, bl_coil: false },
     belt_rope: { belt: 'belt_rope', material: 'leather', tint: '#6a4a2a', cloth2: '#b8a47e', trim: '', bl_at: 22, bl_width: 100, bl_pouch: false, bl_purse: true, bl_satchel: false, bl_rag: false, bl_coil: false },
+    belt_cord: { belt: 'belt_cord', material: 'leather', tint: '#6a4a2a', cloth2: '#a8916a', trim: '', bl_at: 22, bl_width: 130, bl_pouch: false, bl_purse: false, bl_satchel: false, bl_rag: false, bl_coil: false },   // (a beggar's: a rope twice round, frayed ends)
   },
   hood: {
     hood_capelet: { hood: 'hood_capelet', material: 'cloth', cloth: '#8a4428', weave: 'herring', tint: '#5a3a22', trim: '', hd_len: 10, hd_point: 2, hd_cowl: 1, hd_up: false, gap: 2, thickness: 3 },
@@ -8006,7 +8234,9 @@ const isG = (...k) => () => k.includes(S.piece);
 const GARB_GI = SPEC.length;
 SPEC.push(['{{js:ag.garb_group}}', ['plate', 'quilt', 'trim', 'strap'], [
   ['tn_hem', -10, 180, 1, '{{js:ag.tn_hem}}', '{{js:ag.tn_hem_info}}', 'pc', isG('tunic', 'vest')],   // (past 100: down the shin - a robe)
-  ['tn_sleeve', 0, 100, 5, '{{js:ag.tn_sleeve}}', '{{js:ag.tn_sleeve_info}}', 'pc', isG('tunic')],
+  ['tn_sleeve', 0, 100, 5, '{{js:ag.tn_sleeve}}', '{{js:ag.tn_sleeve_info}}', 'pc', () => S.piece === 'tunic' && !(TUNICS[String(S.p.tunic || '').replace(/^tunic_/, '')] || {}).noSleeve],
+  ['tn_holes', 0, 8, 1, '{{js:ag.tn_holes}}', '{{js:ag.tn_holes_info}}', '', isG('tunic')],   // (rags: ragsFinish)
+  ['tn_patches', 0, 8, 1, '{{js:ag.tn_patches}}', '{{js:ag.tn_patches_info}}', '', isG('tunic')],
   ['tn_ease', 0, 30, 1, '{{js:ag.tn_ease}}', '{{js:ag.tn_ease_info}}', 'pc', isG('tunic', 'vest')],
   ['tn_ragged', 0, 1, .05, '{{js:ag.tn_ragged}}', '{{js:ag.tn_ragged_info}}', '', isG('tunic')],
   ['vs_gap', 4, 70, 2, '{{js:ag.vs_gap}}', '{{js:ag.vs_gap_info}}', 'deg', () => S.piece === 'vest' && S.p.vest !== 'vest_buttons'],
@@ -8048,7 +8278,7 @@ const DEFAULTS = Object.assign({ gap: 8, thickness: 12, relief: .35, step: 5, ri
   grip_tilt: 15, grip_roll: 0, w_two: 0, bow: 'short', bow_brace: 100, arrows: 12, cloak_len: 60, cloak_wrap: 172, cloak_flare: 25, cloak_lift: 5, cloak_nape: 120, cloak_gap: .5, skirt_len: 30, skirt_flare: 30, skirt_lift: 6, skirt_slit: 0, skirt_gap: .5, tabard_len: 50, tabard_belt: 8, tabard_flare: 15, tabard_lift: 2, tabard_gap: 1, s_size: 100, s_curve: 30, s_rim: 100, s_boss: 100, s_along: 0, s_out: 0, s_turn: 0, s_hand: false, s_elbow: true, s_bend: 0, s_ridge: 0,
   s_px: 0, s_py: 0, s_pz: 0, s_rx: 0, s_ry: 0, s_rz: 0,
   tunic: 'tunic_shirt', vest: 'vest_embroidered', apron: 'apron_smith', belt: 'belt_buckle', hood: 'hood_capelet', wraps: 'wraps_cross',
-  tn_hem: 45, tn_sleeve: 100, tn_ease: 8, tn_ragged: 0, tn_folds: 1, vs_gap: 34, ap_len: 70, ap_width: 65, ap_bib: 70, ap_bibw: 38, ap_pockets: 1, ap_tools: false, hem_spring: false,
+  tn_hem: 45, tn_sleeve: 100, tn_ease: 8, tn_ragged: 0, tn_folds: 1, tn_holes: 0, tn_patches: 0, vs_gap: 34, ap_len: 70, ap_width: 65, ap_bib: 70, ap_bibw: 38, ap_pockets: 1, ap_tools: false, hem_spring: false,
   bl_at: 22, bl_width: 100, bl_pouch: true, bl_purse: false, bl_satchel: false, bl_rag: false, bl_coil: false, hd_len: 10, hd_point: 2, hd_cowl: 1,
   wr_from: 6, wr_to: 88, wr_turns: 5, blouse: 0, w_layers: 30, vs_hem_w: 0, vs_corner: 0, tr_width: 100, tr_fringe: 0, tr_lozenge: 0, weave: '', tr_ties: false, cloth2: '#8a3c30', thread: '#c9903a' }, PIECES.bracer.defaults);
 // idle: no piece being made (the editor opens so: the character as it is, its worn pieces to tick) until a kind is
