@@ -55,8 +55,9 @@ const offLine = (p: P, line: P[]) => {
 };
 const middle = (g: FingerGap) => { const all = [...g.top, ...g.bottom]; return [0, 1, 2].map((j) => all.reduce((a, p) => a + p[j], 0) / Math.max(1, all.length)); };
 
-export default function FingerCut({ url, init, cut, busy, improved, onSave, onCut, onRestore, onClose }: {
+export default function FingerCut({ url, init, cut, busy, improved, onSave, onCut, onRestore, onClose, pending }: {
   url: string; init?: Partial<Fingers>; cut: boolean; busy: boolean; improved: boolean;
+  pending?: React.MutableRefObject<(() => Promise<void>) | null>;   // (the page's handle on unsaved marks, as PinEditor's)
   onSave: (f: Fingers) => Promise<void> | void; onCut: (f: Fingers) => Promise<void> | void;
   onRestore: () => Promise<void> | void; onClose: () => void;
 }) {
@@ -290,6 +291,12 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
       : cur.bottom.length < 2 ? t('web.imp_fg_next_palm', active + 1, cur.bottom.length)
         : t('web.imp_fg_next_done', active + 1);
   const save = async () => { await onSave(fingers()); setDirty(false); };
+  const latest = useRef(fingers);
+  latest.current = fingers;
+  useEffect(() => {   // (unsaved marks: the page saves them before it shows something else)
+    if (pending) pending.current = dirty ? async () => { await onSave(latest.current()); } : null;
+  }, [dirty, pending]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (pending) pending.current = null; }, [pending]);
   const back = async () => { if (dirty) await onSave(fingers()); onClose(); };
   const doCut = async () => { await onCut(fingers()); setDirty(false); };
 

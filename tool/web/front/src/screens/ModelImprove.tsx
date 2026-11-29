@@ -144,7 +144,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
 
   const openPins = async (v: ViewName | SkinView | string) => {
     if (!m) return;
-    if (paint) { await savePending(); setPaint(null); }
+    if (paint || fcut) { await savePending(); setPaint(null); setFcut(false); }   // (the pins in place of the brush or the finger cut)
     setAligning(true); setPinView(v); setAlign(null);
     try {
       const a = await get<AlignData & { ok: boolean }>(`/api/models/improve/align?${q}&view=${v}`);
@@ -195,6 +195,16 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   // the fingers cut apart: the gaps marked on the model, saved, cut (a task), the uncut model back
   const fBusy = !!m && Object.values(liveTasks).some((x) => x.kind === 'improve_fingers' && (x.status === 'queued' || x.status === 'running')
     && x.meta?.stem === m.stem && x.meta?.category === m.category);
+  // another step: the stage shows what that step works on - the finger cut belongs to the unwrap, the pins and the
+  // brush to the pictures and the texture (what is unsaved there is saved first)
+  const goStep = async (s: string) => {
+    if (s !== step) {
+      await savePending();
+      if (s !== 'uv') setFcut(false);
+      if (s === 'uv' || s === 'run') { setPinView(null); setAlign(null); setPaint(null); }
+    }
+    setStep(s);
+  };
   const openFingers = async () => { await savePending(); setPaint(null); setPinView(null); setAlign(null); setFcut(true); };
   const saveFingers = async (f: Fingers) => {
     if (!m) return;
@@ -281,7 +291,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
       <div className="stage">
         {fcut && m && st ? <FingerCut key={`${sel}/fingers`} url={fileUrl(st.before || m.glb, st.before_time || m.time)} init={st.fingers}
           cut={!!st.fingers?.cut} busy={fBusy} improved={!!st.improved} onSave={saveFingers} onCut={cutFingers} onRestore={restoreFingers}
-          onClose={() => setFcut(false)} />
+          onClose={() => setFcut(false)} pending={pinsUnsaved} />
         : paint && m ? <ModelPaint key={`${sel}/paint`} url={fileUrl(m.glb, m.time)} strokes={paint} pending={pinsUnsaved}
           onSave={savePaint} onClose={() => setPaint(null)} drop={paintDrop} onAiView={aiView} /> : pinView ? (align ? <PinEditor key={`${sel}/${pinView}`} data={align} onSave={savePins} onMark3d={moveMark3d} pending={pinsUnsaved} tools={skinTools} onClose={() => { setPinView(null); setAlign(null); }} />
           : <div className="stage-wait"><Text c="dimmed" size="sm">{aligning ? t('web.imp_fitting') : ''}</Text></div>) : (
@@ -302,7 +312,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
             <div><div className="panel-title">{m.stem}</div>
               <div className="field-note">{t(CAT_KEY[m.category] || m.category)} · {st.engine === 'hunyuan' ? 'Hunyuan3D' : st.engine === 'trellis' ? 'TRELLIS.2' : 'SF3D'}</div></div>
             <Group gap={4} className="imp-steps">{IMP_STEPS.map(([id, key], i) => (
-              <Button key={id} size="compact-sm" variant={step === id ? 'filled' : 'default'} onClick={() => setStep(id)}
+              <Button key={id} size="compact-sm" variant={step === id ? 'filled' : 'default'} onClick={() => goStep(id)}
                 style={{ flex: '1 1 auto' }}>{`${i + 1}. ${t(key)}`}</Button>))}</Group>
 
             {step === 'uv' && <div className="imp-block">
@@ -425,7 +435,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
             </>}
             {step !== 'run' && (() => {   // (on to the next step)
               const i = IMP_STEPS.findIndex(([id]) => id === step), next = IMP_STEPS[i + 1];
-              return next ? <Button variant="light" onClick={() => setStep(next[0])}>{t('web.imp_next', t(next[1]))}</Button> : null;
+              return next ? <Button variant="light" onClick={() => goStep(next[0])}>{t('web.imp_next', t(next[1]))}</Button> : null;
             })()}
           </Stack>
         ) : <Text p="md" c="dimmed" size="sm">{t('web.no_drafts')}</Text>}
