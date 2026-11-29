@@ -103,8 +103,27 @@ VIEW_SIDE = {"back": "from directly behind (a back view: the camera looks straig
                      "left edge of the picture, only its left side is seen, the far arm hidden behind the body",
              "right": "from its own right side: a strict side profile at exactly 90 degrees, the character faces the "
                       "right edge of the picture, only its right side is seen, the far arm hidden behind the body"}
+# The pose said again for a view (a side view left alone lowered a T-pose's arms: seen from the side they point at
+# the camera and away, and the models «tidied» them down)
+VIEW_POSE = {
+    "character_t": {
+        "back": "It stands in the same T-pose as in the reference: both arms stretched straight out to the sides at "
+                "shoulder height, horizontal, legs straight and slightly apart. The arms are NOT lowered.",
+        "side": "It stands in the same T-pose as in the reference: both arms stretched straight out sideways at "
+                "shoulder height. Seen from the side, the near arm points straight at the camera - a short, strongly "
+                "foreshortened arm at shoulder height with the hand towards the viewer - and the far arm points away, "
+                "hidden behind the body. The arms are NOT lowered and do NOT hang along the body.",
+    },
+    "character": {
+        "back": "It stands in the same relaxed A-pose as in the reference: the arms slightly away from the body, legs "
+                "apart.",
+        "side": "It stands in the same relaxed A-pose as in the reference: the arms slightly away from the body, "
+                "angled down, legs apart.",
+    },
+}
 VIEW_PROMPT = ("Depict the {what} from the attached reference picture, but seen {side}, in an orthographic projection: "
                "no perspective, the camera at mid-height, not a three-quarter view, not turned towards the viewer. "
+               "{pose}"
                "Do not add any lighting - the texture should be unlit, the same flat colours as the reference - and do "
                "not alter the pose, the proportions or the details, nor add any new ones. Do not change the scale: "
                "the figure exactly as big in the frame as in the reference, the top of the head and the soles of the "
@@ -122,7 +141,8 @@ def build_prompt(obj, category, style_text, view="front", has_style_refs=False, 
             ("character" if category in ("character", "character_t", "creature") else "object")
         size = (f" Keep exactly the aspect ratio and size of the reference picture ({frame[0]}x{frame[1]} pixels), the "
                 "figure as tall in the frame and standing at the same height." if frame else "")
-        return VIEW_PROMPT.format(what=what, side=VIEW_SIDE[view], frame=size)
+        pose = VIEW_POSE.get(category, {}).get("back" if view == "back" else "side", "")
+        return VIEW_PROMPT.format(what=what, side=VIEW_SIDE[view], frame=size, pose=pose + " " if pose else "")
     parts = []
     if has_subject:
         parts.append("The first attached picture shows the subject: keep its design, colours, materials, proportions "
