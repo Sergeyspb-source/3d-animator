@@ -3679,5 +3679,15 @@
  "web.or_err_net": "No connection to openrouter.ai: {}. Check the internet, VPN or proxy.",
  "web.or_err_timeout": "openrouter.ai did not answer in {} s. Check the internet, VPN or proxy and try again.",
  "web.or_err_http": "openrouter.ai answered with an error: {} {}",
- "web.or_err_bad": "openrouter.ai sent an empty or unreadable answer"
+ "web.or_err_bad": "openrouter.ai sent an empty or unreadable answer",
+ "web.ref_character_t": "Character (T-pose)",
+ "web.ref_auto_views": "Make these views from the picture at once",
+ "web.ref_auto_views_note": "Orthographic views, like a model sheet; saved in the same folder beside the front picture. With several variants: after the choice, by the button below.",
+ "web.ref_folder": "The pictures' folder: {}",
+ "web.spent_here": "Spent on pictures with {0}: ${1} for {2}, the last ${3}",
+ "web.spent_here_none": "Spent on pictures with {0}: nothing counted yet",
+ "web.spent_key": "In all with the key at OpenRouter: ${0}",
+ "web.spent_key_left": "${0} left of ${1}",
+ "web.spent_key_err": "The key's account did not come: {}",
+ "web.spent_since": "counted since {}"
 }

@@ -12,7 +12,8 @@ from i18n import t as _t
 # choices by id, their text keys (as the former Gradio tabs' labels)
 PROVIDERS = [("codex", "ui.chatgpt_subscription_through_codex"), ("openrouter", "ui.openrouter_with_a_key_nano_banana")]
 REF_CATS = [("item", "ui.item_weapon"), ("prop", "ui.environment_object"), ("building", "ui.building"),
-            ("vegetation", "ui.plant_tree_bush_grass"), ("character", "ui.character_a_pose"), ("creature", "ui.creature_monster")]
+            ("vegetation", "ui.plant_tree_bush_grass"), ("character_t", "web.ref_character_t"), ("character", "ui.character_a_pose"),
+            ("creature", "ui.creature_monster")]
 FX = [("explosion", "ui.explosion_once"), ("smoke", "ui.smoke_once"), ("fire", "ui.fire_loop"), ("magic", "ui.magic_flash_once"),
       ("spark", "ui.spark_ember_one_frame")]
 VIEWS = [("back", "ui.back"), ("left", "ui.left"), ("right", "ui.right")]
@@ -24,10 +25,10 @@ def _label(table: dict, value):
 
 def options() -> dict:
     cfg = T.load_config()
-    import refgen as RF
+    import refgen as RF   # noqa: F811
     ready = {"codex": bool(RF.codex_exe()), "openrouter": bool(cfg.get("openrouter_key"))}   # (whether each can work now)
     model = {"openrouter": cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image")}
-    return {"providers": [{"id": i, "key": k, "ok": ready[i], "model": model.get(i)} for i, k in PROVIDERS], "ref_cats": [{"id": i, "key": k} for i, k in REF_CATS],
+    return {"spent": RF.spent(model["openrouter"]), "providers": [{"id": i, "key": k, "ok": ready[i], "model": model.get(i)} for i, k in PROVIDERS], "ref_cats": [{"id": i, "key": k} for i, k in REF_CATS],
             "fx": [{"id": i, "key": k} for i, k in FX], "views": [{"id": i, "key": k} for i, k in VIEWS],
             "materials": UI._mat_folders(), "kit_sample": UI._kit_sample(), "assets": UI._export_assets(),
             "mat_assets": UI._mat_assets(), "mat_choices": [{"id": k, "label": lab} for lab, k in UI.MAT_CHOICES],
@@ -110,9 +111,38 @@ def asset_model(asset: str) -> str | None:
 
 # ------------------------------------------------------------------ reference pictures
 def ref_task(p):
-    return gallery_job(UI.ref_generate, _label(UI.REF_PROVIDERS, p.get("provider") or "codex"), p.get("obj") or "",
-                       _label(UI.REF_CATEGORIES, p.get("cat") or "prop"), int(p.get("n", 1)), p.get("style_text") or "",
-                       p.get("style_files") or None)
+    """The front variants; with «views» and one variant, the back / left / right views of it right after (beside it)."""
+    prov, cat = _label(UI.REF_PROVIDERS, p.get("provider") or "codex"), _label(UI.REF_CATEGORIES, p.get("cat") or "prop")
+    want = [_t(k) for i, k in VIEWS if i in (p.get("views") or [])]
+    if not want or int(p.get("n", 1)) != 1:
+        return gallery_job(UI.ref_generate, prov, p.get("obj") or "", cat, int(p.get("n", 1)), p.get("style_text") or "",
+                           p.get("style_files") or None)
+
+    def both():
+        log, front = "", None
+        for o in UI.ref_generate(prov, p.get("obj") or "", cat, 1, p.get("style_text") or "", p.get("style_files") or None):
+            log = o[0]
+            front = o[2][0] if len(o) > 2 and o[2] else None
+            yield o[0], o[1], {"front": front} if front else {}
+        if not front:
+            return
+        for o in UI.ref_views(prov, front, p.get("obj") or "", cat, p.get("style_text") or "", p.get("style_files") or None, want):
+            yield log + "\n" + o[0], o[1], o[2]
+    return gallery_job(both, extra=lambda o: {"views": o[2] if len(o) > 2 and isinstance(o[2], dict) else {}})
+
+
+def ref_spent() -> dict:
+    """OpenRouter: what the pictures cost here (counted since it began) and the key's own total at OpenRouter."""
+    import refgen as RF
+    cfg = T.load_config()
+    model = cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image")
+    out = {"model": model, "here": RF.spent(model), "key": None, "key_error": None}
+    if cfg.get("openrouter_key"):
+        try:
+            out["key"] = RF.key_usage(cfg["openrouter_key"])
+        except Exception as e:  # noqa: BLE001
+            out["key_error"] = str(e)[:200]
+    return out
 
 
 def ref_views_task(p):

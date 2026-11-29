@@ -817,6 +817,11 @@ def env_options():
     return EV.options()
 
 
+@app.get("/api/ref/spent")
+async def ref_spent():
+    return await asyncio.to_thread(EV.ref_spent)
+
+
 @app.post("/api/env/{job}")
 async def env_job(job: str, req: Request):
     if job not in ENV_JOBS:

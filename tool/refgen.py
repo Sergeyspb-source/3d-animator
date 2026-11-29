@@ -29,6 +29,10 @@ CATEGORY_RULES = {
                "horizon, no single big object, no border, no vignette",
     "character": "a single character standing in a relaxed A-pose (arms slightly away from the body, legs apart), "
                  "full body from head to feet, seen straight from the front, neutral face",
+    "character_t": "a single character standing in a T-pose: arms stretched straight out to the sides at shoulder "
+                   "height, horizontal, palms facing down, fingers together, legs straight and slightly apart, feet "
+                   "flat; full body from head to feet, seen straight from the front as an orthographic view (no "
+                   "perspective), neutral face, looking ahead",
     "creature": "a single creature standing on all its legs in a neutral pose, full body, seen from the side "
                 "slightly in front, mouth slightly open (20-30 degrees) showing the teeth",
 }
@@ -44,6 +48,8 @@ VIEW_RULES = {
     "left": "Show exactly the same object from its left side (rotated 90 degrees), same scale, pose and lighting.",
     "right": "Show exactly the same object from its right side (rotated 90 degrees), same scale, pose and lighting.",
 }
+ORTHO = ("An orthographic view (no perspective, the camera at the middle of the height), the object exactly as tall in "
+         "the frame and standing at the same height as in the front view, so the views line up like a model sheet.")
 
 
 def codex_exe():
@@ -99,8 +105,8 @@ def build_prompt(obj, category, style_text, view="front", has_style_refs=False, 
     parts.append(f"Subject: {obj.strip()}.")
     parts.append("Framing: " + CATEGORY_RULES.get(category, CATEGORY_RULES["prop"]) + ".")
     if view != "front":
-        parts.append(VIEW_RULES[view] + (" The first attached picture is the front view of this object."
-                                          if has_front else ""))
+        parts.append(VIEW_RULES[view] + " " + ORTHO + (" The first attached picture is the front view of this object."
+                                                         if has_front else ""))
     parts.append(SURFACE_TECH if category == "surface" else TECH)
     return "\n".join(parts)
 
@@ -160,7 +166,7 @@ def _or_call(key, model, prompt, images, want_image, timeout=300):
         ext = Path(im).suffix.lower().lstrip(".") or "png"
         mime = "jpeg" if ext in ("jpg", "jpeg") else ext
         content.append({"type": "image_url", "image_url": {"url": f"data:image/{mime};base64,{b}"}})
-    body = {"model": model, "messages": [{"role": "user", "content": content}]}
+    body = {"model": model, "messages": [{"role": "user", "content": content}], "usage": {"include": True}}
     if want_image:
         body["modalities"] = ["image", "text"]
     req = urllib.request.Request(OPENROUTER_URL, data=json.dumps(body).encode(),
@@ -173,7 +179,48 @@ def _or_call(key, model, prompt, images, want_image, timeout=300):
         raise RuntimeError(_t("ref.openrouter_answered", e.code, e.read().decode(errors='replace')[:300])) from e
     if "error" in data:
         raise RuntimeError(f"OpenRouter: {data['error']}")
+    spend(model, (data.get("usage") or {}).get("cost"), "image" if want_image else "text")
     return data["choices"][0]["message"]
+
+
+# ------------------------------------------------------------------ what OpenRouter cost (its own count, in dollars)
+def _ledger() -> Path:
+    import sf3d_tool as T
+    return Path(T.load_config()["work_dir"]) / "refgen" / "spent.json"
+
+
+def spend(model, cost, kind):
+    """One request's cost (OpenRouter's usage.cost, dollars; None: not given) added to work_dir/refgen/spent.json."""
+    try:
+        p = _ledger()
+        rows = json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+        rows.append({"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "model": model, "kind": kind,
+                     "cost": float(cost) if isinstance(cost, (int, float)) else None})
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(rows, ensure_ascii=False, indent=0), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+
+
+def spent(model=None) -> dict:
+    """What the requests cost since the count began: {total, n, model_total, model_n, last, since}."""
+    try:
+        p = _ledger()
+        rows = json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+    except (OSError, ValueError):
+        rows = []
+    mine = [r for r in rows if r.get("model") == model] if model else rows
+    cost = lambda rs: round(sum(r.get("cost") or 0 for r in rs), 6)
+    return {"total": cost(rows), "n": len(rows), "model_total": cost(mine), "model_n": len(mine),
+            "last": (mine[-1].get("cost") if mine else None), "since": rows[0]["t"] if rows else None}
+
+
+def key_usage(key, timeout=15) -> dict:
+    """The key's own account at OpenRouter (GET /api/v1/key): {usage: dollars spent with it, limit, limit_remaining}."""
+    req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        d = json.loads(r.read().decode("utf-8")).get("data") or {}
+    return {k: d.get(k) for k in ("usage", "limit", "limit_remaining", "usage_daily", "usage_monthly")}
 
 
 def openrouter_image(key, model, prompt, images, out_png):

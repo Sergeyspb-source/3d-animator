@@ -28,6 +28,28 @@ interface Opts {
   providers: { id: string; key: string; ok: boolean; model: string | null }[]; ref_cats: { id: string; key: string }[]; fx: { id: string; key: string }[]; views: { id: string; key: string }[];
   materials: string[]; kit_sample: string; assets: string[]; mat_assets: string[]; mat_choices: { id: string; label: string }[];
   has_key: boolean; style: { text: string; refs: string[] | null };
+  spent: Spent;
+}
+interface Spent { total: number; n: number; model_total: number; model_n: number; last: number | null; since: string | null }
+const usd = (x: number | null | undefined) => (x == null ? '—' : x < 0.01 && x > 0 ? x.toFixed(4) : x.toFixed(2));
+
+// OpenRouter's money: the pictures counted here (each answer's own cost) and the key's total at OpenRouter
+function OpenRouterSpent({ o }: { o: Opts }) {
+  const t = useT();
+  const finished = useStore(live, (s) => s.finished);
+  const [k, setK] = useState<{ key: { usage: number | null; limit: number | null; limit_remaining: number | null } | null; key_error: string | null } | null>(null);
+  useEffect(() => { get<typeof k>('/api/ref/spent').then(setK).catch(() => setK(null)); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+  const s = o.spent;
+  const model = o.providers.find((p) => p.id === 'openrouter')?.model || '';
+  return (
+    <div className="field-note" style={{ marginTop: 4 }}>
+      <div>{s.model_n ? t('web.spent_here', model, usd(s.model_total), s.model_n, usd(s.last)) : t('web.spent_here_none', model)}
+        {s.since ? ` (${t('web.spent_since', s.since.replace('T', ' ').slice(0, 16))})` : ''}</div>
+      {k?.key && k.key.usage != null && <div>{t('web.spent_key', usd(k.key.usage))}
+        {k.key.limit != null && k.key.limit_remaining != null ? `, ${t('web.spent_key_left', usd(k.key.limit_remaining), usd(k.key.limit))}` : ''}</div>}
+      {k?.key_error && <div style={{ color: 'var(--mantine-color-yellow-5)' }}>{t('web.spent_key_err', k.key_error)}</div>}
+    </div>
+  );
 }
 
 function useOpts() {
@@ -89,6 +111,7 @@ const Provider = ({ o, value, onChange }: { o: Opts; value: string; onChange: (v
         onChange={(v) => { if (v === '__add') openProviders(); else if (v) onChange(v); }} />
       {!cur.ok && <Text size="xs" c="yellow.5" mt={4}>{t(cur.id === 'codex' ? 'web.prov_no_codex' : 'web.prov_no_key')}{' '}
         <Anchor size="xs" component="button" type="button" onClick={openProviders}>{t('web.prov_settings')}</Anchor></Text>}
+      {cur.id === 'openrouter' && cur.ok && o.spent && <OpenRouterSpent o={o} />}
       <div className="field-note" style={{ marginTop: 4 }}>{t('web.ext_service')}</div>
     </div>
   );
@@ -239,7 +262,10 @@ export function Destructibles() {
 export function Reference({ go }: { go: (r: Route) => void }) {
   const t = useT();
   const o = useOpts();
-  const [p, setP] = useLocalStorage({ key: 'sf3d.ref', defaultValue: { provider: 'codex', obj: '', cat: 'prop', n: 1, want: ['back', 'left', 'right'] } });
+  const [p, setP] = useLocalStorage({ key: 'sf3d.ref', defaultValue: { provider: 'codex', obj: '', cat: 'character_t', n: 1, want: ['back', 'left', 'right'], auto: true, tpose: true } });
+  useEffect(() => {   // (once: the A-pose remembered from before the T-pose came becomes the T-pose; the A-pose stays in the list)
+    if (!p.tpose) setP({ ...p, cat: p.cat === 'character' ? 'character_t' : p.cat, auto: p.auto ?? true, tpose: true });
+  }, [p.tpose]); // eslint-disable-line react-hooks/exhaustive-deps
   const [style, setStyle] = useState<string | null>(null);
   const [refs, setRefs] = useState<{ name: string; path: string }[] | null>(null);
   const [front, setFront] = useState<string | null>(null);
@@ -249,14 +275,22 @@ export function Reference({ go }: { go: (r: Route) => void }) {
   const [variants, setVariants] = useState<Pic[]>([]);
   const [views, setViews] = useState<Record<string, string>>({});
   const busy = useBusy(['ref', 'ref_views']);
-  useEffect(() => { if (res?.job === 'ref') { setVariants(res.pics || []); setFront(null); } if (res?.job === 'ref_views') setViews(res.views || {}); }, [res]);
+  useEffect(() => {
+    if (res?.job === 'ref') {   // (with «make the views at once» the task brings the views of its one picture too)
+      const v: Record<string, string> = res.views || {};
+      setVariants(v.front ? [{ path: v.front, caption: 'front' }] : res.pics || []);
+      setFront(v.front || null);
+      setViews(Object.keys(v).length > 1 ? v : {});
+    }
+    if (res?.job === 'ref_views') setViews(res.views || {});
+  }, [res]);
   useEffect(() => { if (o && style === null) { setStyle(o.style.text || ''); setRefs((o.style.refs || []).map((x) => ({ name: x.split(/[\\/]/).pop() || x, path: x }))); } }, [o]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!o) return null;
   const refPaths = (refs || []).map((r) => r.path);
   const send = () => {   // the views (or the one picture) into «Make a model»
     const all: Record<string, string | null> = { ...views, front: views.front || front };
     const multi = ['back', 'left', 'right'].some((k) => all[k]);
-    const cat = ({ item: 'item', prop: 'prop', building: 'building', character: 'character', vegetation: 'vegetation', creature: 'character' } as Record<string, string>)[p.cat] || 'prop';
+    const cat = ({ item: 'item', prop: 'prop', building: 'building', character: 'character', character_t: 'character', vegetation: 'vegetation', creature: 'character' } as Record<string, string>)[p.cat] || 'prop';
     const pic = (x: string) => ({ name: x.split(/[\\/]/).pop() || x, path: x });
     localStorage.setItem('sf3d.create_prefill', JSON.stringify({ engine: multi ? 'hunyuan' : 'sf3d', category: cat, name: p.obj.toLowerCase().replace(/[^a-z0-9_]+/g, '_').slice(0, 40),
       pics: multi ? [] : [pic(all.front!)], views: multi ? Object.fromEntries(Object.entries(all).filter(([, v]) => v).map(([k, v]) => [k, pic(v as string)])) : {} }));
@@ -278,7 +312,7 @@ export function Reference({ go }: { go: (r: Route) => void }) {
           <NumberInput label={t('ui.variants')} value={p.n} min={1} max={4} onChange={(v) => setP({ ...p, n: Number(v) || 1 })} />
         </Group>
         <Provider o={o} value={p.provider} onChange={(v) => setP({ ...p, provider: v })} />
-        <Button disabled={busy || !p.obj.trim()} onClick={() => post('/api/env/ref', { ...p, style_text: style, style_files: refPaths })}>{t('ui.generate')}</Button>
+        <Button disabled={busy || !p.obj.trim()} onClick={() => post('/api/env/ref', { ...p, views: p.auto && p.n === 1 ? p.want : [], style_text: style, style_files: refPaths })}>{t('ui.generate')}</Button>
         <details className="files">
           <summary>{t('ui.project_style_shared_by_all')}</summary>
           <Stack gap="xs" mt="xs">
@@ -297,8 +331,13 @@ export function Reference({ go }: { go: (r: Route) => void }) {
         <Checkbox.Group label={t('ui.extra_views_for_hunyuan3d_the_best')} value={p.want} onChange={(v) => setP({ ...p, want: v })}>
           <Group gap="sm" mt={4}>{o.views.map((v) => <Checkbox key={v.id} size="xs" value={v.id} label={t(v.key)} />)}</Group>
         </Checkbox.Group>
+        <Checkbox size="xs" label={t('web.ref_auto_views')} checked={!!p.auto} disabled={!p.want.length} onChange={(e) => setP({ ...p, auto: e.currentTarget.checked })} />
+        <div className="field-note">{t('web.ref_auto_views_note')}</div>
         <Button variant="default" disabled={busy || !front || !p.want.length} onClick={() => post('/api/env/ref_views', { ...p, front, style_text: style, style_files: refPaths })}>{t('ui.make_views_of_the_chosen_variant')}</Button>
         <Button disabled={!front && !views.front} onClick={send}>{t('ui.send_to_3d')}</Button>
+        {(front || views.front) && (() => { const dir = (views.front || front)!.replace(/[\\/][^\\/]*$/, ''); return (
+          <Group gap={6} wrap="nowrap"><Text size="xs" c="dimmed" style={{ wordBreak: 'break-all' }}>{t('web.ref_folder', dir)}</Text>
+            <Button size="compact-xs" variant="subtle" onClick={() => post('/api/open', { path: dir })}>{t('web.open')}</Button></Group>); })()}
       </Stack></ScrollArea>
     </div>
   );

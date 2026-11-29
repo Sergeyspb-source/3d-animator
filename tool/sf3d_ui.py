@@ -1640,9 +1640,10 @@ REF_PROVIDERS = {_t("ui.chatgpt_subscription_through_codex"): "codex",
                  _t("ui.openrouter_with_a_key_nano_banana"): "openrouter"}
 REF_CATEGORIES = {_t("ui.item_weapon"): "item", _t("ui.environment_object"): "prop", _t("ui.building"): "building",
                   _t("ui.plant_tree_bush_grass"): "vegetation",
-                  _t("ui.character_a_pose"): "character", _t("ui.creature_monster"): "creature"}
-REF_TO_GEN = {"item": "item", "prop": "prop", "building": "building", "character": "character", "vegetation": "vegetation",
-              "creature": "character"}
+                  _t("web.ref_character_t"): "character_t", _t("ui.character_a_pose"): "character",
+                  _t("ui.creature_monster"): "creature"}
+REF_TO_GEN = {"item": "item", "prop": "prop", "building": "building", "character": "character", "character_t": "character",
+              "vegetation": "vegetation", "creature": "character"}
 
 
 def _paths(files):
