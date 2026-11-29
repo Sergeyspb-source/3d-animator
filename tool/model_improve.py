@@ -2781,8 +2781,14 @@ def codex_accept(cat: str, stem: str, cfg: dict, view: str, accept: bool) -> dic
         st.setdefault("pictures", {})[view] = {"path": str(path), "kind": "codex"}
     elif accept:
         st.setdefault("pictures", {})[view] = {"path": c["path"], "kind": "codex"}
-    elif (st.get("pictures") or {}).get(view, {}).get("kind") == "codex":
-        st["pictures"].pop(view)
+    else:   # (thrown away: out of the list and its picture gone; a picture taken from it before goes too)
+        if (st.get("pictures") or {}).get(view, {}).get("kind") == "codex":
+            st["pictures"].pop(view)
+        st["codex"].pop(view, None)
+        for k in ("path", "render"):
+            p = Path(c.get(k) or "")
+            if p.is_file() and d.resolve() in p.resolve().parents:
+                p.unlink(missing_ok=True)
     save_state(d, st)
     return st
 
