@@ -267,6 +267,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   };
   const set = (k: keyof Opts, v: any) => setOpts((o) => (o ? { ...o, [k]: v } : o));
   const missing = st ? VIEWS.filter((v) => !st.pictures[v]) : [];
+  const waiting = st ? Object.entries(st.codex).filter(([v, c]) => !c.accepted && !st.pictures[v]).map(([v]) => v) : [];   // (the AI's pictures not judged yet)
   // (the ticks remembered, but only of sides still missing: a picture put in since takes its side out of the count)
   const drawNow = draw.filter((v) => (missing as string[]).includes(v));
   const setColour = async (v: string, color: string) => {
@@ -407,7 +408,6 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                 <div className="imp-head">{t('web.imp_heads')}</div>
                 <div className="field-note">{t('web.imp_heads_note')}</div>
                 {HEAD_VIEWS.map((v) => viewRow(v))}
-                {Object.keys(st.codex).filter((v) => v.startsWith('cu')).sort().map((v) => viewRow(v))}
                 <Group gap="sm">{HEAD_VIEWS.map((v) => <Checkbox key={v} size="xs" label={t(LABEL[v])} checked={heads.includes(v)}
                   onChange={(e) => setHeads((d) => (e.currentTarget.checked ? [...d, v] : d.filter((x) => x !== v)))} />)}</Group>
                 <Tooltip label={t('web.imp_cu_col_note')} multiline w={320}>
@@ -420,7 +420,20 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                     <Button variant="default" size="compact-sm" onClick={dropHeadStrokes}>{t('web.imp_heads_drop', st.brush3d_head)}</Button></Tooltip>)}
               </div>)}
 
+            {step === 'tex' && Object.keys(st.codex).some((v) => v.startsWith('cu')) && (   // the AI's close-ups framed in the brush
+              <div className="imp-block">
+                <div className="imp-head">{t('web.imp_cu_block')}</div>
+                <div className="field-note">{t('web.imp_cu_block_note')}</div>
+                {Object.keys(st.codex).filter((v) => v.startsWith('cu')).sort().map((v) => viewRow(v))}
+              </div>)}
+
             {step === 'run' && <>
+            {waiting.length > 0 && (   // (an AI's picture not taken yet: «Improve» leaves it out)
+              <div className="imp-block">
+                <Text size="sm" c="yellow.5">{t('web.imp_waiting', waiting.length)}</Text>
+                <Button size="compact-sm" variant="default" onClick={() => setStep(waiting.some((v) => v.startsWith('cu') || v.startsWith('head_')) ? 'tex' : 'pics')}>
+                  {t('web.imp_waiting_go')}</Button>
+              </div>)}
             <div className="imp-block">
               <div className="imp-head">{t('web.imp_steps')}</div>
               <div className="field-note">{t('web.imp_step_run_note', Object.keys(st.pictures).length, st.brush3d || 0,
