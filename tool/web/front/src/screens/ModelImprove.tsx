@@ -12,7 +12,7 @@ import { useT } from '../i18n';
 import type { Route } from '../nav';
 import Viewer3D from '../components/Viewer3D';
 import PinEditor, { type AlignData, type Pin, type Stroke } from '../components/PinEditor';
-import ModelPaint, { type CloseupSpec, type Stroke3D } from '../components/ModelPaint';
+import ModelPaint, { type AiFrame, type CloseupSpec, type Stroke3D } from '../components/ModelPaint';
 import FingerCut, { type Fingers } from '../components/FingerCut';
 import { CAT_KEY, ModelList } from './ModelCheck';
 import './ModelImprove.css';
@@ -24,7 +24,7 @@ type ViewName = typeof VIEWS[number];
 const VIEW_KEY: Record<ViewName, string> = { front: 'web.imp_front', back: 'web.imp_back', left: 'web.imp_left', right: 'web.imp_right', top: 'web.imp_top' };
 // the head close up, repainted by an AI from the model's own render (model_improve.codex_head)
 const HEAD_VIEWS = ['head_front', 'head_left', 'head_right', 'head_back'] as const;
-const CU_TASK: Record<string, string> = { fingers: 'web.imp_cu_fingers', light: 'web.imp_cu_light', dark: 'web.imp_cu_dark', custom: 'web.imp_cu_custom' };
+const CU_TASK: Record<string, string> = { fingers: 'web.imp_cu_fingers', toes: 'web.imp_cu_toes', light: 'web.imp_cu_light', dark: 'web.imp_cu_dark', custom: 'web.imp_cu_custom' };
 const LABEL: Record<string, string> = { ...VIEW_KEY, head_front: 'web.imp_head_front', head_left: 'web.imp_head_left', head_right: 'web.imp_head_right', head_back: 'web.imp_head_back' };
 const KIND_KEY: Record<string, string> = { concept: 'web.imp_kind_concept', codex: 'web.imp_kind_codex', upload: 'web.imp_kind_upload' };
 // the skins laid flat (a character's): the view the pins editor opens, the texts' key (web.imp_<key>, _note, _tip)
@@ -67,6 +67,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const paintDrop = useRef(false);   // («Undo»: the brush on the model closes without saving)
   const savePending = async () => { const f = pinsUnsaved.current; if (f) { pinsUnsaved.current = null; await f(); } };
   // the brush on the model (3D): its strokes read when it opens, saved through «Save», on the way back, before «Improve»
+  const [aiFrames, setAiFrames] = useState<AiFrame[]>([]);
   const openPaint = async () => {
     if (!m) return;
     await savePending();
@@ -74,6 +75,9 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     setPinView(null); setAlign(null); setLook('after'); setFcut(false);
     paintDrop.current = false;
     setPaint(r.strokes || []);
+    // (the ready frames for «AI on this view»: by the body's parts; none for a model that is not a T / A-posed body)
+    get<{ frames: AiFrame[] }>(`/api/models/improve/ai_frames?category=${encodeURIComponent(m.category)}&stem=${encodeURIComponent(m.stem)}`)
+      .then((x) => setAiFrames(x.frames || [])).catch(() => setAiFrames([]));
   };
   const savePaint = async (strokes: Stroke3D[]) => {
     if (!m) return;
@@ -314,7 +318,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
           cut={!!st.fingers?.cut} busy={fBusy} improved={!!st.improved} onSave={saveFingers} onCut={cutFingers} onRestore={restoreFingers}
           onClose={() => setFcut(false)} pending={pinsUnsaved} />
         : paint && m ? <ModelPaint key={`${sel}/paint`} url={fileUrl(m.glb, m.time)} strokes={paint} pending={pinsUnsaved}
-          onSave={savePaint} onClose={() => setPaint(null)} drop={paintDrop} onAiView={aiView} /> : pinView ? (align ? <PinEditor key={`${sel}/${pinView}`} data={align} onSave={savePins} onMark3d={moveMark3d} pending={pinsUnsaved} tools={skinTools} onClose={() => { setPinView(null); setAlign(null); }} />
+          onSave={savePaint} onClose={() => setPaint(null)} drop={paintDrop} onAiView={aiView} frames={aiFrames} /> : pinView ? (align ? <PinEditor key={`${sel}/${pinView}`} data={align} onSave={savePins} onMark3d={moveMark3d} pending={pinsUnsaved} tools={skinTools} onClose={() => { setPinView(null); setAlign(null); }} />
           : <div className="stage-wait"><Text c="dimmed" size="sm">{aligning ? t('web.imp_fitting') : ''}</Text></div>) : (
           <>
             <Viewer3D url={m ? fileUrl(look === 'before' && st?.before ? st.before : m.glb, m.time) : null} empty={t('web.check_empty')} />

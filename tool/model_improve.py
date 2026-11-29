@@ -2498,6 +2498,9 @@ def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log
 
 
 CU_TASKS = {
+    "toes": ("Repaint the foot and the toes: each toe clearly apart, natural skin creases, a neat toenail on each toe's "
+             "upper side that the camera sees - none on the sole or the toes' pads - and the concept art's skin "
+             "pattern. "),
     "fingers": ("Repaint the hands and the fingers: each finger clearly apart, natural skin creases at the knuckles, "
                 "a neat fingernail (the nail plate with its cuticle) on the end of every finger's and the thumb's upper "
                 "side that the camera sees - the model has no nails of its own, paint them there; none on a palm, on "
@@ -2607,6 +2610,74 @@ def ref_cut(d: Path, st: dict, base: Path, front: str, c, size, M, out: Path, dv
         im = im.resize((768, 768), Image.LANCZOS)
     im.save(out)
     return str(out)
+
+
+AI_FRAME_LOOKS = {   # (a part, how it is looked at in a T-pose -> the view's direction towards the camera, the task)
+    "hand": (("top", (0.0, 1.0, 0.25), "fingers"), ("bottom", (0.0, -1.0, 0.25), "fingers")),
+    "foot": (("top", (0.0, 1.0, 0.45), "toes"), ("bottom", (0.0, -1.0, 0.15), "toes")),
+}
+
+
+def ai_frames(cat: str, stem: str, cfg: dict, draft_dir: Path) -> list:
+    """the ready frames for «AI on this view» on a T / A-posed character, found by the body's parts (uv_parts): each
+    hand from above (its back: the nails) and from below (the palm), each foot from above and its sole, each armpit
+    from below, under the chin - its middle, its direction (towards the camera), its side: the whole part inside the
+    frame's middle circle (what the AI's answer paints). -> [{id, part, side, look, dir, c, size, task}], or [] when
+    the body is not found"""
+    d = improve_dir(cfg, cat, stem)
+    base = d / "before.glb"
+    if not base.exists():
+        base = Path(draft_dir) / f"{stem}.glb"
+    M = load(base)
+    st = load_state(d)
+    m3 = dict(guess_marks3d(M))
+    m3.update(st.get("marks3d") or {})
+    try:
+        lab = uv_parts(M, m3, None)
+        bc = body_cut(M, m3)
+    except Exception:  # noqa: BLE001
+        return []
+    if lab is None or bc is None:
+        return []
+    part = lab // 2
+    V, F = M["V"], M["F"]
+    h = float(np.ptp(V[:, 1]))
+    out = []
+
+    def frame(fid, look, dv, task, P, c=None, fill=0.78):
+        dv = np.asarray(dv, float) / np.linalg.norm(dv)
+        _, r, u = view_axes(tuple(dv))
+        c = (P.min(0) + P.max(0)) / 2 if c is None else np.asarray(c, float)
+        ext = 2 * max(float(np.abs((P - c) @ r).max()), float(np.abs((P - c) @ u).max()))
+        size = ext / fill   # (the part inside the circle of 0.42 of the side round the middle: some room round it)
+        out.append({"id": fid, "look": look, "dir": [float(x) for x in dv], "c": [float(x) for x in c],
+                    "size": float(size), "task": task})
+    for s, i in (("R", 1), ("L", 0)):
+        for name, code in (("hand", 8), ("foot", 10)):
+            sel = part == code + i
+            if sel.sum() < 10:
+                continue
+            P = V[np.unique(F[sel])]
+            for look, dv, task in AI_FRAME_LOOKS[name]:
+                frame(f"{name}_{s}_{look}", look, dv, task, P)
+                out[-1].update(part=name, side=s)
+        g = bc["joints"]["arms"][s]   # (the armpit: below the shoulder's joint, a little in towards the body)
+        O, a, r = np.asarray(g["O"], float), np.asarray(g["a"], float), float(g["r"])
+        c = O - np.array([0.0, 1.2 * r, 0.0]) - 0.6 * r * a
+        P = V[np.linalg.norm(V - c, axis=1) < 2.2 * r]
+        if len(P) > 10:
+            frame(f"armpit_{s}", "bottom", (0.0, -1.0, 0.3), "light", P, c=c, fill=0.9)
+            out[-1].update(part="armpit", side=s)
+    hd = part == 0   # (under the chin: the head's lowest front point, from below and in front; the head's height
+    if hd.any():     #  sets the frame - its width would count the ears)
+        P = V[np.unique(F[hd])]
+        front = P[P[:, 2] > np.median(P[:, 2])]
+        chin = front[np.argmin(front[:, 1])]
+        hh = float(np.ptp(P[:, 1]))
+        c = chin + np.array([0.0, -0.03 * hh, -0.18 * hh])
+        frame("chin", "bottom", (0.0, -0.75, 0.66), "light", V[np.linalg.norm(V - c, axis=1) < 0.25 * hh], c=c, fill=0.9)
+        out[-1].update(part="chin", side="")
+    return out
 
 
 def codex_closeup(cat: str, stem: str, cfg: dict, draft_dir: Path, spec: dict, log=None, provider: str = "codex") -> dict:

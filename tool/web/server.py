@@ -464,6 +464,11 @@ async def improve_codex_accept(req: Request):
     return IM.codex_accept(p["category"], p["stem"], p["view"], bool(p.get("accept")))
 
 
+@app.get("/api/models/improve/ai_frames")
+async def improve_ai_frames(category: str, stem: str):
+    return await asyncio.to_thread(IM.ai_frames, category, stem)
+
+
 @app.post("/api/models/improve/codex_colour")
 async def improve_codex_colour(req: Request):
     p = await req.json()

@@ -193,6 +193,12 @@ def codex_accept(cat: str, stem: str, view: str, accept: bool) -> dict:
     return status(cat, stem)
 
 
+def ai_frames(cat: str, stem: str) -> dict:
+    """the ready frames for «AI on this view» by the body's parts (model_improve.ai_frames)"""
+    cfg, d = _draft(cat, stem)
+    return {"frames": MI.ai_frames(cat, stem, cfg, d)}
+
+
 def codex_colour(cat: str, stem: str, view: str, colour: str) -> dict:
     """an AI close-up's colour: as the AI gave it, or on the model's broad colour (model_improve.codex_colour)"""
     cfg, _ = _draft(cat, stem)

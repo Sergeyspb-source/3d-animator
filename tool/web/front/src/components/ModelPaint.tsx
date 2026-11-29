@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Button, Checkbox, Group, Popover, SegmentedControl, Slider, Stack, Text, TextInput, Tooltip } from '@mantine/core';
+import { Button, Checkbox, Group, Popover, SegmentedControl, Select, Slider, Stack, Text, TextInput, Tooltip } from '@mantine/core';
 import { IconArrowLeft, IconSparkles } from '@tabler/icons-react';
 import { useT } from '../i18n';
 import UndoButtons from './UndoButtons';
@@ -107,9 +107,11 @@ varying float vBlendS;
 // (a close-up framed here for an AI: the view's direction towards the camera, its middle, the frame's side - all in
 // the model's own units; model_improve.codex_closeup)
 export interface CloseupSpec { dir: number[]; c: number[]; size: number; task: string; text?: string; color?: string }
-export default function ModelPaint({ url, strokes: initial, onSave, onClose, pending, drop, onAiView }: {
+// (a ready frame by the body's parts - a hand from above, a sole, an armpit: model_improve.ai_frames)
+export interface AiFrame { id: string; part: string; side: string; look: string; dir: number[]; c: number[]; size: number; task: string }
+export default function ModelPaint({ url, strokes: initial, onSave, onClose, pending, drop, onAiView, frames }: {
   url: string; strokes: Stroke3D[]; onSave: (s: Stroke3D[]) => Promise<void> | void; onClose: () => void;
-  onAiView?: (spec: CloseupSpec) => Promise<void> | void;
+  onAiView?: (spec: CloseupSpec) => Promise<void> | void; frames?: AiFrame[];
   pending?: React.MutableRefObject<(() => Promise<void>) | null>;
   drop?: React.MutableRefObject<boolean>;   // (set by the screen: close without saving - «Undo» drops the strokes)
 }) {
@@ -747,6 +749,22 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
   const [aiText, setAiText] = useState('');
   const [aiColour, setAiColour] = useState('model');
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiFrame, setAiFrame] = useState<string | null>(null);
+  // a ready frame: the camera put on the part from its side, the view's height the frame's side (as «send» measures it)
+  const frameTo = (id: string | null) => {
+    setAiFrame(id);
+    const f = (frames || []).find((x) => x.id === id), c = ctx.current;
+    if (!f || !c) return;
+    const cam: THREE.PerspectiveCamera = c.cam;
+    const dist = f.size / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2));
+    const tg = new THREE.Vector3(f.c[0], f.c[1], f.c[2]);
+    cam.position.set(tg.x + f.dir[0] * dist, tg.y + f.dir[1] * dist, tg.z + f.dir[2] * dist);
+    cam.near = Math.min(cam.near, dist / 50); cam.updateProjectionMatrix();
+    c.controls.target.copy(tg); c.controls.update();
+    setAiTask(f.task);
+  };
+  const frameLabel = (f: AiFrame) => (f.part === 'chin' ? t('web.imp_fr_chin')
+    : `${t('web.imp_fr_' + f.part)} ${t('web.imp_fr_' + f.side)} — ${t('web.imp_fr_' + f.part + '_' + f.look)}`);
   const sendAi = async () => {
     const c = ctx.current; if (!c || !onAiView) return;
     const cam: THREE.PerspectiveCamera = c.cam, tg: THREE.Vector3 = c.controls.target;
@@ -797,8 +815,12 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
             <Button size="compact-sm" variant="default" leftSection={<IconSparkles size={14} />} onClick={() => setAiOpen((x) => !x)}>{t('web.imp_cu_btn')}</Button></Tooltip></Popover.Target>
           <Popover.Dropdown><Stack gap={8}>
             <Text size="xs" c="dimmed">{t('web.imp_cu_note')}</Text>
+            {!!frames?.length && <Tooltip label={t('web.imp_fr_tip')} multiline w={320}>
+              <Select size="xs" placeholder={t('web.imp_fr_pick')} value={aiFrame} onChange={frameTo} allowDeselect={false} comboboxProps={{ withinPortal: false }}
+                data={frames.map((f) => ({ value: f.id, label: frameLabel(f) }))} /></Tooltip>}
             <SegmentedControl size="xs" orientation="vertical" fullWidth value={aiTask} onChange={setAiTask} data={[
-              { value: 'fingers', label: t('web.imp_cu_fingers') }, { value: 'light', label: t('web.imp_cu_light') },
+              { value: 'fingers', label: t('web.imp_cu_fingers') }, { value: 'toes', label: t('web.imp_cu_toes') },
+              { value: 'light', label: t('web.imp_cu_light') },
               { value: 'dark', label: t('web.imp_cu_dark') }, { value: 'custom', label: t('web.imp_cu_custom') }]} />
             {aiTask === 'custom' && <TextInput size="xs" value={aiText} onChange={(e) => setAiText(e.currentTarget.value)} placeholder={t('web.imp_cu_custom_ph')} />}
             <Tooltip label={t('web.imp_cu_col_note')} multiline w={320}>
