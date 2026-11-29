@@ -30,7 +30,7 @@ type SkinView = typeof SKINS[number][0];
 interface Opts { project: boolean; mirror: boolean; sharp: number; delight: number; sym: string; relief: boolean; face?: boolean; seam?: number; level?: boolean; unshade?: number; uv?: boolean }
 interface Status {
   engine: string; category: string; pictures: Record<string, { path: string; kind: string }>;
-  codex: Record<string, { path: string; render: string; accepted: boolean; seconds?: number }>; pins: Record<string, number>; marks?: Record<string, number>;
+  codex: Record<string, { path: string; render: string; accepted: boolean; seconds?: number }>; brush3d_head?: number; pins: Record<string, number>; marks?: Record<string, number>;
   options: Opts & { codex_missing?: string[] }; defaults: Opts & { codex_missing: string[] }; has_raw: boolean;
   improved: null | { steps: string[]; seconds: Record<string, number>; when: string; fit?: Record<string, number | null> };
   can_undo: boolean; before: string | null; fit: Record<string, number | null>; brush3d?: number;
@@ -183,6 +183,10 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_queued') : r.log || '' });
   };
   const [heads, setHeads] = useState<string[]>(['head_front']);
+  const dropHeadStrokes = async () => {
+    if (!m || !st?.brush3d_head || !window.confirm(t('web.imp_heads_drop_ask', st.brush3d_head))) return;
+    setSt(await post<Status>('/api/models/improve/brush3d_drop_head', { category: m.category, stem: m.stem }));
+  };
   const runHeads = async () => {
     if (!m || !heads.length) return;
     await savePending();
@@ -303,6 +307,9 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                   onChange={(e) => setHeads((d) => (e.currentTarget.checked ? [...d, v] : d.filter((x) => x !== v)))} />)}</Group>
                 <Button variant="default" leftSection={<IconSparkles size={16} />} disabled={!heads.length || (!!aiNow && !aiNow.ok)} onClick={runHeads}>
                   {t('web.imp_heads_btn', heads.length)}</Button>
+                {!!st.brush3d_head && (   // (strokes on the head would paint over an accepted close-up again)
+                  <Tooltip label={t('web.imp_heads_drop_tip')} multiline w={320}>
+                    <Button variant="default" size="compact-sm" onClick={dropHeadStrokes}>{t('web.imp_heads_drop', st.brush3d_head)}</Button></Tooltip>)}
               </div>)}
 
             <div className="imp-block">

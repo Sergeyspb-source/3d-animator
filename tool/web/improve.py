@@ -78,6 +78,13 @@ def brush3d_set(cat: str, stem: str, strokes: list) -> dict:
     return status(cat, stem)
 
 
+def brush3d_drop_head(cat: str, stem: str) -> dict:
+    """the strokes on the head put aside (an AI's close-up of the head painting it instead)"""
+    cfg, _ = _draft(cat, stem)
+    MI.drop_head_strokes(cat, stem, cfg)
+    return status(cat, stem)
+
+
 SKINS = ("skin_head", "skin_ears", "skin_torso", "skin_arms", "skin_legs")
 
 

@@ -3770,5 +3770,8 @@
  "web.imp_head_back": "Head, back",
  "web.imp_heads": "The head close up through an AI",
  "web.imp_heads_note": "The model's head as it is now is rendered close up from the sides chosen and an AI repaints it after the front picture's head - the eyes, lids, brows, nose, lips, ears, hair, skin - without moving the features. An accepted picture paints the head only, over the others; the render's camera is known exactly, the pins work as usual. ChatGPT's subscription or OpenRouter, 1-5 minutes a side.",
- "web.imp_heads_btn": "Repaint the head ({0})"
+ "web.imp_heads_btn": "Repaint the head ({0})",
+ "web.imp_heads_drop": "Take the strokes off the head ({0})",
+ "web.imp_heads_drop_tip": "The brush's strokes on the head would paint over an accepted close-up again: «Improve» lays them over the pictures. They are put aside, not deleted.",
+ "web.imp_heads_drop_ask": "Put aside the strokes on the head ({0})? The AI's close-up of the head then shows without them."
 }

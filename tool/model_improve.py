@@ -2028,6 +2028,20 @@ def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log
     Mb = load(base)
     c, size = head_frame(Mb)
     W = 1024
+    st["head_frame"] = {"c": [float(x) for x in c], "size": float(size)}
+    save_state(d, st)
+    # (the head drawn from the pictures alone - the brush's strokes left out, so the AI paints the head, not them)
+    say("A (for the render)")
+    cams = {}
+    for v, x in pics.items():
+        cams[v], _, Mb = fitted(d, st, base, v, x["path"], Mb)
+    _marks3d(st, base, Mb, info.get("category") or cat)
+    sizes = {v: Image.open(x["path"]).size for v, x in pics.items()}
+    fields, ear_fids = view_fields(d, st, base, info, cat, cfg, pics, cams, Mb, (info.get("category") or cat) == "character")
+    clean = d / "codex_head_base.glb"
+    project(base, clean, {v: x["path"] for v, x in pics.items()}, cams=cams, mirror=(info.get("category") or cat) == "character",
+            pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, True, sizes, fields), fields=fields, ear_fids=ear_fids,
+            skin_warp=skin_warp_of(d, st, base))
     # (the concept's head: the front picture cut round the model's head as the front camera draws it)
     camf, _, _ = fitted(d, st, base, "front", front, Mb)
     (px, py), = project_pts(np.asarray([c]), "front", camf)[0]
@@ -2036,7 +2050,7 @@ def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log
     ref = d / "codex_head_ref.png"
     im.crop((int(px - half), int(py - half), int(px + half), int(py + half))).save(ref)
     cb = (float(c[0]), float(c[1]), float(c[2]))
-    blender(cfg, [glb, d / "codex_head", f"render={','.join(views)}", f"w={W}", f"h={W}",
+    blender(cfg, [clean, d / "codex_head", f"render={','.join(views)}", f"w={W}", f"h={W}",
                   f"frame={cb[0]},{cb[1]},{cb[2]},{size}"])
     out = {}
     for v in views:
@@ -2060,6 +2074,30 @@ def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log
             out[v] = {"ok": False, "error": str(e)[-300:]}
         save_state(d, st)
     return out
+
+
+def head_strokes(st: dict):
+    """the strokes on the model with a point inside the head's box (st["head_frame"], codex_head) -> their indices"""
+    hf = st.get("head_frame")
+    if not hf:
+        return []
+    c, half = np.asarray(hf["c"], float), hf["size"] / 2
+    return [i for i, s in enumerate(st.get("brush3d") or [])
+            if any(np.all(np.abs(np.asarray(p[:3], float) - c) <= half) for p in s.get("pts") or [])]
+
+
+def drop_head_strokes(cat: str, stem: str, cfg: dict) -> dict:
+    """the strokes on the head put aside (st["brush3d_head_off"], not lost): with an AI's close-up of the head
+    accepted they would only paint over it again"""
+    d = improve_dir(cfg, cat, stem)
+    st = load_state(d)
+    idx = set(head_strokes(st))
+    b = st.get("brush3d") or []
+    if idx:
+        st["brush3d_head_off"] = (st.get("brush3d_head_off") or []) + [s for i, s in enumerate(b) if i in idx]
+        st["brush3d"] = [s for i, s in enumerate(b) if i not in idx]
+        save_state(d, st)
+    return {"dropped": len(idx)}
 
 
 def head_picture(d: Path, base: Path, view: str, src: str, cam) -> Path:
@@ -4024,7 +4062,7 @@ def status(cat: str, stem: str, cfg: dict, draft_dir: Path) -> dict:
     return {"engine": engine_of(info), "category": info.get("category") or cat, "pictures": pics,
             "codex": st.get("codex") or {}, "pins": {v: len(p) for v, p in (st.get("pins") or {}).items()},
             "marks": {v: len(m) for v, m in (st.get("marks") or {}).items()},
-            "brush3d": len(st.get("brush3d") or []),
+            "brush3d": len(st.get("brush3d") or []), "brush3d_head": len(head_strokes(st)),
             "options": st.get("options") or defaults(info, pics, has_raw), "defaults": defaults(info, pics, has_raw),
             "has_raw": has_raw, "improved": info.get("improved"), "can_undo": (d / "before.glb").exists(),
             "before": str(d / "before.glb") if (d / "before.glb").exists() else None,

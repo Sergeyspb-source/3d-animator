@@ -429,6 +429,12 @@ async def improve_brush3d_set(req: Request):
     return IM.brush3d_set(p["category"], p["stem"], p.get("strokes") or [])
 
 
+@app.post("/api/models/improve/brush3d_drop_head")
+async def improve_brush3d_drop_head(req: Request):
+    p = await req.json()
+    return IM.brush3d_drop_head(p["category"], p["stem"])
+
+
 @app.get("/api/models/improve/skin_export")
 async def improve_skin_export(category: str, stem: str, view: str):
     return await asyncio.to_thread(IM.skin_export, category, stem, view)
