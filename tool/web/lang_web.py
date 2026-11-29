@@ -115,6 +115,7 @@ TEXTS = {
     "web.st_done": ("готово", "done"),
     "web.st_error": ("ошибка", "error"),
     "web.st_cancelled": ("отменена", "cancelled"),
+    "web.st_cancelling": ("отменяется…", "cancelling…"),
     "web.busy": ("Сейчас идёт задача SF3D: выгрузить можно после неё.", "An SF3D task is running: unload after it."),
     "web.gpu_util": ("Загрузка ГП: {} %", "GPU load: {} %"),
     "web.gpu_queue_note": ("Задачи на видеокарте идут по одной: следующая ждёт, пока закончится предыдущая и освободится память (в том числе от других программ).",

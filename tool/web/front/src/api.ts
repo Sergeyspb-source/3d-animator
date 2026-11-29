@@ -6,6 +6,7 @@ export interface TaskSummary {
   id: string; kind: string; title: string; status: TaskStatus; gpu: boolean;
   created: number; started: number | null; finished: number | null;
   progress: number | null; result: any; error: string | null; meta: Record<string, any>; last: string;
+  cancelling?: boolean;   // (cancel pressed, the task not stopped yet)
 }
 export interface Gpu { used: number | null; total: number | null; free: number | null; util: number | null; sf3d: boolean }
 export interface AppState {

@@ -3852,5 +3852,6 @@
  "web.imp_fg_next_palm": "Cut {0}, step 2 - the palm: turn the hand with the right button, palm towards you, and mark the same gap from below, 2-4 points (blue; the side is found by itself). Put: {1}. You may mark the back of every gap first: a point in another gap starts a new cut by itself; then choose a cut by its chip at the top and mark its palm.",
  "web.imp_fg_next_done": "Cut {0} is ready: the red strip is what will be cut out. A point in another gap starts the next cut by itself (a hand has 4); points along this same gap go into it. Then «Cut». With «Symmetric» the other hand is cut the same.",
  "web.imp_fg_queued_re": "The fingers' cut is queued; then «Improve» runs by itself - the model is rebuilt with the fingers cut",
- "web.imp_fg_reimprove": "The fingers are cut - «Improve» is running, the model is rebuilt with them"
+ "web.imp_fg_reimprove": "The fingers are cut - «Improve» is running, the model is rebuilt with them",
+ "web.st_cancelling": "cancelling…"
 }

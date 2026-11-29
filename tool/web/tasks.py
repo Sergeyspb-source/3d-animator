@@ -81,7 +81,8 @@ class Task:
         return {"id": self.id, "kind": self.kind, "title": self.title, "status": self.status, "gpu": self.gpu,
                 "created": self.created, "started": self.started, "finished": self.finished,
                 "progress": self.progress, "result": self.result, "error": self.error, "meta": self.meta,
-                "last": self.lines[-1] if self.lines else ""}
+                "last": self.lines[-1] if self.lines else "",
+                "cancelling": self.cancel.is_set() and self.status == "running"}
 
     # ------------------------------------------------------------------ reporting (from the task's thread)
     def set_lines(self, lines):
@@ -176,7 +177,8 @@ class TaskQueue:
         if t.status == "queued":
             t.status, t.finished = "cancelled", time.time()
             self._publish(t)
-        else:
+        else:   # (said at once: a step computing in Python sees the flag only when it is done)
+            self._publish(t)
             for p in list(t.procs):
                 kill_tree(p)
         return True
@@ -202,8 +204,11 @@ class TaskQueue:
             except Cancelled:
                 t.status = "cancelled"
             except Exception as e:  # noqa: BLE001  (the page must hear what went wrong)
-                t.status, t.error = "error", f"{type(e).__name__}: {e}"
-                t.lines.append(traceback.format_exc(limit=6))
+                if t.cancel.is_set():   # (a program killed by the cancel fails its step: that is the cancel, not an error)
+                    t.status = "cancelled"
+                else:
+                    t.status, t.error = "error", f"{type(e).__name__}: {e}"
+                    t.lines.append(traceback.format_exc(limit=6))
             finally:
                 if t.cancel.is_set():   # (a finished job's programs stay: the Godot fitting room is a window it opened)
                     for p in list(t.procs):

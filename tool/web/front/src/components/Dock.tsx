@@ -1,6 +1,6 @@
 // The dock at the bottom: every task (one at a time on the GPU, the rest wait) and the log of the one picked.
-import { useEffect, useRef } from 'react';
-import { ActionIcon, Badge, Group, Progress, ScrollArea, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import { useEffect, useRef, useState } from 'react';
+import { ActionIcon, Badge, Group, Loader, Progress, ScrollArea, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconChevronDown, IconChevronUp, IconPlayerStop } from '@tabler/icons-react';
 import { live, loadLog, post, useStore, type TaskSummary } from '../api';
 import { useT } from '../i18n';
@@ -13,14 +13,18 @@ export const since = (t0: number | null, t1?: number | null) => {
 
 export function TaskRow({ task, selected, onPick }: { task: TaskSummary; selected?: boolean; onPick?: () => void }) {
   const t = useT();
+  const [asked, setAsked] = useState(false);   // (the click itself: «cancelling» at once, before the server answers)
+  const live_ = task.status === 'running' || task.status === 'queued';
+  const stopping = live_ && (asked || !!task.cancelling);
   return (
     <UnstyledButton className={'task-row' + (selected ? ' on' : '')} onClick={onPick}>
       <Group gap={8} wrap="nowrap">
         <Tooltip label={t('web.st_' + task.status)}><span className={'mark ' + task.status} aria-label={t('web.st_' + task.status)} /></Tooltip>
         <Text size="sm" fw={600} truncate style={{ flex: 1 }}>{task.title}</Text>
-        <Text size="xs" c="dimmed">{task.status === 'running' ? since(task.started, null) : t('web.st_' + task.status)}</Text>
-        {(task.status === 'running' || task.status === 'queued') && (
-          <Tooltip label={t('web.cancel')}><ActionIcon size="xs" variant="subtle" color="red" onClick={(e) => { e.stopPropagation(); post(`/api/tasks/${task.id}/cancel`); }}><IconPlayerStop size={12} /></ActionIcon></Tooltip>)}
+        {stopping ? <Group gap={4} wrap="nowrap"><Loader size={10} color="red" /><Text size="xs" c="rust.4">{t('web.st_cancelling')}</Text></Group>
+          : <Text size="xs" c="dimmed">{task.status === 'running' ? since(task.started, null) : t('web.st_' + task.status)}</Text>}
+        {live_ && !stopping && (
+          <Tooltip label={t('web.cancel')}><ActionIcon size="xs" variant="subtle" color="red" onClick={(e) => { e.stopPropagation(); setAsked(true); post(`/api/tasks/${task.id}/cancel`).catch(() => setAsked(false)); }}><IconPlayerStop size={12} /></ActionIcon></Tooltip>)}
       </Group>
       {task.status === 'running' && <Text size="xs" c="dimmed" truncate>{task.last}</Text>}
       {task.status === 'running' && task.progress != null && <Progress mt={3} size={3} value={task.progress * 100} />}
@@ -60,7 +64,7 @@ export default function Dock({ open, toggle }: { open: boolean; toggle: () => vo
           <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
             <span className="mark running" />
             <Text size="xs" fw={600}>{run.title}</Text>
-            <Text size="xs" c="dimmed" truncate>{run.last}</Text>
+            <Text size="xs" c={run.cancelling ? 'rust.4' : 'dimmed'} truncate>{run.cancelling ? t('web.st_cancelling') : run.last}</Text>
             {run.progress != null && <Progress w={90} size="sm" value={run.progress * 100} />}
           </Group>
         ) : <Text size="xs" c="dimmed" style={{ flex: 1 }}>{t('web.gpu_idle')}</Text>}
