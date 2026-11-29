@@ -39,8 +39,12 @@ if str(ROOT) not in sys.path:
 import tex_pad  # noqa: E402
 
 # (top: the camera looks down, the picture's up the model's back, its right the model's left - as from the front)
-VIEWS = {"front": (0, 0, 1), "back": (0, 0, -1), "left": (1, 0, 0), "right": (-1, 0, 0), "top": (0, 1, 0)}
-ORDER = ["front", "left", "right", "back", "top"]
+VIEWS = {"front": (0, 0, 1), "back": (0, 0, -1), "left": (1, 0, 0), "right": (-1, 0, 0), "top": (0, 1, 0),
+         # (the head close up, repainted by an AI from the model's own render: its camera known exactly, it paints the
+         # head only and over the others - codex_head)
+         "head_front": (0, 0, 1), "head_left": (1, 0, 0), "head_right": (-1, 0, 0), "head_back": (0, 0, -1)}
+ORDER = ["front", "left", "right", "back", "top", "head_front", "head_left", "head_right", "head_back"]
+HEAD_VIEWS = ("head_front", "head_left", "head_right", "head_back")
 UP = np.array([0.0, 1.0, 0.0])
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -647,7 +651,7 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
     """pics: {view: path or ("flip", path)}; cams: {view: (s, tx, ty)} already fitted (else fitted here);
     pins: {view: [(sx, sy, dx, dy), ...]}. -> info {views: {view: {iou, cam, ...}}, seconds, coverage}"""
     say = log or (lambda *_: None)
-    prio = {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, "top": 0.55, **(prio or {})}
+    prio = {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, "top": 0.55, **{v: 1.4 for v in HEAD_VIEWS}, **(prio or {})}
     T = {}
     t0 = time.time()
     M = load(glb)
@@ -733,7 +737,7 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
                         w = np.where(is_ear, 0.0, w)
         elif vp:
             xy = xy + pin_field(vp)(xy)
-        if feat is not None and v != "front":
+        if feat is not None and v != "front" and v not in HEAD_VIEWS:   # (a head close-up: drawn from the model itself)
             w = w * (1 - feat)
         pre = sample(rgb_.astype(np.float32) * a[..., None], xy)   # (premultiplied: the background never mixes in)
         col = lab((pre / np.maximum(sample(a.astype(np.float32), xy), 1e-3)[:, None]).clip(0, 255))
@@ -1100,7 +1104,7 @@ def defaults(info: dict, pics: dict, has_raw: bool) -> dict:
     return {"project": True, "mirror": cat == "character", "sharp": 4.0, "delight": 0.0, "face": char,
             "sym": "auto" if cat == "character" else "off", "relief": bool(has_raw), "seam": 0.06, "level": True,
             "unshade": 0.0, "uv": False,
-            "codex_missing": [v for v in VIEWS if v not in pics and not (v == "right" and "left" in pics and char)
+            "codex_missing": [v for v in VIEWS if v not in pics and v not in HEAD_VIEWS and not (v == "right" and "left" in pics and char)
                               and not (v == "left" and "right" in pics and char)] if char else []}
 
 
@@ -1111,6 +1115,9 @@ def _pic_key(glb: Path, pic: str) -> str:
 
 def fitted(d: Path, st: dict, base: Path, view: str, pic: str, M=None, flip=False):
     """the view's camera fitted on the picture, cached by the base model's and the picture's times"""
+    hc = (st.get("codex") or {}).get(view) or {}
+    if view in HEAD_VIEWS and hc.get("cam"):   # (a head close-up: its camera is the render's own)
+        return tuple(hc["cam"]), 1.0, M
     key = _pic_key(base, pic) + ("|flip" if flip else "")
     c = (st.get("cams") or {}).get(view)
     if c and c.get("key") == key:
@@ -1959,6 +1966,121 @@ def codex_sides(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, lo
     return out
 
 
+HEAD_SIDE = {"head_front": "from the front", "head_left": "from its own left side (the face looks to the left edge)",
+             "head_right": "from its own right side (the face looks to the right edge)", "head_back": "from behind"}
+HEAD_PROMPT = ("The FIRST attached picture is a close-up render of a 3D game character's head, seen {side}. The SECOND "
+               "attached picture is the character's concept art, its head seen from the front.\n"
+               "Repaint the first picture so the head matches the concept art exactly: the skin and its colour, the "
+               "eyes with their lids and lashes, the brows, the nose, the lips, the ears, the hair - crisp, clean and "
+               "natural where the render has them smudged, doubled or blotchy. Keep the first picture's silhouette, "
+               "every outline, the camera, the framing and the picture size exactly as they are, and every feature "
+               "where the render has it: do not move, resize or redraw the shape of the eyes, the nose, the mouth or "
+               "the ears, paint them in place. Even flat light: no shadows, no highlights, no rim light. The "
+               "background stays plain flat light grey. No text.")
+
+
+def head_keep(M):
+    """the head's faces without T-posed arms that reach above the neck's line (the body's cut; the plain level cut
+    when the landmarks are not found)"""
+    try:
+        bc = body_cut(M, guess_marks3d(M))
+    except Exception:  # noqa: BLE001
+        bc = None
+    if bc is not None:
+        return bc["labels"] == 0
+    return head_faces(M)[0]
+
+
+def head_frame(M):
+    """the head's box (with the ears) -> its middle (glTF) and the square side that holds it from any side round it"""
+    keep = head_keep(M)
+    hv = M["V"][np.unique(M["F"][keep])]
+    lo, hi = hv.min(0), hv.max(0)
+    c = (lo + hi) / 2
+    size = float(max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])) * 1.12
+    return c, size
+
+
+def head_cam(view, c, size, W):
+    """the close-up's camera (s, tx, ty) for project_pts: the head's middle at the picture's middle"""
+    d, r, u = view_axes(view)
+    s = W / size
+    return (s, W / 2 - s * float(c @ r), W / 2 + s * float(c @ u))
+
+
+def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log=None, provider: str = "codex") -> dict:
+    """the head close up from each side asked - the draft as it is now, rendered square (its camera known), repainted
+    by an AI after the front picture's head -> state["codex"][head_*] = {path, render, cam, accepted: False}"""
+    import refgen as RF
+    say = log or (lambda *_: None)
+    glb = Path(draft_dir) / f"{stem}.glb"
+    info_p = Path(draft_dir) / f"{stem}.json"
+    info = json.loads(info_p.read_text(encoding="utf-8")) if info_p.exists() else {}
+    d = improve_dir(cfg, cat, stem)
+    base = d / "before.glb"
+    if not base.exists():
+        shutil.copy2(glb, base)
+    st = load_state(d)
+    pics = pictures(st, info)
+    front = (pics.get("front") or {}).get("path")
+    if not front:
+        raise RuntimeError("no front picture")
+    Mb = load(base)
+    c, size = head_frame(Mb)
+    W = 1024
+    # (the concept's head: the front picture cut round the model's head as the front camera draws it)
+    camf, _, _ = fitted(d, st, base, "front", front, Mb)
+    (px, py), = project_pts(np.asarray([c]), "front", camf)[0]
+    half = size * camf[0] * 0.6
+    im = Image.open(front).convert("RGB")
+    ref = d / "codex_head_ref.png"
+    im.crop((int(px - half), int(py - half), int(px + half), int(py + half))).save(ref)
+    cb = (float(c[0]), float(c[1]), float(c[2]))
+    blender(cfg, [glb, d / "codex_head", f"render={','.join(views)}", f"w={W}", f"h={W}",
+                  f"frame={cb[0]},{cb[1]},{cb[2]},{size}"])
+    out = {}
+    for v in views:
+        t = time.time()
+        say(f"Codex {v}")
+        png = d / f"codex_{v}.png"
+        try:
+            prompt, srcs = HEAD_PROMPT.format(side=HEAD_SIDE[v]), [d / f"codex_head_{v}.png", ref]
+            if provider == "openrouter":
+                RF.openrouter_image(cfg.get("openrouter_key", ""), cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image"),
+                                    prompt, srcs, png, aspect="1:1")
+                RF.fit_frame(png, (W, W))
+            else:
+                RF.codex_image(prompt, srcs, png, timeout=900)
+                RF.fit_frame(png, (W, W))
+            st.setdefault("codex", {})[v] = {"path": str(png), "render": str(d / f"codex_head_{v}.png"), "accepted": False,
+                                             "seconds": round(time.time() - t, 1), "provider": provider,
+                                             "cam": [float(x) for x in head_cam(v, c, size, W)]}
+            out[v] = {"ok": True, "seconds": round(time.time() - t, 1)}
+        except Exception as e:  # noqa: BLE001
+            out[v] = {"ok": False, "error": str(e)[-300:]}
+        save_state(d, st)
+    return out
+
+
+def head_picture(d: Path, base: Path, view: str, src: str, cam) -> Path:
+    """an accepted head close-up as the projection takes it: RGBA, seen only where the model's head is (its faces
+    drawn by the close-up's camera, a little grown) and the picture is not its plain background"""
+    from scipy.ndimage import binary_dilation
+    M = load(base)
+    rgb, a = pic_alpha(src)
+    H, W = a.shape
+    keep = head_keep(M)
+    P2, z = project_pts(M["V"], view, cam)
+    fid, _, _ = raster(P2, M["F"], W, H, z=z)
+    head = np.zeros(len(M["F"]), bool)
+    head[keep] = True
+    m = (fid >= 0) & head[np.maximum(fid, 0)]
+    m = binary_dilation(m, iterations=2)
+    out = d / f"pic_{view}.png"
+    Image.fromarray(np.dstack([rgb, (np.minimum(a, m) * 255).astype(np.uint8)]), "RGBA").save(out)
+    return out
+
+
 def codex_accept(cat: str, stem: str, cfg: dict, view: str, accept: bool) -> dict:
     d = improve_dir(cfg, cat, stem)
     st = load_state(d)
@@ -1966,7 +2088,10 @@ def codex_accept(cat: str, stem: str, cfg: dict, view: str, accept: bool) -> dic
     if not c:
         return st
     c["accepted"] = bool(accept)
-    if accept:
+    if accept and view in HEAD_VIEWS and c.get("cam"):   # (the head only: cut by the model's head)
+        path = head_picture(d, d / "before.glb", view, c["path"], c["cam"])
+        st.setdefault("pictures", {})[view] = {"path": str(path), "kind": "codex"}
+    elif accept:
         st.setdefault("pictures", {})[view] = {"path": c["path"], "kind": "codex"}
     elif (st.get("pictures") or {}).get(view, {}).get("kind") == "codex":
         st["pictures"].pop(view)
@@ -2080,7 +2205,7 @@ def skin_pictures(M, xyz, nrm, sp, pics, cams, pins, sharp=4.0, prio=None, brush
     pins then move. brush: this skin's (only, clone) masks (brush_masks), shown as the projection will take them.
     layers: a dict filled with each view's own layer {view: (H, W, 4) uint8: its colour, its weight as alpha} - the
     pins editor mixes them with the strokes as they are painted."""
-    prio = {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, "top": 0.55, **(prio or {})}
+    prio = {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, "top": 0.55, **{v: 1.4 for v in HEAD_VIEWS}, **(prio or {})}
     ok = np.isfinite(xyz[..., 0])
     P = xyz[ok].astype(np.float64); Nn = nrm[ok].astype(np.float64)
     only_k = None
@@ -2134,7 +2259,7 @@ def skin_pictures(M, xyz, nrm, sp, pics, cams, pins, sharp=4.0, prio=None, brush
                         w = np.where(is_ear, 0.0, w)
         elif (pins or {}).get(v):
             xy = xy + pin_field(pins[v])(xy)
-        if feat is not None and v != "front":
+        if feat is not None and v != "front" and v not in HEAD_VIEWS:   # (a head close-up: drawn from the model itself)
             w = w * (1 - feat)
         pre = sample(rgb_.astype(np.float32) * a[..., None], xy)
         col = pre / np.maximum(sample(a.astype(np.float32), xy), 1e-3)[:, None]
@@ -2800,7 +2925,7 @@ def body_state(d: Path, st: dict, base: Path, view: str, M=None, width=2048):
 #          it; where that picture does not see either, the model's own texture fills in)
 #   clone  the stamp: there each texel takes the surface point off pixels away on the skin - what the pictures show there
 #          (a patch of skin nearby over a spot no picture sees)
-VCODE = {"front": 0, "back": 1, "left": 2, "right": 3, "top": 4}   # (no «only» tool paints the top: it gives way)
+VCODE = {"front": 0, "back": 1, "left": 2, "right": 3, "top": 4, "head_front": 5, "head_left": 6, "head_right": 7, "head_back": 8}   # (no «only» tool paints the top: it gives way)
 
 
 def brush_masks(strokes, W, H):
@@ -3559,7 +3684,7 @@ def mirror_name(n: str) -> str:
 def mark_in_view(n: str, view: str) -> bool:
     """front: all; back: all but the face's (eyes, nose, chin); a side view: its own side's ears, eye and knee (a
     T-posed arm points at the camera there) and the nose and the chin; from above: none"""
-    if view == "top":
+    if view == "top" or view in HEAD_VIEWS:
         return False
     if n.endswith("_C"):
         return view != "back"
@@ -3852,7 +3977,7 @@ def align(cat: str, stem: str, cfg: dict, draft_dir: Path, view: str) -> dict:
                 "left_x": -1 if view == "skin_ears" else 1, "views": sorted(use, key=ORDER.index),
                 "layers": {v_: str(d / f"{view}_layer_{v_}.png") for v_ in layers}, "sharp": 4.0,
                 "ai": (st.get("skin_ai") or {}).get(view) if (d / f"{view}_ai.png").exists() else None,
-                "prio": {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, "top": 0.55}, "wrap": view == "skin_head",
+                "prio": {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, "top": 0.55, **{v: 1.4 for v in HEAD_VIEWS}}, "wrap": view == "skin_head",
                 "ver": (d / f"{view}_pics.png").stat().st_mtime_ns // 1000000}
     if view not in pics:
         return {"ok": False, "view": view}

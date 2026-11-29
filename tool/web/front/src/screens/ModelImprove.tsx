@@ -20,6 +20,9 @@ import { ZoomImage } from '../components/Zoom';
 const VIEWS = ['front', 'back', 'left', 'right', 'top'] as const;
 type ViewName = typeof VIEWS[number];
 const VIEW_KEY: Record<ViewName, string> = { front: 'web.imp_front', back: 'web.imp_back', left: 'web.imp_left', right: 'web.imp_right', top: 'web.imp_top' };
+// the head close up, repainted by an AI from the model's own render (model_improve.codex_head)
+const HEAD_VIEWS = ['head_front', 'head_left', 'head_right', 'head_back'] as const;
+const LABEL: Record<string, string> = { ...VIEW_KEY, head_front: 'web.imp_head_front', head_left: 'web.imp_head_left', head_right: 'web.imp_head_right', head_back: 'web.imp_head_back' };
 const KIND_KEY: Record<string, string> = { concept: 'web.imp_kind_concept', codex: 'web.imp_kind_codex', upload: 'web.imp_kind_upload' };
 // the skins laid flat (a character's): the view the pins editor opens, the texts' key (web.imp_<key>, _note, _tip)
 const SKINS = [['skin_head', 'skin'], ['skin_ears', 'ears'], ['skin_torso', 'torso'], ['skin_arms', 'arms'], ['skin_legs', 'legs']] as const;
@@ -42,7 +45,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const [st, setSt] = useState<Status | null>(null);
   const [opts, setOpts] = useState<Opts | null>(null);
   const [look, setLook] = useState<'after' | 'before'>('after');
-  const [pinView, setPinView] = useState<ViewName | SkinView | null>(null);
+  const [pinView, setPinView] = useState<ViewName | SkinView | string | null>(null);   // (a head close-up too)
   const [paint, setPaint] = useState<Stroke3D[] | null>(null);   // (the brush on the model: its strokes while open)
   const [align, setAlign] = useState<AlignData | null>(null);
   const [aligning, setAligning] = useState(false);
@@ -131,7 +134,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     </Group>) : null;
   const pick = async (x: ModelInfo) => { await savePending(); setPinView(null); setAlign(null); setPaint(null); const id = `${x.category}/${x.stem}`; setSel(id); localStorage.setItem('sf3d.improve_sel', id); };
 
-  const openPins = async (v: ViewName | SkinView) => {
+  const openPins = async (v: ViewName | SkinView | string) => {
     if (!m) return;
     if (paint) { await savePending(); setPaint(null); }
     setAligning(true); setPinView(v); setAlign(null);
@@ -163,7 +166,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
       return await post<AlignData>('/api/models/improve/mark3d', { category: m.category, stem: m.stem, view: pinView, name, x, y, mirror });
     } catch (e: any) { notifications.show({ color: 'red', message: String(e.message || e) }); return null; }
   };
-  const setPicture = async (v: ViewName, f: File | null) => {
+  const setPicture = async (v: string, f: File | null) => {
     if (!m) return;
     let path: string | null = null;
     if (f) path = (await upload([f]))[0].path;
@@ -178,6 +181,13 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     await savePending();   // (the pins being placed count)
     const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/run', { category: m.category, stem: m.stem, ...opts });
     notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_queued') : r.log || '' });
+  };
+  const [heads, setHeads] = useState<string[]>(['head_front']);
+  const runHeads = async () => {
+    if (!m || !heads.length) return;
+    await savePending();
+    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/codex', { category: m.category, stem: m.stem, views: heads, provider: ai });
+    notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_codex_queued') : r.log || '' });
   };
   const runCodex = async () => {
     if (!m || !draw.length) return;
@@ -195,6 +205,33 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   };
   const set = (k: keyof Opts, v: any) => setOpts((o) => (o ? { ...o, [k]: v } : o));
   const missing = st ? VIEWS.filter((v) => !st.pictures[v]) : [];
+  const viewRow = (v: string) => {
+    if (!st || !opts) return null;
+    const p = st.pictures[v], c = st.codex[v];
+    const mirrored = !p && opts.mirror && ((v === 'right' && st.pictures.left) || (v === 'left' && st.pictures.right));
+    return (
+      <div key={v} className="imp-view">
+        <div className="imp-thumb">{p ? <ZoomImage src={p.path} group={VIEWS.map((x) => st.pictures[x]?.path).filter(Boolean) as string[]} caption={t(LABEL[v] || v)} fit="contain" h={64} w={52} />
+          : c ? <ZoomImage src={c.path} fit="contain" h={64} w={52} style={{ opacity: 0.7 }} /> : <span className="imp-none">—</span>}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Group gap={6} wrap="nowrap"><Text size="sm" fw={600}>{t(LABEL[v] || v)}</Text>
+            <span className={'tag' + (p?.kind === 'codex' ? ' warm' : '')}>{p ? t(KIND_KEY[p.kind] || p.kind) : mirrored ? t('web.imp_kind_mirror') : c ? t('web.imp_kind_candidate') : t('web.imp_kind_none')}</span></Group>
+          <Text size="xs" c="dimmed">{[st.fit[v] != null ? t('web.imp_fit', Math.round((st.fit[v] as number) * 100)) : null,
+            st.pins[v] ? t('web.imp_pins_n', st.pins[v]) : null, st.marks?.[v] ? t('web.imp_marks_n', st.marks[v]) : null].filter(Boolean).join(' · ') || ' '}</Text>
+        </div>
+        <Group gap={4} wrap="nowrap">
+          {p && <Tooltip label={t('web.imp_fit_by_hand')}><Button size="compact-xs" variant="default" onClick={() => openPins(v)} leftSection={<IconPin size={14} />}>{t('web.imp_pins')}</Button></Tooltip>}
+          {!p && c && <>
+            <Tooltip label={t('web.imp_accept')}><Button size="compact-xs" color="patina" variant="light" onClick={() => accept(v, true)}><IconCheck size={14} /></Button></Tooltip>
+            <Tooltip label={t('web.imp_reject')}><Button size="compact-xs" variant="default" onClick={() => accept(v, false)}><IconX size={14} /></Button></Tooltip></>}
+          <FileButton accept="image/png,image/jpeg,image/webp" onChange={(f) => f && setPicture(v, f)}>
+            {(props) => <Tooltip label={t('web.imp_upload')}><Button size="compact-xs" variant="default" {...props}><IconPhotoUp size={14} /></Button></Tooltip>}
+          </FileButton>
+          {p && <Tooltip label={t('web.imp_drop')}><Button size="compact-xs" variant="subtle" color="gray" onClick={() => setPicture(v, null)}><IconX size={14} /></Button></Tooltip>}
+        </Group>
+      </div>
+    );
+  };
   const char = st?.category === 'character' || st?.category === 'creature';
 
   return (
@@ -227,32 +264,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
             <div className="imp-block">
               <div className="imp-head">{t('web.imp_pictures')}</div>
               <div className="field-note">{t('web.imp_pictures_note')}</div>
-              {VIEWS.map((v) => {
-                const p = st.pictures[v], c = st.codex[v];
-                const mirrored = !p && opts.mirror && ((v === 'right' && st.pictures.left) || (v === 'left' && st.pictures.right));
-                return (
-                  <div key={v} className="imp-view">
-                    <div className="imp-thumb">{p ? <ZoomImage src={p.path} group={VIEWS.map((x) => st.pictures[x]?.path).filter(Boolean) as string[]} caption={t(VIEW_KEY[v] || v)} fit="contain" h={64} w={52} />
-                      : c ? <ZoomImage src={c.path} fit="contain" h={64} w={52} style={{ opacity: 0.7 }} /> : <span className="imp-none">—</span>}</div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <Group gap={6} wrap="nowrap"><Text size="sm" fw={600}>{t(VIEW_KEY[v])}</Text>
-                        <span className={'tag' + (p?.kind === 'codex' ? ' warm' : '')}>{p ? t(KIND_KEY[p.kind] || p.kind) : mirrored ? t('web.imp_kind_mirror') : c ? t('web.imp_kind_candidate') : t('web.imp_kind_none')}</span></Group>
-                      <Text size="xs" c="dimmed">{[st.fit[v] != null ? t('web.imp_fit', Math.round((st.fit[v] as number) * 100)) : null,
-                        st.pins[v] ? t('web.imp_pins_n', st.pins[v]) : null, st.marks?.[v] ? t('web.imp_marks_n', st.marks[v]) : null].filter(Boolean).join(' · ') || ' '}</Text>
-                    </div>
-                    <Group gap={4} wrap="nowrap">
-                      {p && <Tooltip label={t('web.imp_fit_by_hand')}><Button size="compact-xs" variant="default" onClick={() => openPins(v)} leftSection={<IconPin size={14} />}>{t('web.imp_pins')}</Button></Tooltip>}
-                      {!p && c && <>
-                        <Tooltip label={t('web.imp_accept')}><Button size="compact-xs" color="patina" variant="light" onClick={() => accept(v, true)}><IconCheck size={14} /></Button></Tooltip>
-                        <Tooltip label={t('web.imp_reject')}><Button size="compact-xs" variant="default" onClick={() => accept(v, false)}><IconX size={14} /></Button></Tooltip></>}
-                      <FileButton accept="image/png,image/jpeg,image/webp" onChange={(f) => f && setPicture(v, f)}>
-                        {(props) => <Tooltip label={t('web.imp_upload')}><Button size="compact-xs" variant="default" {...props}><IconPhotoUp size={14} /></Button></Tooltip>}
-                      </FileButton>
-                      {p && <Tooltip label={t('web.imp_drop')}><Button size="compact-xs" variant="subtle" color="gray" onClick={() => setPicture(v, null)}><IconX size={14} /></Button></Tooltip>}
-                    </Group>
-                  </div>
-                );
-              })}
+              {VIEWS.map((v) => viewRow(v))}
               {Object.entries(st.codex).filter(([v, c]) => !c.accepted && !st.pictures[v]).length > 0 && (
                 <div className="field-note">{t('web.imp_candidates_note')}</div>)}
               {char && Object.keys(st.pictures).length > 0 && SKINS.map(([v, key]) => (   // the head, the ears, the body laid flat
@@ -278,6 +290,17 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                 <Group gap="sm">{missing.map((v) => <Checkbox key={v} size="xs" label={t(VIEW_KEY[v])} checked={draw.includes(v)}
                   onChange={(e) => setDraw((d) => (e.currentTarget.checked ? [...d, v] : d.filter((x) => x !== v)))} />)}</Group>
                 <Button variant="default" leftSection={<IconSparkles size={16} />} disabled={!draw.length || (!!aiNow && !aiNow.ok)} onClick={runCodex}>{t('web.imp_codex_btn', draw.length)}</Button>
+              </div>)}
+
+            {char && st.pictures.front && (   // the head close up through an AI
+              <div className="imp-block">
+                <div className="imp-head">{t('web.imp_heads')}</div>
+                <div className="field-note">{t('web.imp_heads_note')}</div>
+                {HEAD_VIEWS.map((v) => viewRow(v))}
+                <Group gap="sm">{HEAD_VIEWS.map((v) => <Checkbox key={v} size="xs" label={t(LABEL[v])} checked={heads.includes(v)}
+                  onChange={(e) => setHeads((d) => (e.currentTarget.checked ? [...d, v] : d.filter((x) => x !== v)))} />)}</Group>
+                <Button variant="default" leftSection={<IconSparkles size={16} />} disabled={!heads.length || (!!aiNow && !aiNow.ok)} onClick={runHeads}>
+                  {t('web.imp_heads_btn', heads.length)}</Button>
               </div>)}
 
             <div className="imp-block">

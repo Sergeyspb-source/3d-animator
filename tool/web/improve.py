@@ -13,7 +13,9 @@ import sf3d_tool as T
 from models import drafts_root
 from tasks import Task
 
-VIEW_KEY = {"front": "web.imp_front", "back": "web.imp_back", "left": "web.imp_left", "right": "web.imp_right"}
+VIEW_KEY = {"front": "web.imp_front", "back": "web.imp_back", "left": "web.imp_left", "right": "web.imp_right", "top": "web.imp_top",
+            "head_front": "web.imp_head_front", "head_left": "web.imp_head_left", "head_right": "web.imp_head_right",
+            "head_back": "web.imp_head_back"}
 
 
 def _draft(cat: str, stem: str):
@@ -122,7 +124,11 @@ def codex_task(p: dict) -> Task:
         cfg, d = _draft(cat, stem)
         lines = []
         say = _logger(task, lines)
-        r = MI.codex_sides(cat, stem, cfg, d, views, log=say, provider=provider)
+        sides = [v for v in views if v not in MI.HEAD_VIEWS]
+        heads = [v for v in views if v in MI.HEAD_VIEWS]   # (the head close up: its own render, prompt and cut)
+        r = MI.codex_sides(cat, stem, cfg, d, sides, log=say, provider=provider) if sides else {}
+        if heads:
+            r.update(MI.codex_head(cat, stem, cfg, d, heads, log=say, provider=provider))
         return {"category": cat, "stem": stem, "codex": r}
     return Task("improve_codex", f"{'OpenRouter' if provider == 'openrouter' else 'ChatGPT'} · {stem}", run, gpu=False,
                 meta={"category": cat, "stem": stem})

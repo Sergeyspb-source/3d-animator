@@ -3763,5 +3763,12 @@
  "web.p3_why_install": "not installed: its WSL environment is missing, run pixal3d-install.ps1, see the README",
  "web.p3_why_weights": "weights missing ({0}): run pixal3d-weights.ps1, see the README",
  "web.imp_uv": "Clear unwrap",
- "web.imp_uv_note": "The model is cut by the body's parts - the head, the ears, the torso, the arms, the hands, the legs, the feet, each in two halves (the face and the back of the head, the front and the back, the palm and the back of the hand, the top and the sole) - the pieces laid out evenly, upright and packed; the textures carried onto the new unwrap. Handy for outside programs and AIs. The last step; the relief map is carried too."
+ "web.imp_uv_note": "The model is cut by the body's parts - the head, the ears, the torso, the arms, the hands, the legs, the feet, each in two halves (the face and the back of the head, the front and the back, the palm and the back of the hand, the top and the sole) - the pieces laid out evenly, upright and packed; the textures carried onto the new unwrap. Handy for outside programs and AIs. The last step; the relief map is carried too.",
+ "web.imp_head_front": "Head, front",
+ "web.imp_head_left": "Head, left",
+ "web.imp_head_right": "Head, right",
+ "web.imp_head_back": "Head, back",
+ "web.imp_heads": "The head close up through an AI",
+ "web.imp_heads_note": "The model's head as it is now is rendered close up from the sides chosen and an AI repaints it after the front picture's head - the eyes, lids, brows, nose, lips, ears, hair, skin - without moving the features. An accepted picture paints the head only, over the others; the render's camera is known exactly, the pins work as usual. ChatGPT's subscription or OpenRouter, 1-5 minutes a side.",
+ "web.imp_heads_btn": "Repaint the head ({0})"
 }

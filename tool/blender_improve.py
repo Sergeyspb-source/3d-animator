@@ -13,6 +13,7 @@ blender -b --factory-startup -P blender_improve.py -- <in.glb> <out> [bake=<dens
         or the -X half (neg); the mirrored half takes the kept half's UVs, so its texture (and normal map) too
   -> <out> GLB (its pictures as they were, the baked normal map added)
 blender ... -- <in.glb> <prefix> render=back,left,right,top [w=864] [h=1152]
+                                  render=head_front,head_left,... frame=<x,y,z (glTF),side>
   (E) the model in EEVEE under Blender's courtyard light, orthographic, framed by its own bounds like the app's
   previews -> <prefix>_<view>.png
 Prints IMPROVE_OK {json} at the end."""
@@ -97,6 +98,14 @@ if "render" in opt:
             cam.location = c + Vector((0.0, 0.0, 10.0))
             cam.rotation_euler = (0.0, 0.0, 0.0)
             cam.data.ortho_scale = top_scale
+        elif view.startswith("head_"):   # (the head close up: the frame Python gives - its middle (glTF), the side)
+            fx, fy, fz, fs = (float(x) for x in opt["frame"].split(","))
+            ch = Vector((fx, -fz, fy))
+            yaw = {"head_front": 0, "head_back": 180, "head_left": 90, "head_right": -90}[view]
+            r = math.radians(yaw)
+            cam.location = ch + Vector((math.sin(r), -math.cos(r), 0.0)) * 10
+            cam.rotation_euler = (math.radians(90), 0, r)
+            cam.data.ortho_scale = fs
         else:
             yaw = {"front": 0, "back": 180, "left": 90, "right": -90}[view]
             r = math.radians(yaw)
