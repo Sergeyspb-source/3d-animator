@@ -11,6 +11,10 @@ blender -b --factory-startup -P blender_improve.py -- <in.glb> <out> [bake=<dens
   sym   (C) the mirror plane x = x0 found from the mesh (each vertex's mirror image against its nearest vertex,
         golden-section), the model moved so it is x = 0, then Symmetrize keeping the +X half (pos: the model's own left)
         or the -X half (neg); the mirrored half takes the kept half's UVs, so its texture (and normal map) too
+  fingers (G) the fingers cut apart (fingers=<npz>: model_improve.finger_cutter's slabs - V, F, per gap its frame and
+        middle line): the model's seam-split vertices joined, the slabs taken away (Boolean, exact; the new walls
+        marked by a material of their own), each gap's side unwrapped flat on the gap's plane at the texture's own
+        density and laid where the atlas is empty; walls=<npy>: the walls' triangle centres (glTF) for the fill
   -> <out> GLB (its pictures as they were, the baked normal map added)
 blender ... -- <in.glb> <prefix> render=back,left,right,top [w=864] [h=1152]
                                   render=head_front,head_left,... frame=<x,y,z (glTF),side> [shape=1: also <prefix>_<view>_shape.png, grey]
@@ -146,6 +150,162 @@ if len(meshes) > 1:
     bpy.context.view_layer.objects.active = ob
     bpy.ops.object.join()
 me = ob.data
+
+if "fingers" in opt:   # ---- G: the fingers cut apart
+    import collections
+    import bmesh
+    import numpy as np
+    t = time.time()
+    z = np.load(opt["fingers"])
+
+    def gl(p):   # (glTF: y up -> Blender: z up)
+        return Vector((float(p[0]), -float(p[2]), float(p[1])))
+    cm = bpy.data.meshes.new("finger_cutter")
+    cm.from_pydata([tuple(gl(p)) for p in z["V"]], [], [tuple(int(i) for i in f) for f in z["F"]])
+    cm.update()
+    cb = bmesh.new()
+    cb.from_mesh(cm)
+    bmesh.ops.recalc_face_normals(cb, faces=cb.faces)
+    cb.to_mesh(cm)
+    cb.free()
+    wall_mat = bpy.data.materials.new("finger_wall")
+    cm.materials.append(wall_mat)
+    co = bpy.data.objects.new("finger_cutter", cm)
+    sc.collection.objects.link(co)
+    mw = ob.matrix_world
+    sz = max((mw @ Vector(a) - mw @ Vector(b)).length for a in ob.bound_box for b in ob.bound_box)
+    bm = bmesh.new()   # (one surface where the glTF split its vertices along the UV seams: the cut closes)
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6 * sz / max(mw.to_scale()))
+    open_edges = sum(1 for e in bm.edges if not e.is_manifold)
+    bm.to_mesh(me)
+    bm.free()
+    keep_mat = collections.Counter(p.material_index for p in me.polygons).most_common(1)[0][0] if me.polygons else 0
+    mod = ob.modifiers.new("fingers", "BOOLEAN")
+    mod.operation = "DIFFERENCE"
+    mod.object = co
+    mod.solver = "EXACT"
+    mod.material_mode = "TRANSFER"
+    if open_edges:   # (a mesh with holes: the exact solver told to take it as closed)
+        mod.use_hole_tolerant = True
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.context.view_layer.objects.active = ob
+    ob.select_set(True)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.data.objects.remove(co)
+    slot = next((i for i, s in enumerate(ob.material_slots) if s.material == wall_mat), None)
+    # the walls' unwrap: each gap's side flat on the gap's own plane (along it x through the hand), at the texture's
+    # own density, laid where the atlas is empty (a grid of 4-pixel cells: the old pieces' triangles marked, 2 cells
+    # round them kept free)
+    img = None
+    for s in ob.material_slots:
+        if s.material and s.material.use_nodes and s.material != wall_mat:
+            bsdf = next((n for n in s.material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            lk = bsdf.inputs["Base Color"].links if bsdf else []
+            if lk and lk[0].from_node.type == "TEX_IMAGE" and lk[0].from_node.image:
+                img = lk[0].from_node.image
+                break
+    W_, H_ = img.size if img else (2048, 2048)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    bm.faces.ensure_lookup_table()
+    uvl = bm.loops.layers.uv.active
+    walls = [f for f in bm.faces if slot is not None and f.material_index == slot]
+    rest = [f for f in bm.faces if slot is None or f.material_index != slot]
+    T3 = np.array([[l[uvl].uv[:] for l in f.loops] for f in rest], float)   # (k, 3, 2)
+    P3 = np.array([[(mw @ l.vert.co)[:] for l in f.loops] for f in rest], float)
+    a3 = 0.5 * np.linalg.norm(np.cross(P3[:, 1] - P3[:, 0], P3[:, 2] - P3[:, 0]), axis=1)
+    au = 0.5 * np.abs((T3[:, 1, 0] - T3[:, 0, 0]) * (T3[:, 2, 1] - T3[:, 0, 1]) - (T3[:, 2, 0] - T3[:, 0, 0]) * (T3[:, 1, 1] - T3[:, 0, 1])) * W_ * H_
+    ok = (a3 > 0) & (au > 0)
+    D = float(np.median(np.sqrt(au[ok] / a3[ok]))) if ok.any() else 1000.0   # (pixels per unit)
+    cell = 2   # (the atlas's pieces lie close: its empty room is in narrow gaps, so a fine grid)
+    gw, gh = W_ // cell, H_ // cell
+    occ = np.zeros((gh, gw), bool)
+    lat = np.array([(i, j, 8 - i - j) for i in range(9) for j in range(9 - i)], float) / 8
+    pts = np.einsum("lk,tkc->tlc", lat, T3).reshape(-1, 2)
+    occ[np.clip((pts[:, 1] * H_ / cell).astype(int), 0, gh - 1), np.clip((pts[:, 0] * W_ / cell).astype(int), 0, gw - 1)] = True
+    occ = occ | np.roll(occ, 1, 0) | np.roll(occ, -1, 0) | np.roll(occ, 1, 1) | np.roll(occ, -1, 1)
+    frames = [[gl(x) for x in fr] for fr in z["frames"]]   # (per gap: its start, along, through the hand, across)
+    mids = [[gl(x) for x in m] for m in z["mids"]]
+    groups = collections.defaultdict(list)
+    for f in walls:
+        c = mw @ f.calc_center_median()
+        nrm = (mw.to_3x3() @ f.normal).normalized()
+        k = min(range(len(mids)), key=lambda i: min((c - m).length for m in mids[i]))
+        dn = nrm.dot(frames[k][3])
+        groups[(k, 0 if dn > 0.5 else 1 if dn < -0.5 else 2)].append(f)
+    # (the walls between the fingers are hardly seen: a little under the texture's density; each wall cut across into
+    # pieces a few pixels wide along the gap - the wall's triangles run from the back to the palm - so they fit the
+    # gaps between the atlas's pieces)
+    D_w = D * float(opt.get("walldens", 0.7))
+    strip = float(opt.get("strip", 24))   # (pixels)
+    pieces = []
+    for (k, side), fs in groups.items():
+        o, g_, v_, n_ = frames[k]
+        a_, b_ = (g_, v_) if side < 2 else (n_, v_)
+        if side == 1:
+            a_ = -a_
+        fv = {f: (mw @ f.calc_center_median()).dot(a_) for f in fs}
+        lo_v, hi_v = min(fv.values()), max(fv.values())
+        nb = max(1, int(math.ceil((hi_v - lo_v) * D_w / strip)))
+        bins = collections.defaultdict(list)
+        for f, x in fv.items():
+            bins[min(nb - 1, int((x - lo_v) / max(hi_v - lo_v, 1e-12) * nb))].append(f)
+        for fl in bins.values():
+            pieces.append({l: ((mw @ l.vert.co).dot(a_), (mw @ l.vert.co).dot(b_)) for f in fl for l in f.loops})
+    pieces.sort(key=lambda q: -len(q))
+    placed, shrunk, lost = 0, 0, 0
+
+    def spot(h_c, w_c):
+        if h_c >= gh or w_c >= gw:
+            return None
+        S = np.pad(occ.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+        win = S[h_c:, w_c:] - S[:-h_c, w_c:] - S[h_c:, :-w_c] + S[:-h_c, :-w_c]
+        free = np.argwhere(win == 0)
+        return (int(free[0][0]), int(free[0][1])) if len(free) else None
+
+    for q in pieces:
+        us = [x[0] for x in q.values()]
+        vs = [x[1] for x in q.values()]
+        u0, v0 = min(us), min(vs)
+        dens = D_w
+        got = None
+        for _ in range(5):
+            w_c = int(math.ceil((max(us) - u0) * dens / cell)) + 2
+            h_c = int(math.ceil((max(vs) - v0) * dens / cell)) + 2
+            for turn in (False, True):   # (along the atlas's rows, or turned a quarter)
+                at = spot(*((w_c, h_c) if turn else (h_c, w_c)))
+                if at:
+                    got = (at, turn)
+                    break
+            if got:
+                break
+            dens *= 0.75
+            shrunk += 1
+        if not got:
+            lost += len(q)
+            continue
+        (y0, x0), turn = got
+        hh, ww = (w_c, h_c) if turn else (h_c, w_c)
+        occ[max(0, y0 - 1): y0 + hh + 1, max(0, x0 - 1): x0 + ww + 1] = True
+        for l, (pu, pv) in q.items():
+            du, dv = (pu - u0) * dens, (pv - v0) * dens
+            if turn:
+                du, dv = dv, du
+            l[uvl].uv = (((x0 + 1) * cell + du) / W_, ((y0 + 1) * cell + dv) / H_)
+        placed += 1
+    for f in walls:
+        f.material_index = keep_mat
+    cen = np.array([(lambda c: (c.x, c.z, -c.y))(mw @ f.calc_center_median()) for f in walls], float).reshape(-1, 3)
+    np.save(opt.get("walls", out + ".walls.npy"), cen)
+    bm.to_mesh(me)
+    bm.free()
+    if slot is not None:
+        ob.active_material_index = slot
+        bpy.ops.object.material_slot_remove()
+    info["fingers"] = {"wall_faces": len(walls), "islands": placed, "of": len(pieces), "shrunk": shrunk, "lost_loops": lost,
+                       "px_per_unit": round(D, 1), "open_edges": open_edges, "seconds": round(time.time() - t, 1)}
 
 if "bake" in opt:   # ---- D
     t = time.time()

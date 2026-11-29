@@ -33,7 +33,7 @@ def status(cat: str, stem: str) -> dict:
 
 def _logger(task, lines):
     names = {"A": "web.imp_log_project", "D": "web.imp_log_relief", "C/D": "web.imp_log_blender",
-             "A (for the render)": "web.imp_log_project"}
+             "A (for the render)": "web.imp_log_project", "fingers": "web.imp_log_fingers", "fingers fill": "web.imp_log_fingers_fill"}
 
     def say(msg):
         from i18n import t as _t
@@ -191,6 +191,35 @@ def codex_accept(cat: str, stem: str, view: str, accept: bool) -> dict:
     cfg, _ = _draft(cat, stem)
     MI.codex_accept(cat, stem, cfg, view, accept)
     return status(cat, stem)
+
+
+def fingers_save(cat: str, stem: str, fingers: dict) -> dict:
+    """the gaps between the fingers marked on the model (FingerCut) and their options"""
+    cfg, _ = _draft(cat, stem)
+    MI.save_fingers(cat, stem, cfg, fingers)
+    return status(cat, stem)
+
+
+def fingers_task(p: dict) -> Task:
+    """the fingers cut apart by the marks (model_improve.cut_fingers): Blender's cut, the walls painted"""
+    cat, stem = p.get("category") or "", p.get("stem") or ""
+
+    def run(task):
+        cfg, d = _draft(cat, stem)
+        lines = []
+        say = _logger(task, lines)
+        r = MI.cut_fingers(cat, stem, cfg, d, log=say)
+        from i18n import t as _t
+        lines.append(_t("web.imp_fg_done", r["cuts"], r["seconds"]))
+        task.set_lines(lines)
+        return {"category": cat, "stem": stem, "fingers": r}
+    return Task("improve_fingers", f"{stem}", run, gpu=False, meta={"category": cat, "stem": stem})
+
+
+def fingers_restore(cat: str, stem: str) -> dict:
+    cfg, d = _draft(cat, stem)
+    ok = MI.restore_fingers(cat, stem, cfg, d)
+    return {"ok": ok, **status(cat, stem)}
 
 
 def undo(cat: str, stem: str) -> dict:

@@ -6,13 +6,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, FileButton, Group, ScrollArea, SegmentedControl, Slider, Stack, Switch, Text, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useLocalStorage } from '@mantine/hooks';
-import { IconPin, IconPhotoUp, IconX, IconCheck, IconArrowBackUp, IconSparkles, IconDownload, IconBrush } from '@tabler/icons-react';
+import { IconPin, IconPhotoUp, IconX, IconCheck, IconArrowBackUp, IconSparkles, IconDownload, IconBrush, IconScissors } from '@tabler/icons-react';
 import { fileUrl, get, live, post, upload, useStore, type ModelInfo } from '../api';
 import { useT } from '../i18n';
 import type { Route } from '../nav';
 import Viewer3D from '../components/Viewer3D';
 import PinEditor, { type AlignData, type Pin, type Stroke } from '../components/PinEditor';
 import ModelPaint, { type CloseupSpec, type Stroke3D } from '../components/ModelPaint';
+import FingerCut, { type Fingers } from '../components/FingerCut';
 import { CAT_KEY, ModelList } from './ModelCheck';
 import './ModelImprove.css';
 import { ZoomImage } from '../components/Zoom';
@@ -37,11 +38,13 @@ interface Status {
   improved: null | { steps: string[]; seconds: Record<string, number>; when: string; fit?: Record<string, number | null> };
   can_undo: boolean; before: string | null; fit: Record<string, number | null>; brush3d?: number;
   face?: { available: boolean; found?: boolean; on_picture?: boolean; on_model?: boolean };
+  fingers?: Partial<Fingers> & { cut: boolean; applied?: { cuts: number; when: string } }; before_time?: number | null;
 }
 
 export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const t = useT();
   const finished = useStore(live, (s) => s.finished);
+  const liveTasks = useStore(live, (s) => s.tasks);
   const [items, setItems] = useState<ModelInfo[]>([]);
   const [sel, setSel] = useState<string | null>(() => localStorage.getItem('sf3d.improve_sel') || localStorage.getItem('sf3d.check_sel'));
   const [st, setSt] = useState<Status | null>(null);
@@ -49,6 +52,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const [look, setLook] = useState<'after' | 'before'>('after');
   const [pinView, setPinView] = useState<ViewName | SkinView | string | null>(null);   // (a head close-up too)
   const [paint, setPaint] = useState<Stroke3D[] | null>(null);   // (the brush on the model: its strokes while open)
+  const [fcut, setFcut] = useState(false);   // (the fingers' gaps marked on the model)
   const [align, setAlign] = useState<AlignData | null>(null);
   const [aligning, setAligning] = useState(false);
   const [draw, setDraw] = useState<string[]>([]);
@@ -67,7 +71,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     if (!m) return;
     await savePending();
     const r = await get<{ strokes: Stroke3D[] }>(`/api/models/improve/brush3d?category=${encodeURIComponent(m.category)}&stem=${encodeURIComponent(m.stem)}`);
-    setPinView(null); setAlign(null); setLook('after');
+    setPinView(null); setAlign(null); setLook('after'); setFcut(false);
     paintDrop.current = false;
     setPaint(r.strokes || []);
   };
@@ -136,7 +140,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
       </FileButton>
       {align?.ai && <Button size="compact-xs" variant="subtle" color="gray" onClick={() => aiSet(null)}>{t('web.imp_ai_drop')}</Button>}
     </Group>) : null;
-  const pick = async (x: ModelInfo) => { await savePending(); setPinView(null); setAlign(null); setPaint(null); const id = `${x.category}/${x.stem}`; setSel(id); localStorage.setItem('sf3d.improve_sel', id); };
+  const pick = async (x: ModelInfo) => { await savePending(); setPinView(null); setAlign(null); setPaint(null); setFcut(false); const id = `${x.category}/${x.stem}`; setSel(id); localStorage.setItem('sf3d.improve_sel', id); };
 
   const openPins = async (v: ViewName | SkinView | string) => {
     if (!m) return;
@@ -188,6 +192,24 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   };
   const [heads, setHeads] = useState<string[]>(['head_front']);
   const [headColour, setHeadColour] = useState('model');
+  // the fingers cut apart: the gaps marked on the model, saved, cut (a task), the uncut model back
+  const fBusy = !!m && Object.values(liveTasks).some((x) => x.kind === 'improve_fingers' && (x.status === 'queued' || x.status === 'running')
+    && x.meta?.stem === m.stem && x.meta?.category === m.category);
+  const openFingers = async () => { await savePending(); setPaint(null); setPinView(null); setAlign(null); setFcut(true); };
+  const saveFingers = async (f: Fingers) => {
+    if (!m) return;
+    setSt(await post<Status>('/api/models/improve/fingers', { category: m.category, stem: m.stem, fingers: f }));
+    notifications.show({ color: 'patina', message: t('web.imp_fg_saved') });
+  };
+  const cutFingers = async (f: Fingers) => {
+    if (!m) return;
+    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/fingers_cut', { category: m.category, stem: m.stem, fingers: f });
+    notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_fg_queued') : r.log || '' });
+  };
+  const restoreFingers = async () => {
+    if (!m || !window.confirm(t('web.imp_fg_restore_ask'))) return;
+    setSt(await post<Status & { ok: boolean }>('/api/models/improve/fingers_restore', { category: m.category, stem: m.stem }));
+  };
   const aiView = async (spec: CloseupSpec) => {   // (a close-up framed in the brush on the model, for an AI)
     if (!m) return;
     const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/codex_view', { category: m.category, stem: m.stem, provider: ai, ...spec });
@@ -257,7 +279,10 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
         <ModelList items={items} sel={sel} onPick={pick} empty={t('web.no_drafts')} />
       </div>
       <div className="stage">
-        {paint && m ? <ModelPaint key={`${sel}/paint`} url={fileUrl(m.glb, m.time)} strokes={paint} pending={pinsUnsaved}
+        {fcut && m && st ? <FingerCut key={`${sel}/fingers`} url={fileUrl(st.before || m.glb, st.before_time || m.time)} init={st.fingers}
+          cut={!!st.fingers?.cut} busy={fBusy} improved={!!st.improved} onSave={saveFingers} onCut={cutFingers} onRestore={restoreFingers}
+          onClose={() => setFcut(false)} />
+        : paint && m ? <ModelPaint key={`${sel}/paint`} url={fileUrl(m.glb, m.time)} strokes={paint} pending={pinsUnsaved}
           onSave={savePaint} onClose={() => setPaint(null)} drop={paintDrop} onAiView={aiView} /> : pinView ? (align ? <PinEditor key={`${sel}/${pinView}`} data={align} onSave={savePins} onMark3d={moveMark3d} pending={pinsUnsaved} tools={skinTools} onClose={() => { setPinView(null); setAlign(null); }} />
           : <div className="stage-wait"><Text c="dimmed" size="sm">{aligning ? t('web.imp_fitting') : ''}</Text></div>) : (
           <>
@@ -286,6 +311,20 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
               {char ? <Switch label={t('web.imp_uv')} description={t('web.imp_uv_note')} checked={!!opts.uv}
                 onChange={(e) => set('uv', e.currentTarget.checked)} />
                 : <Text size="sm" c="dimmed">{t('web.imp_step_uv_char_only')}</Text>}
+            </div>}
+
+            {step === 'uv' && char && <div className="imp-block">   {/* the fingers cut apart: before the pictures and the rig */}
+              <div className="imp-head">{t('web.imp_fg')}</div>
+              <div className="field-note">{t('web.imp_fg_note')}</div>
+              <Text size="xs" c="dimmed">{st.fingers?.cut ? t('web.imp_fg_state_cut', st.fingers.applied?.cuts ?? '', st.fingers.applied?.when ?? '')
+                : (st.fingers?.cuts || []).length ? t('web.imp_fg_state', (st.fingers?.cuts || []).filter((g) => g.top.length >= 2 && g.bottom.length >= 2).length)
+                : t('web.imp_fg_none')}</Text>
+              {st.fingers?.cut && st.improved && <Text size="xs" c="yellow.5">{t('web.imp_fg_improved_note')}</Text>}
+              <Group gap="sm">
+                <Button variant="default" leftSection={<IconScissors size={16} />} loading={fBusy} onClick={openFingers}>{t('web.imp_fg_open')}</Button>
+                {st.fingers?.cut && <Tooltip label={t('web.imp_fg_restore_tip')} multiline w={300}>
+                  <Button variant="subtle" color="gray" size="compact-sm" disabled={fBusy} onClick={restoreFingers}>{t('web.imp_fg_restore')}</Button></Tooltip>}
+              </Group>
             </div>}
 
             {step === 'pics' && <div className="imp-block">

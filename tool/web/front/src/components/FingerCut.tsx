@@ -1,0 +1,276 @@
+// «Split the fingers» (Improve, step 1; model_improve.cut_fingers): a local generator's T-posed hand is a mitten - the
+// fingers one lump. Here each gap between two fingers is marked twice: a few points on the back of the hand and a few
+// on the palm, from the fingertips to the web. A point goes to the side its surface faces: the side of the gap's
+// points there so far (the first one: up is the back, a T-pose's palms face down). The right button turns, the middle
+// pans, the wheel zooms; Alt+click takes the nearest point away, Ctrl+Z the last one. Between a gap's two lines the strip
+// that will be cut out is shown; «mirrored»: each gap's mate on the other hand, grey. «Cut» sends the marks - the model
+// is cut anew from the uncut one each time, so a cut is fixed by moving its points and cutting again.
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { Button, Checkbox, Group, Slider, Text, Tooltip } from '@mantine/core';
+import { IconArrowLeft, IconPlus, IconScissors, IconTrash } from '@tabler/icons-react';
+import { useT } from '../i18n';
+
+type P = number[];   // ([x, y, z, nx, ny, nz]: the point and its surface's normal, the model's own units)
+export interface FingerGap { top: P[]; bottom: P[] }
+export interface Fingers { cuts: FingerGap[]; gap: number; sym: boolean }
+type Side = 'top' | 'bottom';
+const COLLISION = /-(conv)?colonly$/;
+const sub = (a: P, b: P) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const len = (a: P) => Math.hypot(a[0], a[1], a[2]);
+const dotN = (a: P, b: P) => a[3] * b[0] + a[4] * b[1] + a[5] * b[2];
+
+// a gap's line from the fingertips in (the farthest from the body's middle first), and evened into n points
+const order = (pts: P[], c: P) => [...pts].sort((a, b) => len(sub(b, c)) - len(sub(a, c)));
+const resample = (pts: P[], n: number): P[] => {
+  if (pts.length < 2) return pts;
+  const s = [0];
+  for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + len(sub(pts[i], pts[i - 1])));
+  const out: P[] = [];
+  for (let k = 0; k < n; k++) {
+    const t = (s[s.length - 1] * k) / (n - 1);
+    let i = 1; while (i < s.length - 1 && s[i] < t) i++;
+    const f = (t - s[i - 1]) / Math.max(1e-9, s[i] - s[i - 1]);
+    out.push([0, 1, 2].map((j) => pts[i - 1][j] + f * (pts[i][j] - pts[i - 1][j])));
+  }
+  return out;
+};
+const mirror = (g: FingerGap): FingerGap => ({ top: g.top.map((p) => [-p[0], p[1], p[2], -(p[3] ?? 0), p[4] ?? 0, p[5] ?? 0]),
+  bottom: g.bottom.map((p) => [-p[0], p[1], p[2], -(p[3] ?? 0), p[4] ?? 0, p[5] ?? 0]) });
+const middle = (g: FingerGap) => { const all = [...g.top, ...g.bottom]; return [0, 1, 2].map((j) => all.reduce((a, p) => a + p[j], 0) / Math.max(1, all.length)); };
+
+export default function FingerCut({ url, init, cut, busy, improved, onSave, onCut, onRestore, onClose }: {
+  url: string; init?: Partial<Fingers>; cut: boolean; busy: boolean; improved: boolean;
+  onSave: (f: Fingers) => Promise<void> | void; onCut: (f: Fingers) => Promise<void> | void;
+  onRestore: () => Promise<void> | void; onClose: () => void;
+}) {
+  const t = useT();
+  const host = useRef<HTMLDivElement>(null);
+  const ctx = useRef<any>(null);
+  const [cuts, setCuts] = useState<FingerGap[]>(() => (init?.cuts?.length ? init.cuts : [{ top: [], bottom: [] }]));
+  const [active, setActive] = useState(() => Math.max(0, (init?.cuts?.length || 1) - 1));
+  const [gap, setGap] = useState(() => (init?.gap ?? 0.0012) * 1000);   // (‰ of the model's height)
+  const [sym, setSym] = useState(init?.sym ?? true);
+  const [dirty, setDirty] = useState(false);
+  const [ready, setReady] = useState(false);
+  const hist = useRef<{ cut: number; side: Side }[]>([]);
+  const height = useRef(1), centre = useRef<P>([0, 0, 0]), framed = useRef(false);
+  const fingers = (): Fingers => ({ cuts, gap: gap / 1000, sym });
+
+  // the scene, once
+  useEffect(() => {
+    const el = host.current!;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.7;
+    el.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 500);
+    const controls = new OrbitControls(cam, renderer.domElement);
+    controls.enableDamping = true;
+    controls.mouseButtons = { LEFT: -1 as any, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+    sun.position.set(2, 4, 3);
+    scene.add(sun, new THREE.AmbientLight(0xffffff, 0.25));
+    const marks = new THREE.Group();
+    scene.add(marks);
+    const resize = () => {
+      const w = el.clientWidth, h = el.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h, false);
+      renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
+      cam.aspect = w / h; cam.updateProjectionMatrix();
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(el);
+    resize();
+    let raf = 0;
+    const tick = () => { controls.update(); renderer.render(scene, cam); raf = requestAnimationFrame(tick); };
+    tick();
+    ctx.current = { renderer, scene, cam, controls, marks, model: null as THREE.Object3D | null, meshes: [] as THREE.Mesh[], ray: new THREE.Raycaster() };
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); renderer.dispose(); pmrem.dispose(); el.removeChild(renderer.domElement); };
+  }, []);
+
+  // the model (again after each cut: the url changes); the camera on the character's right hand the first time
+  useEffect(() => {
+    const c = ctx.current;
+    let alive = true;
+    setReady(false);
+    new GLTFLoader().load(url, (g) => {
+      if (!alive) return;
+      if (c.model) c.scene.remove(c.model);
+      c.model = g.scene;
+      c.scene.add(g.scene);
+      g.scene.updateMatrixWorld(true);
+      const meshes: THREE.Mesh[] = [];
+      g.scene.traverse((o: any) => { if (o.isMesh) { if (COLLISION.test(o.name)) o.visible = false; else meshes.push(o); } });
+      c.meshes = meshes;
+      const box = new THREE.Box3().setFromObject(g.scene);
+      height.current = box.max.y - box.min.y || 1;
+      const ctr = box.getCenter(new THREE.Vector3());
+      centre.current = [ctr.x, ctr.y, ctr.z];
+      if (!framed.current) {
+        framed.current = true;
+        // (the hand at the model's -x end: its points' mean height there)
+        const v = new THREE.Vector3();
+        let sy = 0, n = 0;
+        const x0 = box.min.x + 0.06 * (box.max.x - box.min.x);
+        for (const m of meshes) {
+          const p = m.geometry.attributes.position;
+          for (let i = 0; i < p.count; i += 3) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); if (v.x < x0) { sy += v.y; n++; } }
+        }
+        const target = new THREE.Vector3(box.min.x + 0.04 * (box.max.x - box.min.x), n ? sy / n : ctr.y, ctr.z);
+        const d = height.current * 0.22;
+        c.cam.position.set(target.x - d * 0.2, target.y + d * 0.75, target.z + d * 0.65);
+        c.cam.near = d / 200; c.cam.far = d * 200; c.cam.updateProjectionMatrix();
+        c.controls.target.copy(target); c.controls.update();
+      }
+      setReady(true);
+    });
+    return () => { alive = false; };
+  }, [url]);
+
+  // the marks: points, each side's line, the strip to be cut; the mirrored gaps grey
+  useEffect(() => {
+    const c = ctx.current; if (!c || !ready) return;
+    const g: THREE.Group = c.marks;
+    for (const o of [...g.children]) { g.remove(o); (o as any).geometry?.dispose?.(); }
+    const r = height.current * 0.0022;
+    const ball = new THREE.SphereGeometry(r, 12, 8);
+    const draw = (gp: FingerGap, on: boolean, ghost: boolean) => {
+      const col: Record<Side, number> = { top: ghost ? 0x868e96 : 0xf08c00, bottom: ghost ? 0x868e96 : 0x4dabf7 };
+      const lines: Record<Side, P[]> = { top: order(gp.top, centre.current), bottom: order(gp.bottom, centre.current) };
+      (['top', 'bottom'] as Side[]).forEach((s) => {
+        if (!ghost) for (const p of gp[s]) {
+          const m = new THREE.Mesh(ball, new THREE.MeshBasicMaterial({ color: col[s], depthTest: false, transparent: true, opacity: on ? 1 : 0.55 }));
+          m.position.set(p[0], p[1], p[2]); m.renderOrder = 22; g.add(m);
+        }
+        if (lines[s].length >= 2) {
+          const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(lines[s].map((p) => new THREE.Vector3(p[0], p[1], p[2]))),
+            new THREE.LineBasicMaterial({ color: col[s], depthTest: false, transparent: true, opacity: on ? 1 : 0.6 }));
+          ln.renderOrder = 21; g.add(ln);
+        }
+      });
+      if (lines.top.length >= 2 && lines.bottom.length >= 2) {
+        const T = resample(lines.top, 12), B = resample(lines.bottom, 12);
+        const pos: number[] = [];
+        for (let i = 0; i < 11; i++) pos.push(...T[i], ...B[i], ...T[i + 1], ...B[i], ...B[i + 1], ...T[i + 1]);
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        const strip = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: ghost ? 0xadb5bd : on ? 0xff6b6b : 0xffa8a8,
+          transparent: true, opacity: ghost ? 0.25 : 0.35, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
+        strip.renderOrder = 20; g.add(strip);
+      }
+    };
+    cuts.forEach((gp, i) => draw(gp, i === active, false));
+    if (sym) {
+      const have = cuts.filter((x) => x.top.length + x.bottom.length).map(middle);
+      for (const gp of cuts) {
+        if (gp.top.length < 2 || gp.bottom.length < 2) continue;
+        const mg = mirror(gp), mm = middle(mg);
+        if (have.every((h) => len(sub(mm, h)) > 0.02 * height.current)) draw(mg, false, true);
+      }
+    }
+  }, [cuts, active, sym, ready]);
+
+  // ---- marking
+  const press = useRef<{ x: number; y: number } | null>(null);
+  const down = (e: React.PointerEvent) => { if (e.button === 0) press.current = { x: e.clientX, y: e.clientY }; };
+  const up = (e: React.PointerEvent) => {
+    const p0 = press.current; press.current = null;
+    if (e.button !== 0 || !p0 || Math.hypot(e.clientX - p0.x, e.clientY - p0.y) > 5) return;
+    const c = ctx.current; if (!c || !ready) return;
+    const rect = (host.current as HTMLDivElement).getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    if (e.altKey) {   // (the nearest point on the screen taken away)
+      let best: [number, number, Side, number] | null = null;
+      const v = new THREE.Vector3();
+      cuts.forEach((gp, ci) => (['top', 'bottom'] as Side[]).forEach((s) => gp[s].forEach((p, pi) => {
+        v.set(p[0], p[1], p[2]).project(c.cam);
+        const d = Math.hypot((v.x + 1) / 2 * rect.width - sx, (1 - v.y) / 2 * rect.height - sy);
+        if (d < 14 && (!best || d < best[3])) best = [ci, pi, s, d];
+      })));
+      if (best) {
+        const [ci, pi, s] = best as [number, number, Side, number];
+        setCuts((cs) => cs.map((gp, i) => (i === ci ? { ...gp, [s]: gp[s].filter((_, j) => j !== pi) } : gp)));
+        setActive(ci); setDirty(true);
+      }
+      return;
+    }
+    c.ray.setFromCamera(new THREE.Vector2(sx / rect.width * 2 - 1, -(sy / rect.height) * 2 + 1), c.cam);
+    const hit = c.ray.intersectObjects(c.meshes, false)[0];
+    if (!hit || !hit.face) return;
+    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+    const pt: P = [hit.point.x, hit.point.y, hit.point.z, n.x, n.y, n.z];
+    const gp = cuts[active] || { top: [], bottom: [] };
+    const mean = (ps: P[]) => [3, 4, 5].map((j) => ps.reduce((a, p) => a + (p[j] ?? 0), 0));
+    let side: Side;
+    if (gp.top.length && gp.bottom.length) side = dotN(pt, mean(gp.top)) >= dotN(pt, mean(gp.bottom)) ? 'top' : 'bottom';
+    else if (gp.top.length) side = dotN(pt, mean(gp.top)) > 0 ? 'top' : 'bottom';
+    else if (gp.bottom.length) side = dotN(pt, mean(gp.bottom)) > 0 ? 'bottom' : 'top';
+    else side = n.y >= 0 ? 'top' : 'bottom';
+    const ci = cuts[active] ? active : 0;
+    setCuts((cs) => (cs.length ? cs : [{ top: [], bottom: [] }]).map((g2, i) => (i === ci ? { ...g2, [side]: [...g2[side], pt] } : g2)));
+    hist.current.push({ cut: ci, side });
+    setDirty(true);
+  };
+  useEffect(() => {   // (Ctrl+Z: the last point taken away)
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return;
+      const h = hist.current.pop(); if (!h) return;
+      e.preventDefault();
+      setCuts((cs) => cs.map((gp, i) => (i === h.cut ? { ...gp, [h.side]: gp[h.side].slice(0, -1) } : gp)));
+      setDirty(true);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+
+  const addCut = () => { setCuts((cs) => [...cs, { top: [], bottom: [] }]); setActive(cuts.length); };
+  const delCut = () => {
+    setCuts((cs) => { const r = cs.filter((_, i) => i !== active); return r.length ? r : [{ top: [], bottom: [] }]; });
+    hist.current = hist.current.filter((h) => h.cut !== active).map((h) => ({ ...h, cut: h.cut > active ? h.cut - 1 : h.cut }));
+    setActive((a) => Math.max(0, a - 1)); setDirty(true);
+  };
+  const complete = cuts.filter((g) => g.top.length >= 2 && g.bottom.length >= 2).length;
+  const save = async () => { await onSave(fingers()); setDirty(false); };
+  const back = async () => { if (dirty) await onSave(fingers()); onClose(); };
+  const doCut = async () => { await onCut(fingers()); setDirty(false); };
+
+  return (
+    <div className="pin-editor">
+      <div className="pin-bar">
+        <Button size="compact-sm" variant="default" leftSection={<IconArrowLeft size={14} />} onClick={back}>{t('web.imp_fg_back')}</Button>
+        <Group gap={4} wrap="nowrap">
+          {cuts.map((gp, i) => (
+            <Button key={i} size="compact-xs" variant={i === active ? 'filled' : 'default'} onClick={() => setActive(i)}>
+              {t('web.imp_fg_chip', i + 1, gp.top.length, gp.bottom.length)}</Button>))}
+          <Tooltip label={t('web.imp_fg_new')}><Button size="compact-xs" variant="default" onClick={addCut}><IconPlus size={14} /></Button></Tooltip>
+          <Tooltip label={t('web.imp_fg_del')}><Button size="compact-xs" variant="default" onClick={delCut}><IconTrash size={14} /></Button></Tooltip>
+        </Group>
+        <Checkbox size="xs" label={t('web.imp_fg_sym')} checked={sym} onChange={(e) => { setSym(e.currentTarget.checked); setDirty(true); }} />
+        <Tooltip label={t('web.imp_fg_gap_tip')} multiline w={300}><Text size="xs" c="dimmed">{t('web.imp_fg_gap')}</Text></Tooltip>
+        <div style={{ width: 100 }}><Slider size="xs" min={0.5} max={3} step={0.1} value={gap} onChange={(x) => { setGap(x); setDirty(true); }}
+          label={(x) => `${(x * height.current).toFixed(1)} ${t('web.imp_fg_mm')}`} /></div>
+        <div style={{ flex: 1 }} />
+        {cut && <Tooltip label={t('web.imp_fg_restore_tip')} multiline w={300}>
+          <Button size="compact-sm" variant="default" disabled={busy} onClick={() => onRestore()}>{t('web.imp_fg_restore')}</Button></Tooltip>}
+        <Button size="compact-sm" variant="default" disabled={!dirty} onClick={save}>{t('web.imp_fg_save')}</Button>
+        <Tooltip label={complete ? (improved ? t('web.imp_fg_improved_note') : t('web.imp_fg_cut_tip')) : t('web.imp_fg_need')} multiline w={300}>
+          <Button size="compact-sm" leftSection={<IconScissors size={14} />} loading={busy} disabled={!complete} onClick={doCut}>
+            {t('web.imp_fg_cut', complete * (sym ? 2 : 1))}</Button></Tooltip>
+      </div>
+      <div className="pin-canvas" ref={host} onPointerDown={down} onPointerUp={up} onContextMenu={(e) => e.preventDefault()}>
+        {!ready && <div className="stage-wait"><Text c="dimmed" size="sm">{t('web.imp_fitting')}</Text></div>}
+      </div>
+      <div className="pin-help">{t('web.imp_fg_help')}</div>
+    </div>
+  );
+}

@@ -653,9 +653,11 @@ def set_normals(src_glb, out_glb):
 def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, prio=None, delight_k=0.0, pins=None,
             cams=None, mr_smooth=True, detail=0.7, log=None, skin_warp=None, brush=None, face=None, seam=0.06, ai=None,
             brush3d=None, level=True, fields=None, ear_fids=None,
-            seam_pow=2.0):
+            seam_pow=2.0, keep_fids=None):
     """pics: {view: path or ("flip", path)}; cams: {view: (s, tx, ty)} already fitted (else fitted here);
-    pins: {view: [(sx, sy, dx, dy), ...]}. -> info {views: {view: {iou, cam, ...}}, seconds, coverage}"""
+    pins: {view: [(sx, sy, dx, dy), ...]}; keep_fids: faces no picture paints (the fingers' cut walls, a slot narrower
+    than the visibility's tolerance: the finger in front would print on them) - they take the colours round them.
+    -> info {views: {view: {iou, cam, ...}}, seconds, coverage}"""
     say = log or (lambda *_: None)
     prio = {"front": 1.0, "back": 0.85, "left": 0.6, "right": 0.6, "top": 0.55, **{v: 1.4 for v in HEAD_VIEWS},
             **{v: 1.4 for v in pics if is_closeup(v)}, **(prio or {})}
@@ -718,6 +720,8 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
             cam, iou, zb = fit_view(M, v, a, scale_hint=hint)
         hint = hint or cam[0]
         w, xy = view_weights(Tx, v, cam, zb, a, c0=c0, c1=c1)
+        if keep_fids is not None and len(keep_fids) == len(M["F"]):
+            w = np.where(keep_fids[Tx["fid"]], 0.0, w)
         if only is not None:   # («only this picture» painted: the other views do not paint there)
             w = np.where((only[0] < 0) | (only[0] == VCODE.get(v, -2)), w, w * (1 - only[1]))
         vp = (pins or {}).get(v)
@@ -1655,7 +1659,8 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
                          pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, bool(opts.get("mirror")), sizes,
                                         fields),
                          cams=cams, skin_warp=skin_warp_of(d, st, base), brush=brush_of(d, st, base, M), fields=fields,
-                         ear_fids=ear_fids, ai=skin_ai_of(d, st, base, M), brush3d=st.get("brush3d") or None)
+                         ear_fids=ear_fids, ai=skin_ai_of(d, st, base, M), brush3d=st.get("brush3d") or None,
+                         keep_fids=finger_wall_fids(d, M or load(base)))
         a_info["face"] = bool(face)
         a_info["ears"] = {v: [f_.get("ears") for f_ in fs if isinstance(f_, dict) and f_.get("ears")] for v, fs in fields.items()}
         a_info["marks"] = sum(len(v) for v in (st.get("marks") or {}).values())
@@ -1902,6 +1907,334 @@ def undo(cat: str, stem: str, cfg: dict, draft_dir: Path) -> bool:
     return True
 
 
+# ------------------------------------------------------------------ G: the fingers cut apart (characters)
+# A local generator's T-posed hand is a mitten: the fingers one lump, their gaps only painted on - an AI repainting it
+# draws fingers the shape does not have, a rig's finger bones drag the webbing with them. The user marks each gap twice
+# (model_improve's state["fingers"]: on the back of the hand and on the palm, from the fingertips to the web, a few
+# points each - the screen's FingerCut): between the two lines a thin slab (gap wide, through the hand and past the
+# fingertips) is taken out in Blender (blender_improve.py fingers=), the new side walls unwrapped into the atlas's empty
+# places and painted with the skin round them (finger_walls_fill). The model before any cut stays as before_uncut.glb:
+# each cut is made anew from it, «restore» puts it back.
+
+def _resample(P, n):
+    P = np.asarray(P, float)
+    if len(P) == 1:
+        return np.repeat(P, n, 0)
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    t = np.linspace(0, s[-1], n)
+    return np.stack([np.interp(t, s, P[:, k]) for k in range(3)], 1)
+
+
+def finger_order(P, centre):
+    """a gap's points from the fingertips in: the farthest from the body's middle first (a T- or A-posed hand)"""
+    P = np.asarray(P, float).reshape(-1, 3)
+    return P[np.argsort(-np.linalg.norm(P - np.asarray(centre, float), axis=1))]
+
+
+def finger_cutter(cuts, gap, centre, n=12):
+    """the slabs taken out between the fingers: along each gap's middle line (the two lines' mean, from the fingertips
+    to the web) a box gap wide, reaching past the back and the palm by a quarter of the gap's length and past the
+    fingertips by a third of it -> V (k,3), F (m,4) quads, frames (cuts,4,3) [start, along, through the hand (palm to
+    back), across], mids (cuts,n,3) - all glTF"""
+    V, F, frames, mids = [], [], [], []
+    for cut in cuts:
+        T = _resample(finger_order(cut["top"], centre), n)
+        B = _resample(finger_order(cut["bottom"], centre), n)
+        mid = (T + B) / 2
+        L = float(np.linalg.norm(np.diff(mid, axis=0), axis=1).sum()) or 1e-3
+        g = np.gradient(mid, axis=0)
+        g /= np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-12)
+        th = T - B
+        h = np.linalg.norm(th, axis=1)
+        v = th / np.maximum(h, 1e-12)[:, None]
+        v -= (v * g).sum(1, keepdims=True) * g
+        v /= np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12)
+        a = np.cross(g, v)
+        ext = max(L / 3, 3 * gap)
+        mid = np.vstack([mid[:1] - g[:1] * ext, mid])
+        g, v, a, h = np.vstack([g[:1], g]), np.vstack([v[:1], v]), np.vstack([a[:1], a]), np.r_[h[:1], h]
+        Hh = h / 2 + L / 4
+        o = len(V) and sum(len(x) for x in V)
+        sec = np.stack([mid + v * Hh[:, None] + a * gap / 2, mid + v * Hh[:, None] - a * gap / 2,
+                        mid - v * Hh[:, None] - a * gap / 2, mid - v * Hh[:, None] + a * gap / 2], 1)   # (n+1, 4, 3)
+        V.append(sec.reshape(-1, 3))
+        k = len(sec)
+        for i in range(k - 1):
+            for c in range(4):
+                c2 = (c + 1) % 4
+                F.append([o + 4 * i + c, o + 4 * (i + 1) + c, o + 4 * (i + 1) + c2, o + 4 * i + c2])
+        F.append([o + 3, o + 2, o + 1, o + 0])
+        F.append([o + 4 * (k - 1) + 0, o + 4 * (k - 1) + 1, o + 4 * (k - 1) + 2, o + 4 * (k - 1) + 3])
+        gg = mid[-1] - mid[1]
+        gg /= max(np.linalg.norm(gg), 1e-12)
+        vv = v[1:].mean(0)
+        vv -= vv.dot(gg) * gg
+        vv /= max(np.linalg.norm(vv), 1e-12)
+        frames.append([mid[1], gg, vv, np.cross(gg, vv)])
+        mids.append(mid[1:])
+    return np.concatenate(V), np.asarray(F, np.int64), np.asarray(frames, float), np.asarray(mids, float)
+
+
+def finger_cuts_of(st: dict, M) -> tuple:
+    """the cuts as the state keeps them, each with two points a side at least, and with «mirrored» their mates across
+    x = 0 (none where the user marked that gap there too) -> (cuts, the gap in the model's units, the body's middle)"""
+    fg = st.get("fingers") or {}
+    V = M["V"]
+    height = float(np.ptp(V[:, 1])) or 1.0
+    centre = (V.min(0) + V.max(0)) / 2
+    cuts = [{"top": [list(p[:3]) for p in c["top"]], "bottom": [list(p[:3]) for p in c["bottom"]]}
+            for c in fg.get("cuts") or [] if len(c.get("top") or []) >= 2 and len(c.get("bottom") or []) >= 2]
+    if fg.get("sym", True):
+        mid_of = lambda c: (np.asarray(c["top"], float).mean(0) + np.asarray(c["bottom"], float).mean(0)) / 2  # noqa: E731
+        have = [mid_of(c) for c in cuts]
+        for c in list(cuts):
+            m = {"top": [[-p[0], p[1], p[2]] for p in c["top"]], "bottom": [[-p[0], p[1], p[2]] for p in c["bottom"]]}
+            if all(np.linalg.norm(mid_of(m) - h) > 0.02 * height for h in have):
+                cuts.append(m)
+    return cuts, float(fg.get("gap", 0.0012)) * height, centre
+
+
+def finger_walls_fill(glb: Path, walls_npy: Path, out: Path, cutter_npz: Path = None) -> dict:
+    """the cut's new walls painted with the skin round them: per texel the colour of the surface nearest it (its 48
+    nearest texels off the walls, weighted by distance - the back's and the palm's edges meeting in the middle), with
+    the skin's own pattern laid in - the fine part of a square of the atlas piece next to the wall (its jumps pressed),
+    laid on the wall by the wall's own plane (the gap's frame from finger_cutter: one patch over the whole wall,
+    mirrored over itself where the wall is longer, so the pieces the wall was unwrapped in do not show); 2 pixels round
+    each wall piece filled the same (mip levels); the metal / roughness picture the nearest's, a normal map flat there"""
+    from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, label
+    from scipy.spatial import cKDTree
+    M = load(glb)
+    C = np.load(walls_npy).reshape(-1, 3)
+    F, V = M["F"], M["V"]
+    wall = np.zeros(len(F), bool)
+    if len(C):
+        dist, j = cKDTree(V[F].mean(1)).query(C)
+        wall[j[dist < 1e-4 * float(np.ptp(V, axis=0).max())]] = True
+    if not wall.any():
+        shutil.copy2(glb, out)
+        return {"walls": 0}
+    H, W = M["tex"].shape[:2]
+    Tx = texels(M)
+    wt = wall[Tx["fid"]]
+    covered = np.zeros(H * W, bool)
+    covered[Tx["idx"]] = True
+    wmask = np.zeros(H * W, bool)
+    wmask[Tx["idx"][wt]] = True
+    wmask = wmask.reshape(H, W)
+    rest = np.zeros(H * W, bool)
+    rest[Tx["idx"][~wt]] = True
+    rest = rest.reshape(H, W) & ~wmask
+    tex = M["tex"].astype(np.float32)
+    flat = tex.reshape(-1, 3)
+    # the colour of the surface round each wall texel (only the hands' neighbourhood in the tree)
+    wp = Tx["pos"][wt]
+    pad = 0.05 * float(np.ptp(V[:, 1]))
+    sel = (~wt) & np.all(Tx["pos"] > wp.min(0) - pad, 1) & np.all(Tx["pos"] < wp.max(0) + pad, 1)
+    sp, sidx = Tx["pos"][sel], Tx["idx"][sel]
+    tree = cKDTree(sp)
+    dd, ii = tree.query(wp, k=min(48, len(sp)))
+    w = np.exp(-2 * (dd / np.maximum(dd[:, -1:], 1e-9)) ** 2)
+    broad = (flat[sidx[ii]] * w[..., None]).sum(1) / w.sum(1, keepdims=True)
+    col = broad.copy()
+    wy, wx = np.divmod(Tx["idx"][wt], W)
+    pieces = 0
+    if cutter_npz is not None and Path(cutter_npz).exists():
+        z = np.load(cutter_npz)
+        frames, mids = z["frames"], z["mids"]
+        # the skin's pattern: the texture's fine part (its blur taken off inside the covered texels, jumps pressed)
+        cov2 = rest.astype(np.float32)
+        blur = np.stack([gaussian_filter(tex[..., c] * cov2, 2.5) for c in range(3)], -1) / np.maximum(gaussian_filter(cov2, 2.5), 1e-6)[..., None]
+        fine = 20 * np.tanh((tex - blur) / 20) * rest[..., None]
+        # (the texture's own density: pixels per unit)
+        T3, P3 = M["UV"][F[~wall]] * [W, H], V[F[~wall]]
+        a3 = 0.5 * np.linalg.norm(np.cross(P3[:, 1] - P3[:, 0], P3[:, 2] - P3[:, 0]), axis=1)
+        au = 0.5 * np.abs((T3[:, 1, 0] - T3[:, 0, 0]) * (T3[:, 2, 1] - T3[:, 0, 1]) - (T3[:, 2, 0] - T3[:, 0, 0]) * (T3[:, 1, 1] - T3[:, 0, 1]))
+        okd = (a3 > 0) & (au > 0)
+        D = float(np.median(np.sqrt(au[okd] / a3[okd])))
+        fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+        fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
+        nf = fn[Tx["fid"][wt]]
+        K, n = mids.shape[:2]
+        _, mi = cKDTree(mids.reshape(-1, 3)).query(wp)
+        kk = mi // n
+        dn = (nf * frames[kk, 3]).sum(1)
+        side = np.where(dn > 0.5, 0, np.where(dn < -0.5, 1, 2))
+        lab_r, _ = label(rest)
+        _, near_i = tree.query(wp, k=1)
+
+        def bounce(x, m):   # (mirrored over and over: no seam where the patch repeats)
+            x = np.mod(np.round(x).astype(int), 2 * m)
+            return np.where(x < m, x, 2 * m - 1 - x)
+        for k in range(K):
+            # (the wall's colour from the back's edge to the palm's: the nearest surface on each side of the gap's
+            # middle line, mixed by how far each is - no step where the two meet halfway)
+            onk = kk == k
+            _, g_, v_, n_ = frames[k]
+            near_k = np.linalg.norm(sp[:, None, :] - mids[k][None, ::3, :], axis=2).min(1) < 0.6 * np.linalg.norm(mids[k][-1] - mids[k][0]) + pad / 5
+            spk, sik = sp[near_k], sidx[near_k]
+            _, mk = cKDTree(mids[k]).query(spk)
+            up = ((spk - mids[k][mk]) @ v_) > 0
+            if up.sum() >= 8 and (~up).sum() >= 8:
+                cs = []
+                for half in (up, ~up):
+                    th = cKDTree(spk[half])
+                    d_h, i_h = th.query(wp[onk], k=16)
+                    w_h = np.exp(-2 * (d_h / np.maximum(d_h[:, -1:], 1e-9)) ** 2)
+                    cs.append(((flat[sik[half][i_h]] * w_h[..., None]).sum(1) / w_h.sum(1, keepdims=True), d_h[:, 0]))
+                (c_up, d_up), (c_dn, d_dn) = cs
+                tt = (d_dn / np.maximum(d_up + d_dn, 1e-9))[:, None]
+                col[onk] = tt * c_up + (1 - tt) * c_dn
+            for s in (0, 1, 2):
+                on = (kk == k) & (side == s)
+                if not on.any():
+                    continue
+                a_, b_ = (g_, v_) if s < 2 else (n_, v_)
+                pu, pv = wp[on] @ a_ * D, wp[on] @ b_ * D
+                a_idx = sidx[near_i[on]]   # (the atlas piece next to this wall: where its nearest texels lie)
+                piece = np.bincount(lab_r.ravel()[a_idx]).argmax()
+                if piece == 0:
+                    continue
+                inside = distance_transform_edt(lab_r == piece)
+                ay, ax = np.divmod(a_idx, W)
+                sy0, sx0 = int(np.median(ay)), int(np.median(ax))
+                yy, xx = np.mgrid[max(0, sy0 - 48): min(H, sy0 + 49), max(0, sx0 - 48): min(W, sx0 + 49)]
+                room = inside[yy, xx] - 0.15 * np.hypot(yy - sy0, xx - sx0)   # (a deep square, near the wall)
+                j_ = np.argmax(room)
+                cy, cx, r = int(yy.ravel()[j_]), int(xx.ravel()[j_]), int(min(inside[yy, xx].ravel()[j_] / 1.42, 24))
+                if r < 3:
+                    continue
+                py = cy - r + bounce(pv - pv.min(), 2 * r)
+                px = cx - r + bounce(pu - pu.min(), 2 * r)
+                col[on] += fine[np.clip(py, 0, H - 1), np.clip(px, 0, W - 1)]
+                pieces += 1
+    nw = pieces
+    out_img = tex.copy()
+    out_img[wy, wx] = col
+    # (round the walls: the same colours a few pixels out, where nothing else lies)
+    ring = binary_dilation(wmask, iterations=2) & ~covered.reshape(H, W) & ~wmask
+    _, (iy, ix) = distance_transform_edt(~wmask, return_indices=True)
+    out_img[ring] = out_img[iy[ring], ix[ring]]
+    images = {M["base_img"]: Image.fromarray(out_img.clip(0, 255).astype(np.uint8))}
+    if M.get("mr") is not None and M.get("mr_img") is not None and M["mr_img"] != M["base_img"]:
+        mr = M["mr"].astype(np.float32).copy()
+        mflat = M["mr"].astype(np.float32).reshape(-1, 3)
+        mr[wy, wx] = (mflat[sidx[ii]] * w[..., None]).sum(1) / w.sum(1, keepdims=True)
+        mr[ring] = mr[iy[ring], ix[ring]]
+        images[M["mr_img"]] = Image.fromarray(mr.clip(0, 255).astype(np.uint8))
+    mat = M["j"]["materials"][next((p.get("material", 0) for m in M["j"]["meshes"] for p in m["primitives"]), 0)]
+    nref = mat.get("normalTexture")
+    if nref:
+        tx = M["j"]["textures"][nref["index"]]
+        ni = tx.get("source", (tx.get("extensions") or {}).get("EXT_texture_webp", {}).get("source"))
+        if ni is not None and ni not in images:
+            bv = M["j"]["bufferViews"][M["j"]["images"][ni]["bufferView"]]
+            data = M["bin"][bv.get("byteOffset", 0): bv.get("byteOffset", 0) + bv["byteLength"]]
+            nm = np.asarray(Image.open(io.BytesIO(data)).convert("RGB")).copy()
+            if nm.shape[:2] == (H, W):
+                nm[wy, wx] = (128, 128, 255)
+                nm[ring] = (128, 128, 255)
+                images[ni] = Image.fromarray(nm)
+    save_images(glb, out, images)
+    return {"walls": int(wall.sum()), "texels": int(wt.sum()), "pieces": int(nw)}
+
+
+def finger_wall_fids(d: Path, M) -> "np.ndarray | None":
+    """the base's faces that are the fingers' cut walls (while the base is cut) -> bool per face, or None"""
+    from scipy.spatial import cKDTree
+    wn = d / "fingers_walls.npy"
+    if not (d / "before_uncut.glb").exists() or not wn.exists():
+        return None
+    C = np.load(wn).reshape(-1, 3)
+    if not len(C):
+        return None
+    F, V = M["F"], M["V"]
+    dist, j = cKDTree(V[F].mean(1)).query(C)
+    out = np.zeros(len(F), bool)
+    out[j[dist < 1e-4 * float(np.ptp(V, axis=0).max())]] = True
+    return out if out.any() else None
+
+
+def cut_fingers(cat: str, stem: str, cfg: dict, draft_dir: Path, log=None) -> dict:
+    """the gaps marked (state["fingers"]) cut out of the model made before any cut (before_uncut.glb, kept on the
+    first cut) -> before.glb, the base every step works on; the draft's own GLB too while it is not improved (an
+    improved one: «Improve» again)"""
+    say = log or (lambda *_: None)
+    glb = Path(draft_dir) / f"{stem}.glb"
+    d = improve_dir(cfg, cat, stem)
+    base = d / "before.glb"
+    if not base.exists():
+        shutil.copy2(glb, base)
+    uncut = d / "before_uncut.glb"
+    if not uncut.exists():
+        shutil.copy2(base, uncut)
+    st = load_state(d)
+    M0 = load(uncut)
+    cuts, gap, centre = finger_cuts_of(st, M0)
+    if not cuts:
+        raise RuntimeError("no gap with two points on the back and two on the palm")
+    t = time.time()
+    V, F, frames, mids = finger_cutter(cuts, gap, centre)
+    npz = d / "fingers_cutter.npz"
+    np.savez(npz, V=V, F=F, frames=frames, mids=mids)
+    say("fingers")
+    res = blender(cfg, [uncut, d / "fingers_raw.glb", f"fingers={npz}", f"walls={d / 'fingers_walls.npy'}"])
+    say("fingers fill")
+    fill = finger_walls_fill(d / "fingers_raw.glb", d / "fingers_walls.npy", d / "fingers.glb", npz)
+    shutil.copy2(d / "fingers.glb", base)
+    info_p = Path(draft_dir) / f"{stem}.json"
+    info = json.loads(info_p.read_text(encoding="utf-8")) if info_p.exists() else {}
+    draft = not info.get("improved")
+    if draft:   # (not improved yet: the draft is the model as it came - now cut)
+        shutil.copy2(base, glb)
+        try:
+            import sf3d_tool as T
+            T.render_previews(glb, d, Path(draft_dir) / f"{stem}_icon.png", cfg)
+        except Exception:  # noqa: BLE001
+            pass
+    st = load_state(d)
+    st.setdefault("fingers", {})["applied"] = {"cuts": len(cuts), "when": time.strftime("%Y-%m-%d %H:%M"),
+                                               "blender": res.get("fingers"), "fill": fill}
+    save_state(d, st)
+    return {"cuts": len(cuts), "draft_updated": draft, "seconds": round(time.time() - t, 1), "blender": res.get("fingers"), "fill": fill}
+
+
+def restore_fingers(cat: str, stem: str, cfg: dict, draft_dir: Path) -> bool:
+    """the model as before any cut back as the base (and as the draft while it is not improved); the marks kept"""
+    d = improve_dir(cfg, cat, stem)
+    uncut = d / "before_uncut.glb"
+    if not uncut.exists():
+        return False
+    shutil.copy2(uncut, d / "before.glb")
+    uncut.unlink()
+    info_p = Path(draft_dir) / f"{stem}.json"
+    info = json.loads(info_p.read_text(encoding="utf-8")) if info_p.exists() else {}
+    if not info.get("improved"):
+        glb = Path(draft_dir) / f"{stem}.glb"
+        shutil.copy2(d / "before.glb", glb)
+        try:
+            import sf3d_tool as T
+            T.render_previews(glb, d, Path(draft_dir) / f"{stem}_icon.png", cfg)
+        except Exception:  # noqa: BLE001
+            pass
+    st = load_state(d)
+    (st.get("fingers") or {}).pop("applied", None)
+    save_state(d, st)
+    return True
+
+
+def save_fingers(cat: str, stem: str, cfg: dict, fingers: dict) -> dict:
+    """the gaps' marks and the options as the screen sends them (a point: x, y, z and its surface's normal)"""
+    d = improve_dir(cfg, cat, stem)
+    st = load_state(d)
+    old = st.get("fingers") or {}
+    clean = [{"top": [[float(x) for x in p[:6]] for p in c.get("top") or []],
+              "bottom": [[float(x) for x in p[:6]] for p in c.get("bottom") or []]} for c in fingers.get("cuts") or []]
+    st["fingers"] = {**old, "cuts": clean, "gap": float(fingers.get("gap", old.get("gap", 0.0012))),
+                     "sym": bool(fingers.get("sym", old.get("sym", True)))}
+    save_state(d, st)
+    return st["fingers"]
+
+
 # ------------------------------------------------------------------ E: the missing sides through Codex
 CODEX_SIDE = {"back": "from behind (the camera looks at its back)",
               "left": "from its own left side (a side view, the character faces the left edge of the picture)",
@@ -1949,7 +2282,8 @@ def codex_sides(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, lo
         sizes = {v: Image.open(x["path"]).size for v, x in pics.items()}
         project(base, d / "codex_base.glb", {v: x["path"] for v, x in pics.items()}, cams=cams,
                 pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, False, sizes), skin_warp=skin_warp_of(d, st, base),
-                brush=brush_of(d, st, base, M), ai=skin_ai_of(d, st, base, M), brush3d=st.get("brush3d") or None)
+                brush=brush_of(d, st, base, M), ai=skin_ai_of(d, st, base, M), brush3d=st.get("brush3d") or None,
+                keep_fids=finger_wall_fids(d, M or load(base)))
         src = d / "codex_base.glb"
     fw, fh = Image.open(front).size
     w = 864
@@ -2056,7 +2390,7 @@ def codex_head(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log
     clean = d / "codex_head_base.glb"
     project(base, clean, {v: x["path"] for v, x in pics.items()}, cams=cams, mirror=(info.get("category") or cat) == "character",
             pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, True, sizes, fields), fields=fields, ear_fids=ear_fids,
-            skin_warp=skin_warp_of(d, st, base))
+            skin_warp=skin_warp_of(d, st, base), keep_fids=finger_wall_fids(d, Mb))
     # (the concept's head: the front picture cut round the model's head as the front camera draws it)
     camf, _, _ = fitted(d, st, base, "front", front, Mb)
     (px, py), = project_pts(np.asarray([c]), "front", camf)[0]
@@ -2241,7 +2575,7 @@ def codex_closeup(cat: str, stem: str, cfg: dict, draft_dir: Path, spec: dict, l
     clean = d / "codex_cu_base.glb"
     project(base, clean, {v: x["path"] for v, x in pics.items()}, cams=cams, mirror=char,
             pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, True, sizes, fields), fields=fields, ear_fids=ear_fids,
-            skin_warp=skin_warp_of(d, st, base))
+            skin_warp=skin_warp_of(d, st, base), keep_fids=finger_wall_fids(d, Mb))
     c = np.asarray(spec["c"], float)
     free = ",".join(f"{x:.6f}" for x in (*dv, *r, *u, *c, float(spec["size"])))
     blender(cfg, [clean, d / f"codex_{name}_src", "render=free", f"w={W}", f"h={W}", f"free={free}", "shape=1"])
@@ -4287,6 +4621,9 @@ def status(cat: str, stem: str, cfg: dict, draft_dir: Path) -> dict:
             "brush3d": len(st.get("brush3d") or []), "brush3d_head": len(head_strokes(st)),
             "options": st.get("options") or defaults(info, pics, has_raw), "defaults": defaults(info, pics, has_raw),
             "has_raw": has_raw, "improved": info.get("improved"), "can_undo": (d / "before.glb").exists(),
+            "fingers": {**{k: v for k, v in (st.get("fingers") or {}).items() if k in ("cuts", "gap", "sym", "applied")},
+                        "cut": (d / "before_uncut.glb").exists()},
+            "before_time": (d / "before.glb").stat().st_mtime if (d / "before.glb").exists() else None,
             "before": str(d / "before.glb") if (d / "before.glb").exists() else None,
             "fit": {v: x.get("iou") for v, x in (st.get("cams") or {}).items()},
             "face": {"available": bool(facemark_paths(cfg)), **{k: v for k, v in (st.get("face") or {}).items() if k != "key"}}}

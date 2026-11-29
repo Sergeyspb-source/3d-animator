@@ -464,6 +464,26 @@ async def improve_codex_accept(req: Request):
     return IM.codex_accept(p["category"], p["stem"], p["view"], bool(p.get("accept")))
 
 
+@app.post("/api/models/improve/fingers")
+async def improve_fingers_save(req: Request):
+    p = await req.json()
+    return IM.fingers_save(p["category"], p["stem"], p.get("fingers") or {})
+
+
+@app.post("/api/models/improve/fingers_cut")
+async def improve_fingers_cut(req: Request):
+    p = await req.json()
+    if p.get("fingers") is not None:   # (the marks as the screen has them, then the cut)
+        IM.fingers_save(p["category"], p["stem"], p["fingers"])
+    return {"ok": True, "task": tasks.submit(IM.fingers_task(p)).summary()}
+
+
+@app.post("/api/models/improve/fingers_restore")
+async def improve_fingers_restore(req: Request):
+    p = await req.json()
+    return IM.fingers_restore(p["category"], p["stem"])
+
+
 @app.post("/api/models/improve/undo")
 async def improve_undo(req: Request):
     p = await req.json()
