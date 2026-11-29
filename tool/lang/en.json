@@ -3783,5 +3783,17 @@
  "web.imp_cu_custom": "My own task",
  "web.imp_cu_custom_ph": "what to repaint, best in English",
  "web.imp_cu_send": "Send to the AI",
- "web.imp_cu_row": "Close-up: {0}"
+ "web.imp_cu_row": "Close-up: {0}",
+ "web.imp_step_uv": "Unwrap",
+ "web.imp_step_pics": "Pictures",
+ "web.imp_step_tex": "Texture",
+ "web.imp_step_run": "Improve",
+ "web.imp_next": "Next: {}",
+ "web.imp_step_uv_note": "How the texture is laid out flat. The generator's own unwrap is small pieces in a jumble; a clear one lays the body's parts out big, easy to paint and fix. «Improve» makes it as its last step, over all the edits.",
+ "web.imp_step_uv_char_only": "A clear unwrap is for characters and creatures only; this model keeps the generator's unwrap.",
+ "web.imp_step_tex_note": "Fixing the texture: the brush right on the model, the body parts' skins (pins, the brush, holes through an AI) and the head close up through an AI. «Improve» puts all of it on the model.",
+ "web.imp_step_tex_need_pics": "The body parts' skins appear once the model has at least one picture (the «Pictures» step).",
+ "web.imp_step_run_note": "All that is made is taken: {0} pictures, {1} strokes on the model, the unwrap: {2}.",
+ "web.imp_step_run_uv_on": "clear",
+ "web.imp_step_run_uv_off": "the generator's"
 }

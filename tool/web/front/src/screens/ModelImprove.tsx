@@ -18,6 +18,7 @@ import './ModelImprove.css';
 import { ZoomImage } from '../components/Zoom';
 
 const VIEWS = ['front', 'back', 'left', 'right', 'top'] as const;
+const IMP_STEPS: [string, string][] = [['uv', 'web.imp_step_uv'], ['pics', 'web.imp_step_pics'], ['tex', 'web.imp_step_tex'], ['run', 'web.imp_step_run']];
 type ViewName = typeof VIEWS[number];
 const VIEW_KEY: Record<ViewName, string> = { front: 'web.imp_front', back: 'web.imp_back', left: 'web.imp_left', right: 'web.imp_right', top: 'web.imp_top' };
 // the head close up, repainted by an AI from the model's own render (model_improve.codex_head)
@@ -53,6 +54,8 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const [draw, setDraw] = useState<string[]>([]);
   // (who draws the sides: ChatGPT through Codex, or the OpenRouter key's picture model - as Reference has them)
   const [ai, setAi] = useLocalStorage<string>({ key: 'sf3d.imp_ai', defaultValue: 'codex' });
+  // (the panel in the order of the work: the unwrap, the pictures, the texture, then «Improve» takes it all)
+  const [step, setStep] = useLocalStorage<string>({ key: 'sf3d.imp_step', defaultValue: 'pics' });
   const [prov, setProv] = useState<{ id: string; ok: boolean; model: string | null }[]>([]);
   useEffect(() => { get<{ providers: { id: string; ok: boolean; model: string | null }[] }>('/api/env/options').then((o) => setProv(o.providers)).catch(() => setProv([])); }, []);
   const aiNow = prov.find((x) => x.id === ai);
@@ -272,13 +275,32 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
           <Stack gap="sm" p="sm">
             <div><div className="panel-title">{m.stem}</div>
               <div className="field-note">{t(CAT_KEY[m.category] || m.category)} · {st.engine === 'hunyuan' ? 'Hunyuan3D' : st.engine === 'trellis' ? 'TRELLIS.2' : 'SF3D'}</div></div>
+            <Group gap={4} className="imp-steps">{IMP_STEPS.map(([id, key], i) => (
+              <Button key={id} size="compact-sm" variant={step === id ? 'filled' : 'default'} onClick={() => setStep(id)}
+                style={{ flex: '1 1 auto' }}>{`${i + 1}. ${t(key)}`}</Button>))}</Group>
 
-            <div className="imp-block">
+            {step === 'uv' && <div className="imp-block">
+              <div className="imp-head">{t('web.imp_step_uv')}</div>
+              <div className="field-note">{t('web.imp_step_uv_note')}</div>
+              {char ? <Switch label={t('web.imp_uv')} description={t('web.imp_uv_note')} checked={!!opts.uv}
+                onChange={(e) => set('uv', e.currentTarget.checked)} />
+                : <Text size="sm" c="dimmed">{t('web.imp_step_uv_char_only')}</Text>}
+            </div>}
+
+            {step === 'pics' && <div className="imp-block">
               <div className="imp-head">{t('web.imp_pictures')}</div>
               <div className="field-note">{t('web.imp_pictures_note')}</div>
               {VIEWS.map((v) => viewRow(v))}
               {Object.entries(st.codex).filter(([v, c]) => !c.accepted && !st.pictures[v]).length > 0 && (
                 <div className="field-note">{t('web.imp_candidates_note')}</div>)}
+            </div>}
+
+            {step === 'tex' && <div className="imp-block">
+              <div className="imp-head">{t('web.imp_step_tex')}</div>
+              <div className="field-note">{t('web.imp_step_tex_note')}</div>
+              <Tooltip label={t('web.imp_p3_tip')} multiline w={320}>
+                <Button variant="default" leftSection={<IconBrush size={16} />} onClick={openPaint}>
+                  {t('web.imp_p3')}{st?.brush3d ? ` · ${st.brush3d}` : ''}</Button></Tooltip>
               {char && Object.keys(st.pictures).length > 0 && SKINS.map(([v, key]) => (   // the head, the ears, the body laid flat
                 <div key={v} className="imp-view">
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -288,9 +310,10 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                   <Tooltip label={t(`web.imp_${key}_tip`)} multiline w={300}><Button size="compact-xs" variant="default" onClick={() => openPins(v)}
                     leftSection={<IconPin size={14} />}>{t('web.imp_pins')}</Button></Tooltip>
                 </div>))}
-            </div>
+              {char && !Object.keys(st.pictures).length && <Text size="xs" c="dimmed">{t('web.imp_step_tex_need_pics')}</Text>}
+            </div>}
 
-            {missing.length > 0 && st.pictures.front && (
+            {step === 'pics' && missing.length > 0 && st.pictures.front && (
               <div className="imp-block">
                 <div className="imp-head">{t('web.imp_codex')}</div>
                 <div className="field-note">{t('web.imp_codex_note')}</div>
@@ -304,7 +327,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                 <Button variant="default" leftSection={<IconSparkles size={16} />} disabled={!drawNow.length || (!!aiNow && !aiNow.ok)} onClick={runCodex}>{t('web.imp_codex_btn', drawNow.length)}</Button>
               </div>)}
 
-            {char && st.pictures.front && (   // the head close up through an AI
+            {step === 'tex' && char && st.pictures.front && (   // the head close up through an AI
               <div className="imp-block">
                 <div className="imp-head">{t('web.imp_heads')}</div>
                 <div className="field-note">{t('web.imp_heads_note')}</div>
@@ -319,8 +342,11 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                     <Button variant="default" size="compact-sm" onClick={dropHeadStrokes}>{t('web.imp_heads_drop', st.brush3d_head)}</Button></Tooltip>)}
               </div>)}
 
+            {step === 'run' && <>
             <div className="imp-block">
               <div className="imp-head">{t('web.imp_steps')}</div>
+              <div className="field-note">{t('web.imp_step_run_note', Object.keys(st.pictures).length, st.brush3d || 0,
+                t(opts.uv && char ? 'web.imp_step_run_uv_on' : 'web.imp_step_run_uv_off'))}</div>
               <Switch label={t('web.imp_project')} description={t('web.imp_project_note')} checked={opts.project} onChange={(e) => set('project', e.currentTarget.checked)} />
               {char && <Switch label={t('web.imp_mirror')} checked={opts.mirror} disabled={!opts.project} onChange={(e) => set('mirror', e.currentTarget.checked)} />}
               {char && st.pictures.front && (   // the front picture's face fitted by its points (MediaPipe)
@@ -334,8 +360,6 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                   { value: 'pos', label: t('web.imp_sym_left') }, { value: 'neg', label: t('web.imp_sym_right') }]} /></div>
               <Switch label={t('web.imp_relief')} description={st.has_raw ? t('web.imp_relief_note') : t('web.imp_relief_none')} checked={opts.relief && st.has_raw}
                 disabled={!st.has_raw} onChange={(e) => set('relief', e.currentTarget.checked)} />
-              {char && <Switch label={t('web.imp_uv')} description={t('web.imp_uv_note')} checked={!!opts.uv}
-                onChange={(e) => set('uv', e.currentTarget.checked)} />}
               <div><Text size="sm">{t('web.imp_sharp')}</Text><div className="field-note">{t('web.imp_sharp_note')}</div>
                 <Slider size="sm" min={1} max={8} step={0.5} value={opts.sharp} onChange={(x) => set('sharp', x)} disabled={!opts.project} /></div>
               <Switch label={t('web.imp_level')} description={t('web.imp_level_note')} checked={opts.level ?? true} disabled={!opts.project}
@@ -355,6 +379,11 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
             <div className="field-note">{t('web.imp_time_note')}</div>
             {st.improved && <div className="field-note">{t('web.imp_last', st.improved.when, st.improved.seconds?.total ?? '—', st.improved.steps.join(', '))}</div>}
             <Button variant="subtle" color="gray" onClick={() => go({ section: 'models', step: 'check' })}>{t('web.imp_to_check')}</Button>
+            </>}
+            {step !== 'run' && (() => {   // (on to the next step)
+              const i = IMP_STEPS.findIndex(([id]) => id === step), next = IMP_STEPS[i + 1];
+              return next ? <Button variant="light" onClick={() => setStep(next[0])}>{t('web.imp_next', t(next[1]))}</Button> : null;
+            })()}
           </Stack>
         ) : <Text p="md" c="dimmed" size="sm">{t('web.no_drafts')}</Text>}
       </ScrollArea>
