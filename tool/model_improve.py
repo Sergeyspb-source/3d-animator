@@ -1745,9 +1745,12 @@ CODEX_PROMPT = ("The FIRST attached picture is a render of a 3D game model, seen
                 "light grey background, no ground shadow, no text.")
 
 
-def codex_sides(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log=None, opts=None) -> dict:
+def codex_sides(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, log=None, opts=None,
+                provider: str = "codex") -> dict:
     """the model (its pictures projected first, so the render already carries the concept's colours) rendered from each
-    missing side, then repainted by Codex -> state["codex"][view] = {path, accepted: False} for the user to judge"""
+    missing side, then repainted by an AI -> state["codex"][view] = {path, accepted: False} for the user to judge.
+    provider: "codex" (ChatGPT through Codex, the subscription) or "openrouter" (the key's picture model; its answer
+    put back into the render's frame, so the outlines stay where they are)"""
     import refgen as RF
     say = log or (lambda *_: None)
     glb = Path(draft_dir) / f"{stem}.glb"
@@ -1785,9 +1788,15 @@ def codex_sides(cat: str, stem: str, cfg: dict, draft_dir: Path, views: list, lo
         say(f"Codex {v}")
         png = d / f"codex_{v}.png"
         try:
-            RF.codex_image(CODEX_PROMPT.format(side=CODEX_SIDE[v]), [d / f"codex_src_{v}.png", front], png, timeout=900)
+            prompt, srcs = CODEX_PROMPT.format(side=CODEX_SIDE[v]), [d / f"codex_src_{v}.png", front]
+            if provider == "openrouter":
+                RF.openrouter_image(cfg.get("openrouter_key", ""), cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image"),
+                                    prompt, srcs, png, aspect=RF.nearest_ratio(w, h))
+                RF.fit_frame(png, Image.open(srcs[0]).size)   # (the render's own size: the outlines must stay on it)
+            else:
+                RF.codex_image(prompt, srcs, png, timeout=900)
             st.setdefault("codex", {})[v] = {"path": str(png), "render": str(d / f"codex_src_{v}.png"), "accepted": False,
-                                             "seconds": round(time.time() - t, 1)}
+                                             "seconds": round(time.time() - t, 1), "provider": provider}
             out[v] = {"ok": True, "seconds": round(time.time() - t, 1)}
         except Exception as e:  # noqa: BLE001
             out[v] = {"ok": False, "error": str(e)[-300:]}

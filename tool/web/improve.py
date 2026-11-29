@@ -114,14 +114,16 @@ def skin_ai_task(p: dict) -> Task:
 def codex_task(p: dict) -> Task:
     cat, stem = p.get("category") or "", p.get("stem") or ""
     views = [v for v in (p.get("views") or []) if v in MI.VIEWS]
+    provider = "openrouter" if p.get("provider") == "openrouter" else "codex"
 
     def run(task):
         cfg, d = _draft(cat, stem)
         lines = []
         say = _logger(task, lines)
-        r = MI.codex_sides(cat, stem, cfg, d, views, log=say)
+        r = MI.codex_sides(cat, stem, cfg, d, views, log=say, provider=provider)
         return {"category": cat, "stem": stem, "codex": r}
-    return Task("improve_codex", f"ChatGPT · {stem}", run, gpu=False, meta={"category": cat, "stem": stem})
+    return Task("improve_codex", f"{'OpenRouter' if provider == 'openrouter' else 'ChatGPT'} · {stem}", run, gpu=False,
+                meta={"category": cat, "stem": stem})
 
 
 def align(cat: str, stem: str, view: str) -> dict:

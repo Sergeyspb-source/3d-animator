@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, FileButton, Group, ScrollArea, SegmentedControl, Slider, Stack, Switch, Text, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { useLocalStorage } from '@mantine/hooks';
 import { IconPin, IconPhotoUp, IconX, IconCheck, IconArrowBackUp, IconSparkles, IconDownload, IconBrush } from '@tabler/icons-react';
 import { fileUrl, get, live, post, upload, useStore, type ModelInfo } from '../api';
 import { useT } from '../i18n';
@@ -46,6 +47,11 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const [align, setAlign] = useState<AlignData | null>(null);
   const [aligning, setAligning] = useState(false);
   const [draw, setDraw] = useState<string[]>([]);
+  // (who draws the sides: ChatGPT through Codex, or the OpenRouter key's picture model - as Reference has them)
+  const [ai, setAi] = useLocalStorage<string>({ key: 'sf3d.imp_ai', defaultValue: 'codex' });
+  const [prov, setProv] = useState<{ id: string; ok: boolean; model: string | null }[]>([]);
+  useEffect(() => { get<{ providers: { id: string; ok: boolean; model: string | null }[] }>('/api/env/options').then((o) => setProv(o.providers)).catch(() => setProv([])); }, []);
+  const aiNow = prov.find((x) => x.id === ai);
   const pinsUnsaved = useRef<(() => Promise<void>) | null>(null);   // (the pins editor's unsaved work: saved before leaving it)
   const paintDrop = useRef(false);   // («Undo»: the brush on the model closes without saving)
   const savePending = async () => { const f = pinsUnsaved.current; if (f) { pinsUnsaved.current = null; await f(); } };
@@ -113,7 +119,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const skinTools = pinView && pinView.startsWith('skin_') ? (
     <Group gap={4} wrap="nowrap" style={{ marginLeft: 'auto' }}>
       <Tooltip label={t('web.imp_ai_codex_tip')} multiline w={320}>
-        <Button size="compact-xs" variant="default" leftSection={<IconSparkles size={14} />} onClick={aiCodex}>{t('web.imp_ai_codex')}</Button></Tooltip>
+        <Button size="compact-xs" variant="default" leftSection={<IconSparkles size={14} />} onClick={aiCodex}>{t('web.imp_sides_codex')}</Button></Tooltip>
       <Tooltip label={t('web.imp_ai_download_tip')} multiline w={320}>
         <Button size="compact-xs" variant="default" leftSection={<IconDownload size={14} />} onClick={aiDownload}>{t('web.imp_ai_download')}</Button></Tooltip>
       <FileButton accept="image/png,image/jpeg,image/webp" onChange={(f) => f && aiSet(f)}>
@@ -174,7 +180,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   };
   const runCodex = async () => {
     if (!m || !draw.length) return;
-    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/codex', { category: m.category, stem: m.stem, views: draw });
+    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/codex', { category: m.category, stem: m.stem, views: draw, provider: ai });
     notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_codex_queued') : r.log || '' });
   };
   const undo = async () => {
@@ -263,9 +269,14 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
               <div className="imp-block">
                 <div className="imp-head">{t('web.imp_codex')}</div>
                 <div className="field-note">{t('web.imp_codex_note')}</div>
+                <SegmentedControl size="xs" fullWidth value={ai} onChange={setAi} data={[
+                  { value: 'codex', label: t('web.imp_sides_codex') },
+                  { value: 'openrouter', label: t('web.imp_sides_or') }]} />
+                {ai === 'openrouter' && <div className="field-note">{t('web.imp_sides_or_model', prov.find((x) => x.id === 'openrouter')?.model || '')}</div>}
+                {aiNow && !aiNow.ok && <Text size="xs" c="yellow.5">{t('web.imp_sides_missing', ai === 'codex' ? 'ChatGPT (Codex)' : 'OpenRouter')}</Text>}
                 <Group gap="sm">{missing.map((v) => <Checkbox key={v} size="xs" label={t(VIEW_KEY[v])} checked={draw.includes(v)}
                   onChange={(e) => setDraw((d) => (e.currentTarget.checked ? [...d, v] : d.filter((x) => x !== v)))} />)}</Group>
-                <Button variant="default" leftSection={<IconSparkles size={16} />} disabled={!draw.length} onClick={runCodex}>{t('web.imp_codex_btn', draw.length)}</Button>
+                <Button variant="default" leftSection={<IconSparkles size={16} />} disabled={!draw.length || (!!aiNow && !aiNow.ok)} onClick={runCodex}>{t('web.imp_codex_btn', draw.length)}</Button>
               </div>)}
 
             <div className="imp-block">
