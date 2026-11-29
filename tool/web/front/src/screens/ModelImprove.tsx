@@ -47,6 +47,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const [aligning, setAligning] = useState(false);
   const [draw, setDraw] = useState<string[]>([]);
   const pinsUnsaved = useRef<(() => Promise<void>) | null>(null);   // (the pins editor's unsaved work: saved before leaving it)
+  const paintDrop = useRef(false);   // («Undo»: the brush on the model closes without saving)
   const savePending = async () => { const f = pinsUnsaved.current; if (f) { pinsUnsaved.current = null; await f(); } };
   // the brush on the model (3D): its strokes read when it opens, saved through «Save», on the way back, before «Improve»
   const openPaint = async () => {
@@ -54,6 +55,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     await savePending();
     const r = await get<{ strokes: Stroke3D[] }>(`/api/models/improve/brush3d?category=${encodeURIComponent(m.category)}&stem=${encodeURIComponent(m.stem)}`);
     setPinView(null); setAlign(null); setLook('after');
+    paintDrop.current = false;
     setPaint(r.strokes || []);
   };
   const savePaint = async (strokes: Stroke3D[]) => {
@@ -177,6 +179,9 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   };
   const undo = async () => {
     if (!m) return;
+    // (the model as it was before «Improve» - and the strokes on the model go too, the open brush's unsaved ones as well)
+    if ((paint || st?.brush3d) && !window.confirm(t('web.imp_undo_ask'))) return;
+    if (paint) { paintDrop.current = true; pinsUnsaved.current = null; setPaint(null); }
     const r = await post<Status & { ok: boolean }>('/api/models/improve/undo', { category: m.category, stem: m.stem });
     setSt(r); loadList();
     notifications.show({ color: r.ok ? 'gray' : 'red', message: t(r.ok ? 'web.imp_undone' : 'web.imp_nothing_to_undo') });
@@ -193,7 +198,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
       </div>
       <div className="stage">
         {paint && m ? <ModelPaint key={`${sel}/paint`} url={fileUrl(m.glb, m.time)} strokes={paint} pending={pinsUnsaved}
-          onSave={savePaint} onClose={() => setPaint(null)} /> : pinView ? (align ? <PinEditor key={`${sel}/${pinView}`} data={align} onSave={savePins} onMark3d={moveMark3d} pending={pinsUnsaved} tools={skinTools} onClose={() => { setPinView(null); setAlign(null); }} />
+          onSave={savePaint} onClose={() => setPaint(null)} drop={paintDrop} /> : pinView ? (align ? <PinEditor key={`${sel}/${pinView}`} data={align} onSave={savePins} onMark3d={moveMark3d} pending={pinsUnsaved} tools={skinTools} onClose={() => { setPinView(null); setAlign(null); }} />
           : <div className="stage-wait"><Text c="dimmed" size="sm">{aligning ? t('web.imp_fitting') : ''}</Text></div>) : (
           <>
             <Viewer3D url={m ? fileUrl(look === 'before' && st?.before ? st.before : m.glb, m.time) : null} empty={t('web.check_empty')} />

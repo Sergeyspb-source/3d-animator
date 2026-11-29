@@ -103,9 +103,10 @@ varying float vBlendS;
 #endif`);
 };
 
-export default function ModelPaint({ url, strokes: initial, onSave, onClose, pending }: {
+export default function ModelPaint({ url, strokes: initial, onSave, onClose, pending, drop }: {
   url: string; strokes: Stroke3D[]; onSave: (s: Stroke3D[]) => Promise<void> | void; onClose: () => void;
   pending?: React.MutableRefObject<(() => Promise<void>) | null>;
+  drop?: React.MutableRefObject<boolean>;   // (set by the screen: close without saving - «Undo» drops the strokes)
 }) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
@@ -730,9 +731,18 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
   const saveNow = useRef(save); saveNow.current = save;
   const dirtyNow = useRef(false); dirtyNow.current = dirty;
   useEffect(() => { if (pending) pending.current = dirty ? () => saveNow.current() : null; }, [dirty, strokes]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { if (pending) pending.current = null; if (dirtyNow.current) Promise.resolve(saveNow.current()).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const discarding = useRef(false);   // (left without saving: the strokes since the last save are dropped)
+  useEffect(() => () => { if (pending) pending.current = null; if (dirtyNow.current && !discarding.current && !drop?.current) Promise.resolve(saveNow.current()).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const back = async () => { if (dirty) await save(); onClose(); };
   const count = useMemo(() => strokes.length, [strokes]);
+  // «clear all»: every stroke gone in one step (undo brings them back); «leave without saving»: back to the last save
+  const clearAll = () => { if (!strokes.length) return; step(strokes); setStrokes([]); rebuild([]); setDirty(true); };
+  const discard = () => {
+    if (dirty && !window.confirm(t('web.imp_p3_discard_ask'))) return;
+    discarding.current = true;
+    if (pending) pending.current = null;
+    onClose();
+  };
 
   return (
     <div className="pin-editor">
@@ -756,6 +766,10 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
           <Checkbox size="xs" label={t('web.imp_br_heal')} checked={heal} onChange={(e) => setHeal(e.currentTarget.checked)} /></Tooltip>}
         {tool === 'clone' && <Text size="xs" c={csrc ? 'dimmed' : 'yellow'}>{t(csrc ? 'web.imp_br_src_set' : 'web.imp_br_need_src')}</Text>}
         <UndoButtons can={[undo.current.length > 0, redo.current.length > 0]} onStep={histStep} />
+        <Tooltip label={t('web.imp_p3_clear_tip')} multiline w={280}>
+          <Button size="compact-sm" variant="default" onClick={clearAll} disabled={!count}>{t('web.imp_p3_clear')}</Button></Tooltip>
+        <Tooltip label={t('web.imp_p3_discard_tip')} multiline w={280}>
+          <Button size="compact-sm" variant="default" onClick={discard} disabled={!dirty}>{t('web.imp_p3_discard')}</Button></Tooltip>
         <div style={{ flex: 1 }} />
         <Text size="xs" c="dimmed">{t('web.imp_br_count', count)}</Text>
         <Tooltip label={t('web.imp_p3_save_tip')} multiline w={280}>

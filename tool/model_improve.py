@@ -1713,6 +1713,11 @@ def undo(cat: str, stem: str, cfg: dict, draft_dir: Path) -> bool:
         return False
     glb = Path(draft_dir) / f"{stem}.glb"
     shutil.copy2(base, glb)
+    st = load_state(d)   # (the strokes on the model go too - kept aside in the state, not lost)
+    if st.get("brush3d"):
+        st["brush3d_undone"] = st["brush3d"]
+        st["brush3d"] = []
+        save_state(d, st)
     info_p = Path(draft_dir) / f"{stem}.json"
     if info_p.exists():
         info = json.loads(info_p.read_text(encoding="utf-8"))

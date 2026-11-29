@@ -3705,5 +3705,11 @@
  "web.or_group_pictures": "By text and picture - views, own picture ({})",
  "web.or_group_text": "By text only ({})",
  "web.or_takes_pictures": "Takes pictures: good for the back and side views and for your own picture",
- "web.or_text_only": "Text only: draws from the description; views from the front picture and your own picture do not work with it"
+ "web.or_text_only": "Text only: draws from the description; views from the front picture and your own picture do not work with it",
+ "web.imp_p3_clear": "Clear all",
+ "web.imp_p3_clear_tip": "Remove every stroke on the model in one step; undo brings them back",
+ "web.imp_p3_discard": "Leave without saving",
+ "web.imp_p3_discard_tip": "Close the brush on the model and drop the strokes made since the last save",
+ "web.imp_p3_discard_ask": "Drop the unsaved strokes and leave?",
+ "web.imp_undo_ask": "Bring the model back as it was before «Improve» and remove all strokes on the model (the open brush's unsaved ones too)?"
 }
