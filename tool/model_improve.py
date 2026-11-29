@@ -791,33 +791,19 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
             on = mm > 0
             final[on] = final[on] * (1 - mm[on, None]) + (lowF[on] + hi[on]) * mm[on, None]
             info.setdefault("ai", []).append(view_)
-    if only is not None and len(only) > 4 and (only[4] > 0).any():
-        final = blend_membrane(M, Tx, final, only[4])
-        info["blend"] = int((only[4] > 0).sum())
     if only is not None and len(only) > 5 and only[5]:   # (the stamp: the skin there copied as it is)
         final = clone_apply(final, pos0, nrm0, only[5])
         info["clone"] = int(sum(len(c[0]) for c in only[5]))
+    if only is not None and len(only) > 4 and (only[4] > 0).any():   # (after the stamp: a stamp's tone fitted to the
+        final = blend_membrane(M, Tx, final, only[4])                 # skin round it, «blend» over a stamped patch)
+        info["blend"] = int((only[4] > 0).sum())
+    if only is not None and (only[3] > 0).any():   # («tone from here»: that colour, the skin's own pattern kept on it)
+        final = tone_apply(M, Tx, final, only[2], only[3])
+        info["tone"] = int((only[3] > 0).sum())
     img = np.zeros((R * R, 3), np.uint8)
     img[Tx["idx"]] = rgb(final)
     mask = np.zeros(R * R, bool); mask[Tx["idx"]] = True
     filled = grow_fill(img.reshape(R, R, 3), mask.reshape(R, R))
-    if only is not None and (only[3] > 0).any():
-        # «tone from here»: that colour, with only the texture's finest detail kept (pores, flecks: a 1.5 px blur at
-        # 2048 taken out) and that clipped to +-10 levels - a scratch, a streak, an ear's imprint goes under the tone
-        from scipy.ndimage import gaussian_filter
-        ts = only[3]
-        on = ts > 0
-        f = filled.astype(np.float32)
-        sg = 1.5 * R / 2048
-        det = (f - np.stack([gaussian_filter(f[..., c], sg) for c in range(3)], -1)).reshape(-1, 3)
-        k = Tx["idx"][on]
-        cur = f.reshape(-1, 3)[k]
-        new = only[2][on] + np.clip(det[k], -10, 10)   # (pores stay; a scratch or a streak is clipped away)
-        buf = f.reshape(-1, 3).copy()
-        buf[k] = cur * (1 - ts[on, None]) + new * ts[on, None]
-        img = buf.clip(0, 255).astype(np.uint8)
-        filled = grow_fill(img.reshape(R, R, 3), mask.reshape(R, R))
-        info["tone"] = int(on.sum())
     images = {M["base_img"]: Image.fromarray(filled)}
     if M["mr"] is not None and mr_smooth:
         # the generator's metal/roughness map follows ITS painted features (TRELLIS: glossy wet eyes where it drew
@@ -2783,8 +2769,9 @@ def set_brush(cat: str, stem: str, cfg: dict, view: str, strokes: list) -> dict:
 # ------------------------------------------------------------------ the brush on the model itself
 # Strokes painted on the model in 3D (st["brush3d"]: [{"kind": "only", "view": ..., "pts": [[x, y, z, r], ...]},
 # {"kind": "tone", "rgb": [r, g, b], "pts": ...}, {"kind": "blend", "pts": ...}, {"kind": "clone", "pts": ...,
-# "src": [[x, y, z, nx, ny, nz, dab nx, ny, nz], ...]} - the stamp, the skin at the source copied as it is, its
-# directions on the surface carried from the dab to the source] in the model's own coordinates, as model_improve.load reads it and the
+# "src": [[x, y, z, nx, ny, nz, dab nx, ny, nz], ...], "heal": true} - the stamp, the skin at the source copied as it
+# is, its directions on the surface carried from the dab to the source; «heal»: its tone then fitted to the skin round
+# the stroke, «blend» laid under it - the patch's pattern on the place's own tone] in the model's own coordinates, as model_improve.load reads it and the
 # viewer shows it): the same «only this picture» and «tone from here» as on the skins, a texel taking a stroke when it
 # lies within r of one of its points (a soft edge over the outer third; a later stroke wins). No skin needed: they work
 # the same on the head, the ears, the body and across the skins' seams.
@@ -2941,16 +2928,52 @@ def unshade_glb(src_glb, out_glb, strength=1.0, log=None) -> dict:
             "beta": [round(float(b_), 3) for b_ in beta[:10]]}
 
 
-def blend_membrane(M, Tx, final, bs):
-    """«blend»: under the strokes the colour's slow part (the texture blurred over 0.4 % of the height) is replaced by a
-    membrane stretched from the colours just outside the strokes (Laplace on the mesh's vertices), its detail (pores,
-    flecks) kept: a seam between two pictures becomes a gradient from one side's colour to the other's, lightening or
-    darkening the skin there - nothing is averaged into a band, and the strokes' edges meet the skin round them as is"""
+def skin_bands(M, Tx, final, on, small=0.004, big=0.015):
+    """the texture's colour (Lab) in three bands over the mesh: broad (blurred over 1.5 % of the height), middle (its
+    mottling: blurred over 0.4 % minus the broad) and fine (pores, flecks: the rest); the middle and the fine bands
+    with their big jumps softly pressed (tanh, 2.5 times their typical size where `on`) - a seam, a streak, a
+    scratch, an ear's imprint goes down to the size of the skin's own pattern -> (broad, middle pressed, fine pressed,
+    the 0.4 % blur)"""
+    n = len(final)
+    Ls = smooth_weighted(M, Tx, final, np.ones(n), small)
+    Lb = smooth_weighted(M, Tx, final, np.ones(n), big)
+    mid, fine = Ls - Lb, final - Ls
+    out = []
+    for x, lo in ((mid, 2.0), (fine, 1.0)):
+        tau = np.maximum(lo, 2.5 * np.median(np.abs(x[on]), axis=0)) if on.any() else np.full(3, lo)
+        out.append(tau * np.tanh(x / tau))
+    return Lb, out[0], out[1], Ls
+
+
+def tone_apply(M, Tx, final, trgb, ts):
+    """«tone from here»: under the strokes the skin's broad colour becomes the tone (by the stroke's strength, soft at
+    its edge) and its own pattern stays on it - the mottling and the pores (skin_bands: their big jumps pressed, so a
+    scratch, a streak or an ear's imprint goes under the tone) - not a flat coat of paint"""
+    on = ts > 0
+    _, mid_c, fine_c, _ = skin_bands(M, Tx, final, on)
+    out = final.copy()
+    tl = lab(np.nan_to_num(trgb[on]).clip(0, 255))
+    out[on] = final[on] * (1 - ts[on, None]) + (tl + mid_c[on] + fine_c[on]) * ts[on, None]
+    return out
+
+
+def blend_membrane(M, Tx, final, bs, small=0.004, big=0.015):
+    """«blend»: under the strokes the colour's broad part (the texture blurred over 1.5 % of the height) is replaced by a
+    membrane stretched from the colours just outside the strokes (Laplace on the mesh's vertices); the skin's detail
+    stays in two bands - the fine one (pores, flecks: finer than 0.4 %) as it is, the middle one (its mottling, the
+    shades of the skin up to 1.5 %) too, only its big jumps (a seam between two pictures, a streak) softly pressed down
+    (to 2.5 times its typical size there, tanh): a seam becomes a gradient from one side's colour to the other's, the
+    skin lightened or darkened there, and it does not look painted over"""
     import scipy.sparse as sp_
     from scipy.sparse.linalg import spsolve
     n = len(final)
-    L = smooth_weighted(M, Tx, final, np.ones(n), 0.004)
-    Lv, known, tri = vertex_field(M, Tx, L, np.ones(n), thresh=1e-6)
+    on = bs > 0
+    Ls = smooth_weighted(M, Tx, final, np.ones(n), small)
+    Lb = smooth_weighted(M, Tx, final, np.ones(n), big)
+    mid = Ls - Lb
+    tau = np.maximum(2.0, 2.5 * np.median(np.abs(mid[on]), axis=0)) if on.any() else np.full(3, 2.0)
+    mid_c = tau * np.tanh(mid / tau)
+    Lv, known, tri = vertex_field(M, Tx, Lb, np.ones(n), thresh=1e-6)
     bv, _, _ = vertex_field(M, Tx, bs[:, None].astype(np.float64), np.ones(n), thresh=1e-6)
     k = len(Lv)
     reg = (bv[:, 0] > 1e-3) & known
@@ -2964,7 +2987,6 @@ def blend_membrane(M, Tx, final, bs):
     A = sp_.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(k, k)).tocsr()
     A.data[:] = 1
     ri = np.nonzero(reg)[0]
-    pos = -np.ones(k, np.int64); pos[ri] = np.arange(len(ri))
     Arr = A[ri][:, ri]
     deg = np.asarray(A[ri].sum(1)).ravel()
     Arb = A[ri][:, ~reg]
@@ -2975,12 +2997,10 @@ def blend_membrane(M, Tx, final, bs):
     H = np.stack([spsolve(Lsys.tocsc(), rhs[:, c] + np.where(has_b, 0.0, 1e-6 * Lv[ri, c])) for c in range(3)], 1)
     Hv = Lv.copy(); Hv[ri] = H
     Ht = (Hv[tri] * Tx["bary"][..., None]).sum(1)
-    on = bs > 0
     out = final.copy()
-    out[on] = final[on] + (Ht[on] - L[on]) * bs[on, None]
+    # (the broad part from the membrane, the middle band with its jumps pressed, the fine band as it is)
+    out[on] = final[on] + (Ht[on] + mid_c[on] - Ls[on]) * bs[on, None]
     return out
-
-
 
 
 def brush3d_apply(pos0, strokes, prev=None):
@@ -3004,6 +3024,8 @@ def brush3d_apply(pos0, strokes, prev=None):
                 c_ = clone_texels(pos0, tree, pts, src)
                 if c_ is not None:
                     clones.append(c_)
+                    if s.get("heal"):   # (its tone fitted to the skin round the stroke: «blend» under it)
+                        blend[c_[0]] = np.maximum(blend[c_[0]], c_[1])
             continue
         code = VCODE.get(s.get("view")) if s.get("kind") == "only" else None
         col = np.asarray(s["rgb"], np.float32) if s.get("kind") == "tone" and s.get("rgb") else None
@@ -3109,7 +3131,7 @@ def set_brush3d(cat: str, stem: str, cfg: dict, strokes: list) -> dict:
         elif s.get("kind") == "clone":
             src = [[round(float(v), 5) for v in q[:9]] for q in (s.get("src") or [])[:5000] if len(q) >= 9]
             if len(src) == len(pts):
-                keep.append({"kind": "clone", "pts": pts, "src": src})
+                keep.append({"kind": "clone", "pts": pts, "src": src, **({"heal": True} if s.get("heal") else {})})
     st["brush3d"] = keep
     save_state(d, st)
     return st

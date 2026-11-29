@@ -26,8 +26,9 @@ import { useT } from '../i18n';
 import UndoButtons from './UndoButtons';
 
 // (a stamp's point keeps its source: [x, y, z, the source's normal, the point's own normal] - model_improve.clone_texels)
+// (heal: the stamp's tone fitted to the skin round the stroke - «blend» laid under it)
 export interface Stroke3D { kind: 'only' | 'tone' | 'blend' | 'clone'; view?: string; rgb?: [number, number, number]; pts: [number, number, number, number][];
-  src?: number[][] }
+  src?: number[][]; heal?: boolean }
 type Tool = 'front' | 'side' | 'back' | 'tone' | 'blend' | 'clone' | 'erase';
 type V3 = [number, number, number];
 // a surface point's own directions (across, up) on its tangent plane: the world's up laid on it (its forward where the
@@ -57,24 +58,22 @@ interface Mesh { obj: THREE.Mesh; pos: Float32Array; uv: Float32Array | null; lo
   sid: Int32Array; t0: Float32Array; s0: Float32Array; kmax: Float32Array;
   // (the stamp: its layer over the texture; the triangles round each welded vertex and the vertices' normals, to find a
   // point's place on the surface)
-  ov: Layer | null; tri: ArrayLike<number>; vtStart: Int32Array; vtList: Int32Array; nrm: Float32Array }
-// the stamp's layer over a texture: the copied skin (RGBA: how much), the texture's own pixels to copy from, and per
-// pixel the stroke that last laid it with what was there before that stroke and its strength so far - a stroke over
-// another goes over it softly, as model_improve.clone_apply lays them
+  ov: Layer | null; tri: ArrayLike<number>; vtStart: Int32Array; vtList: Int32Array; nrm: Float32Array;
+  lowW?: Float32Array; broad?: Float32Array; toneMidA: THREE.BufferAttribute }
+// the texture as the strokes make it (the stamp's skin laid in, mip levels for «blend» and «tone»), the texture's own
+// pixels to copy from, and per pixel the stroke that last laid it with what was there before that stroke and its
+// strength so far - a stroke over another goes over it softly, as model_improve.clone_apply lays them
 interface Layer { tex: THREE.DataTexture; data: Uint8Array; w: number; h: number; orig: Uint8ClampedArray;
   touched: Map<number, number[]> }
-// (an empty layer holds the texture's own colours at strength 0: the filtering between a laid pixel and a bare one
-// goes towards the skin there, not towards black)
-const clearLayer = (L: Layer) => {
-  L.data.set(L.orig);
-  for (let i = 3; i < L.data.length; i += 4) L.data[i] = 0;
-  L.touched.clear(); L.tex.needsUpdate = true;
-};
+const clearLayer = (L: Layer) => { L.data.set(L.orig); L.touched.clear(); L.tex.needsUpdate = true; };
 
-// the material's shader: «tone from here» per pixel - the tone (linear) plus the texture's finest detail
+// the material's shader: «tone from here» per pixel - the tone (linear) plus the skin's own pattern (its mottling per
+// vertex, its pores per pixel, their big jumps pressed: model_improve.tone_apply)
 const toneShader = (clone: THREE.Texture) => (sh: any) => {
   sh.vertexShader = `attribute vec3 aTone;
 attribute float aToneS;
+attribute vec3 aToneMid;
+varying vec3 vToneMid;
 attribute vec3 aBlend;
 attribute float aBlendS;
 varying vec3 vTone;
@@ -82,22 +81,24 @@ varying float vToneS;
 varying vec3 vBlend;
 varying float vBlendS;
 ` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-  vTone = aTone; vToneS = aToneS; vBlend = aBlend; vBlendS = aBlendS;`);
+  vTone = aTone; vToneS = aToneS; vBlend = aBlend; vBlendS = aBlendS; vToneMid = aToneMid;`);
   sh.uniforms.cloneMap = { value: clone };
   sh.fragmentShader = `uniform sampler2D cloneMap;
+varying vec3 vToneMid;
 varying vec3 vTone;
 varying float vToneS;
 varying vec3 vBlend;
 varying float vBlendS;
 ` + sh.fragmentShader.replace('#include <map_fragment>', `
 #ifdef USE_MAP
-  vec4 sampledDiffuseColor = texture2D( map, vMapUv );
-  vec3 lowC = textureLod( map, vMapUv, 1.5 ).rgb;
-  vec3 base = max( sampledDiffuseColor.rgb + ( vBlend - textureLod( map, vMapUv, 2.0 ).rgb ) * clamp( vBlendS, 0.0, 1.0 ), 0.0 );
-  vec4 ov = texture2D( cloneMap, vMapUv );   // (the stamp: its own layer, the copied skin and how much)
-  base = mix( base, ov.rgb, ov.a );
+  // (the texture as the stamp's strokes made it - then «blend» over it, then the tone, as «Improve» lays them)
+  vec4 sampledDiffuseColor = texture2D( cloneMap, vMapUv );
+  vec3 lowC = textureLod( cloneMap, vMapUv, 1.5 ).rgb;
+  vec3 base = max( sampledDiffuseColor.rgb + ( vBlend - textureLod( cloneMap, vMapUv, 2.0 ).rgb ) * clamp( vBlendS, 0.0, 1.0 ), 0.0 );
   vec3 tone = vTone / max( vToneS, 1e-4 );   // (premultiplied: a stroke's edge fades into the texture, not into black)
-  vec3 tc = mix( base, max( tone + clamp( sampledDiffuseColor.rgb - lowC, -0.03, 0.03 ), 0.0 ), clamp( vToneS, 0.0, 1.0 ) );
+  // (the tone keeps the skin's own pattern: its mottling per vertex and its pores per pixel, their big jumps pressed)
+  vec3 fineT = 0.03 * tanh( ( sampledDiffuseColor.rgb - lowC ) / 0.03 );
+  vec3 tc = mix( base, max( tone + vToneMid + fineT, 0.0 ), clamp( vToneS, 0.0, 1.0 ) );
   diffuseColor *= vec4( tc, sampledDiffuseColor.a );
 #endif`);
 };
@@ -115,6 +116,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
   const [sym, setSym] = useState(true);
   const [tone, setTone] = useState<[number, number, number] | null>(null);
   const [csrc, setCsrc] = useState<number[] | null>(null);   // (the stamp's source: [x, y, z, its normal])
+  const [heal, setHeal] = useState(true);   // (the stamp's tone fitted to the skin round it)
   const [unlit, setUnlit] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -189,7 +191,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
         const data = new Uint8Array(4 * w * h);
         const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
         tex.colorSpace = map.colorSpace; tex.flipY = map.flipY;
-        tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+        tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
         tex.needsUpdate = true;
         const L: Layer = { tex, data, w, h, orig: x.getImageData(0, 0, w, h).data, touched: new Map() };
         clearLayer(L);
@@ -239,6 +241,8 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
         geo.setAttribute('color', col);
         const toneA = new THREE.BufferAttribute(new Float32Array(3 * n), 3), toneSA = new THREE.BufferAttribute(new Float32Array(n), 1);
         geo.setAttribute('aTone', toneA); geo.setAttribute('aToneS', toneSA);
+        const toneMidA = new THREE.BufferAttribute(new Float32Array(3 * n), 3);
+        geo.setAttribute('aToneMid', toneMidA);
         // (blend: off the strokes each vertex holds the texture's own blurred colour, so a stroke's edge fades into it)
         const blendA = new THREE.BufferAttribute(low.slice(), 3), blendSA = new THREE.BufferAttribute(new Float32Array(n), 1);
         geo.setAttribute('aBlend', blendA); geo.setAttribute('aBlendS', blendSA);
@@ -275,7 +279,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
           }
         }
         meshes.push({ obj: o, pos, uv, low, col, toneA, toneSA, blendA, blendSA, weld, nbr, lit: mat, flat,
-          ov, tri, vtStart, vtList, nrm,
+          ov, tri, vtStart, vtList, nrm, toneMidA,
           onlyC: new Int8Array(n).fill(-1), onlyS: new Float32Array(n),
           tone: new Float32Array(3 * n).fill(NaN), toneS: new Float32Array(n),
           sid: new Int32Array(n).fill(-1), t0: new Float32Array(3 * n), s0: new Float32Array(n), kmax: new Float32Array(n) });
@@ -419,9 +423,13 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
           const den = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2); if (Math.abs(den) < 1e-12) return;
           const bx0 = Math.max(0, Math.floor(Math.min(x0, x1, x2))), bx1 = Math.min(W - 1, Math.ceil(Math.max(x0, x1, x2)));
           const by0 = Math.max(0, Math.floor(Math.min(y0, y1, y2))), by1 = Math.min(H - 1, Math.ceil(Math.max(y0, y1, y2)));
-          for (let py = by0; py <= by1; py++) for (let px = bx0; px <= bx1; px++) {
+          // (a pixel within 1.5 px of the triangle is laid too: the filtering at a piece's border reads no bare texture)
+          const ad = Math.abs(den), g0 = 1.5 * Math.hypot(x1 - x2, y1 - y2) / ad, g1 = 1.5 * Math.hypot(x2 - x0, y2 - y0) / ad,
+            g2 = 1.5 * Math.hypot(x0 - x1, y0 - y1) / ad;
+          const ex0 = Math.max(0, bx0 - 2), ex1 = Math.min(W - 1, bx1 + 2), ey0 = Math.max(0, by0 - 2), ey1 = Math.min(H - 1, by1 + 2);
+          for (let py = ey0; py <= ey1; py++) for (let px = ex0; px <= ex1; px++) {
             const l0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / den, l1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / den, l2 = 1 - l0 - l1;
-            if (l0 < -0.02 || l1 < -0.02 || l2 < -0.02) continue;
+            if (l0 < -g0 || l1 < -g1 || l2 < -g2) continue;
             const qx = l0 * P[3 * i0] + l1 * P[3 * i1] + l2 * P[3 * i2], qy = l0 * P[3 * i0 + 1] + l1 * P[3 * i1 + 1] + l2 * P[3 * i2 + 1],
               qz = l0 * P[3 * i0 + 2] + l1 * P[3 * i1 + 2] + l2 * P[3 * i2 + 2];
             const k = kOf(Math.hypot(qx - x, qy - y, qz - z)); if (k <= 0) continue;
@@ -447,17 +455,17 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
             }
             const sx = Math.min(W - 1, Math.max(0, Math.floor(su * W))), sy = Math.min(H - 1, Math.max(0, Math.floor(sv_ * H)));
             const o4 = 4 * (sy * W + sx), k4 = 4 * key;
-            if (!st_ || st_[0] !== sid) { st_ = [sid, L.data[k4], L.data[k4 + 1], L.data[k4 + 2], L.data[k4 + 3] / 255, 0]; L.touched.set(key, st_); }
+            if (!st_ || st_[0] !== sid) { st_ = [sid, L.data[k4], L.data[k4 + 1], L.data[k4 + 2], 0, 0]; L.touched.set(key, st_); }
             st_[5] = k;
             // (over what the strokes before this one laid there: by this stroke's strength)
-            const A0 = st_[4], A1 = 1 - (1 - A0) * (1 - k);
-            for (let c = 0; c < 3; c++) L.data[k4 + c] = Math.round((st_[1 + c] * A0 * (1 - k) + L.orig[o4 + c] * k) / Math.max(A1, 1e-6));
-            L.data[k4 + 3] = Math.round(A1 * 255);
+            for (let c = 0; c < 3; c++) L.data[k4 + c] = Math.round(st_[1 + c] * (1 - k) + L.orig[o4 + c] * k);
           }
         });
         done.add(L);
       });
       done.forEach((L) => { L.tex.needsUpdate = true; });
+      if (s.heal) near(x, y, z, r, (m, i, k) => { m.blendSA.setX(i, Math.max(m.blendSA.getX(i), k)); });   // («blend» under it)
+      for (const m of ctx.current.meshes as Mesh[]) m.blendSA.needsUpdate = true;
       return;
     }
     const code = s.kind === 'only' ? VCODE[s.view || ''] ?? -1 : -1;
@@ -487,20 +495,52 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
       m.col.needsUpdate = true; m.toneA.needsUpdate = true; m.toneSA.needsUpdate = true; m.blendA.needsUpdate = true; m.blendSA.needsUpdate = true;
     }
   };
-  // «blend»: per mesh, over the welded vertices under the strokes, the membrane from the blurred colours just outside
+  // «blend»: per mesh, over the welded vertices under the strokes, the membrane from the broad colours just outside
+  // (the texture's blurred colour smoothed over the mesh to 1.5 % of the height) plus the skin's middle band (the
+  // blurred colour minus the broad one: its mottling) with its big jumps pressed (tanh, 2.5 times its typical size
+  // there) - as model_improve.blend_membrane; the shader adds the finest detail per pixel
+  const broadOf = (m: Mesh) => {
+    const nw = m.nbr.length, n = m.weld.length;
+    if (m.broad && m.broad.length === 3 * nw) return m.broad;
+    const L = new Float32Array(3 * nw), cnt = new Float32Array(nw), P = new Float32Array(3 * nw);
+    for (let i = 0; i < n; i++) {
+      const w = m.weld[i];
+      L[3 * w] += m.low[3 * i]; L[3 * w + 1] += m.low[3 * i + 1]; L[3 * w + 2] += m.low[3 * i + 2]; cnt[w] += 1;
+      P[3 * w] = m.pos[3 * i]; P[3 * w + 1] = m.pos[3 * i + 1]; P[3 * w + 2] = m.pos[3 * i + 2];
+    }
+    for (let w = 0; w < nw; w++) if (cnt[w]) { L[3 * w] /= cnt[w]; L[3 * w + 1] /= cnt[w]; L[3 * w + 2] /= cnt[w]; }
+    let el = 0, ec = 0;   // (the mean edge: how many smoothing passes make 1.5 % of the height)
+    for (let w = 0; w < nw; w += 7) for (const u of m.nbr[w]) { el += Math.hypot(P[3 * w] - P[3 * u], P[3 * w + 1] - P[3 * u + 1], P[3 * w + 2] - P[3 * u + 2]); ec++; }
+    el = ec ? el / ec : 0.01;
+    const iters = Math.max(2, Math.min(80, Math.round(((0.015 * height.current) / Math.max(el, 1e-6)) ** 2)));
+    let a = L.slice(), b = new Float32Array(3 * nw);
+    for (let it = 0; it < iters; it++) {
+      for (let w = 0; w < nw; w++) {
+        const nb = m.nbr[w];
+        let r = a[3 * w], g = a[3 * w + 1], bl = a[3 * w + 2];
+        for (let j = 0; j < nb.length; j++) { const u = nb[j]; r += a[3 * u]; g += a[3 * u + 1]; bl += a[3 * u + 2]; }
+        const k = nb.length + 1; b[3 * w] = r / k; b[3 * w + 1] = g / k; b[3 * w + 2] = bl / k;
+      }
+      [a, b] = [b, a];
+    }
+    m.lowW = L; m.broad = a;
+    return a;
+  };
   const solveBlend = () => {
     for (const m of (ctx.current?.meshes || []) as Mesh[]) {
       const nw = m.nbr.length, n = m.weld.length;
-      const L = new Float32Array(3 * nw), cnt = new Float32Array(nw), inR = new Uint8Array(nw);
-      for (let i = 0; i < n; i++) {
-        const w = m.weld[i];
-        L[3 * w] += m.low[3 * i]; L[3 * w + 1] += m.low[3 * i + 1]; L[3 * w + 2] += m.low[3 * i + 2]; cnt[w] += 1;
-        if (m.blendSA.getX(i) > 0) inR[w] = 1;
-      }
-      for (let w = 0; w < nw; w++) if (cnt[w]) { L[3 * w] /= cnt[w]; L[3 * w + 1] /= cnt[w]; L[3 * w + 2] /= cnt[w]; }
+      const Lb = broadOf(m), Ls = m.lowW!;
+      const inR = new Uint8Array(nw);
+      for (let i = 0; i < n; i++) if (m.blendSA.getX(i) > 0) inR[m.weld[i]] = 1;
       const reg: number[] = [];
       for (let w = 0; w < nw; w++) if (inR[w]) reg.push(w);
       if (!reg.length) continue;
+      // (the middle band's typical size under the strokes, per colour: its jumps pressed to 2.5 times that)
+      const tau = [0, 1, 2].map((c) => {
+        const v = reg.map((w) => Math.abs(Ls[3 * w + c] - Lb[3 * w + c])).sort((x, y) => x - y);
+        return Math.max(0.006, 2.5 * v[Math.floor(v.length / 2)]);
+      });
+      const L = Lb;
       const h = L.slice();
       for (let it = 0; it < 400; it++) {
         for (const w of reg) {
@@ -510,11 +550,32 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
           h[3 * w] = a / nb.length; h[3 * w + 1] = b / nb.length; h[3 * w + 2] = c / nb.length;
         }
       }
+      const mid = (w: number, c: number) => { const x = Ls[3 * w + c] - Lb[3 * w + c]; return tau[c] * Math.tanh(x / tau[c]); };
       for (let i = 0; i < n; i++) {
         const w = m.weld[i];
-        if (inR[w]) m.blendA.setXYZ(i, h[3 * w], h[3 * w + 1], h[3 * w + 2]);
+        if (inR[w]) m.blendA.setXYZ(i, h[3 * w] + mid(w, 0), h[3 * w + 1] + mid(w, 1), h[3 * w + 2] + mid(w, 2));
       }
       m.blendA.needsUpdate = true;
+    }
+  };
+  // «tone from here» keeps the skin's mottling: per vertex the middle band (the blurred colour minus the broad one)
+  // with its big jumps pressed to 2.5 times its typical size under the tone strokes
+  const solveTone = () => {
+    for (const m of (ctx.current?.meshes || []) as Mesh[]) {
+      const n = m.weld.length;
+      const Lb = broadOf(m), Ls = m.lowW!;
+      const tw: number[] = [];
+      for (let i = 0; i < n; i++) if (m.toneS[i] > 0) tw.push(m.weld[i]);
+      if (!tw.length) continue;
+      const tau = [0, 1, 2].map((c) => {
+        const v = tw.map((w) => Math.abs(Ls[3 * w + c] - Lb[3 * w + c])).sort((x, y) => x - y);
+        return Math.max(0.006, 2.5 * v[Math.floor(v.length / 2)]);
+      });
+      for (let i = 0; i < n; i++) {
+        const w = m.weld[i];
+        m.toneMidA.setXYZ(i, ...([0, 1, 2].map((c) => tau[c] * Math.tanh((Ls[3 * w + c] - Lb[3 * w + c]) / tau[c])) as [number, number, number]));
+      }
+      m.toneMidA.needsUpdate = true;
     }
   };
   const rebuild = (ss: Stroke3D[]) => {
@@ -528,7 +589,8 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
       if (m.ov) clearLayer(m.ov);
     }
     ss.forEach((s, si) => { s.pts.forEach(([x, y, z, r], j) => dab(s, x, y, z, r, si, s.src?.[j])); });
-    if (ss.some((s) => s.kind === 'blend')) solveBlend();
+    if (ss.some((s) => s.kind === 'blend' || (s.kind === 'clone' && s.heal))) solveBlend();
+    if (ss.some((s) => s.kind === 'tone')) solveTone();
   };
 
   // ---- the mouse
@@ -599,7 +661,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
     const sv0 = tool === 'clone' ? [...csrc!, ...nrmOf(h)] : undefined;
     const make = (x: number, v?: string): Stroke3D => (tool === 'tone' ? { kind: 'tone', rgb: tone!, pts: [[x, p.y, p.z, r]] }
       : tool === 'blend' ? { kind: 'blend', pts: [[x, p.y, p.z, r]] }
-      : tool === 'clone' ? { kind: 'clone', pts: [[x, p.y, p.z, r]], src: [x === p.x ? sv0! : mirrorSv(sv0!)] }
+      : tool === 'clone' ? { kind: 'clone', pts: [[x, p.y, p.z, r]], src: [x === p.x ? sv0! : mirrorSv(sv0!)], ...(heal ? { heal: true } : {}) }
       : { kind: 'only', view: v, pts: [[x, p.y, p.z, r]] });
     const add = [make(p.x, viewOf(p.x))];
     if (sym && Math.abs(p.x) > r) add.push(make(-p.x, swapLR(viewOf(p.x))));
@@ -652,7 +714,8 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
     }));
   };
   const up = () => {
-    if (drag.current && tool === 'blend') solveBlend();
+    if (drag.current && (tool === 'blend' || (tool === 'clone' && heal))) solveBlend();
+    if (drag.current && tool === 'tone') solveTone();
     if (drag.current?.sv) showSrc(csrc);
     drag.current = null; erasing.current = false;
   };
@@ -689,6 +752,8 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
           ? <Group gap={6} wrap="nowrap"><span className="tone-swatch" style={{ background: `rgb(${tone.join(',')})` }} />
               <Text size="xs" c="dimmed">{t('web.imp_br_tone_set')}</Text></Group>
           : <Text size="xs" c="yellow">{t('web.imp_br_tone_need')}</Text>)}
+        {tool === 'clone' && <Tooltip label={t('web.imp_br_heal_tip')} multiline w={340}>
+          <Checkbox size="xs" label={t('web.imp_br_heal')} checked={heal} onChange={(e) => setHeal(e.currentTarget.checked)} /></Tooltip>}
         {tool === 'clone' && <Text size="xs" c={csrc ? 'dimmed' : 'yellow'}>{t(csrc ? 'web.imp_br_src_set' : 'web.imp_br_need_src')}</Text>}
         <UndoButtons can={[undo.current.length > 0, redo.current.length > 0]} onStep={histStep} />
         <div style={{ flex: 1 }} />
