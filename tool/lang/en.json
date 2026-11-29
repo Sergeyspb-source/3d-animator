@@ -3671,5 +3671,11 @@
  "web.v_light_off": "Light off: the model's colours as the texture holds them, no shading or highlights",
  "web.v_light_on": "Light on",
  "web.imp_unshade": "Take the light out of the texture",
- "web.imp_unshade_note": "A bright forehead, dark eye sockets, shadows under the nose and the chin painted in the texture get the game's light a second time. The part of the brightness the model's shape explains (where the surface faces, its hollows) is divided out; the colour and the fine detail stay. 0: as it is."
+ "web.imp_unshade_note": "A bright forehead, dark eye sockets, shadows under the nose and the chin painted in the texture get the game's light a second time. The part of the brightness the model's shape explains (where the surface faces, its hollows) is divided out; the colour and the fine detail stay. 0: as it is.",
+ "web.or_models_loading": "Loading the catalogue from openrouter.ai… {} s",
+ "web.or_models_ready": "Loaded: {0} that draw pictures, {1} that read pictures. Click a model field above for the list.",
+ "web.or_err_net": "No connection to openrouter.ai: {}. Check the internet, VPN or proxy.",
+ "web.or_err_timeout": "openrouter.ai did not answer in {} s. Check the internet, VPN or proxy and try again.",
+ "web.or_err_http": "openrouter.ai answered with an error: {} {}",
+ "web.or_err_bad": "openrouter.ai sent an empty or unreadable answer"
 }

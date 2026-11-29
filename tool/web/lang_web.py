@@ -440,6 +440,13 @@ TEXTS = {
     "web.or_models_note": ("из открытого каталога OpenRouter, ключ для этого не нужен", "from OpenRouter's public catalogue, no key needed"),
     "web.or_models_loaded": ("Моделей, рисующих картинки: {0}; читающих картинки: {1}", "Models that draw pictures: {0}; that read pictures: {1}"),
     "web.or_models_failed": ("Список моделей не загрузился: {}", "The model list did not load: {}"),
+    "web.or_models_loading": ("Загружаю каталог с openrouter.ai… {} с", "Loading the catalogue from openrouter.ai… {} s"),
+    "web.or_models_ready": ("Загружено: рисующих картинки {0}, читающих картинки {1}. Щёлкните в поле модели выше — появится список.",
+                            "Loaded: {0} that draw pictures, {1} that read pictures. Click a model field above for the list."),
+    "web.or_err_net": ("Нет связи с openrouter.ai: {}. Проверьте интернет, VPN или прокси.", "No connection to openrouter.ai: {}. Check the internet, VPN or proxy."),
+    "web.or_err_timeout": ("openrouter.ai не ответил за {} с. Проверьте интернет, VPN или прокси и попробуйте ещё раз.", "openrouter.ai did not answer in {} s. Check the internet, VPN or proxy and try again."),
+    "web.or_err_http": ("openrouter.ai ответил ошибкой {} {}", "openrouter.ai answered with an error: {} {}"),
+    "web.or_err_bad": ("openrouter.ai прислал пустой или непонятный ответ", "openrouter.ai sent an empty or unreadable answer"),
     # Models → Improve (tool/model_improve.py, web/improve.py, screens/ModelImprove.tsx, components/PinEditor.tsx)
     "web.step_improve": ("Улучшение", "Improve"),
     "web.about_improve": ("Черновик ближе к картинкам до выпуска: их цвет и рисунок на развёртку модели, недостающие стороны через ChatGPT, симметрия, рельеф; ручная подгонка булавками.",

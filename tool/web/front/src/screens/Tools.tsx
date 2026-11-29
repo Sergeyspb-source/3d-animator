@@ -1,6 +1,6 @@
 // The menu's bottom: tasks with their logs on the whole screen, the video memory, the settings.
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Autocomplete, Button, Card, Code, Group, Modal, PasswordInput, Paper, Progress, ScrollArea, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Autocomplete, Button, Card, Code, Group, Loader, Modal, PasswordInput, Paper, Progress, ScrollArea, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconFolder } from '@tabler/icons-react';
@@ -109,15 +109,18 @@ export function SettingsScreen({ state }: { state: AppState }) {
     const h = window.setTimeout(() => setLit(false), 2200);
     return () => window.clearTimeout(h);
   }, [cfg === null]); // eslint-disable-line react-hooks/exhaustive-deps
-  const loadModels = async () => {
-    setLoadingModels(true);
+  const [orErr, setOrErr] = useState<string | null>(null);
+  const [orSec, setOrSec] = useState(0);
+  const loadModels = async () => {   // (the state under the button: loading with seconds, then what came or why not)
+    setLoadingModels(true); setOrErr(null); setOrSec(0);
+    const t0 = Date.now();
+    const tick = window.setInterval(() => setOrSec(Math.floor((Date.now() - t0) / 1000)), 500);
     try {
       const r = await get<{ image: OrModel[]; text: OrModel[] }>('/api/settings/openrouter_models');
       setModels(r);
-      notifications.show({ color: 'patina', message: t('web.or_models_loaded', r.image.length, r.text.length) });
     } catch (e) {
-      notifications.show({ color: 'rust', message: t('web.or_models_failed', String(e)) });
-    } finally { setLoadingModels(false); }
+      setOrErr(e instanceof Error ? e.message : String(e));
+    } finally { window.clearInterval(tick); setLoadingModels(false); }
   };
   const opts = (list: OrModel[] | undefined, cur: string) => [...new Set([cur, ...(list ?? []).map((m) => m.id)].filter(Boolean))];
   const load = () => { get<AppState>('/api/state').then(setSt); get<Settings>('/api/settings').then(setCfg); };
@@ -162,6 +165,9 @@ export function SettingsScreen({ state }: { state: AppState }) {
               </Group>
               <Group gap="xs"><Button size="xs" variant="default" loading={loadingModels} onClick={loadModels}>{t('web.or_models_load')}</Button>
                 <Text size="xs" c="dimmed">{t('web.or_models_note')}</Text></Group>
+              {loadingModels ? <Group gap="xs"><Loader size="xs" /><Text size="sm">{t('web.or_models_loading', orSec)}</Text></Group>
+                : orErr ? <Alert color="rust" variant="light" p="xs"><Text size="sm">{t('web.or_models_failed', orErr)}</Text></Alert>
+                : models ? <Text size="sm" c="patina.4">{t('web.or_models_ready', models.image.length, models.text.length)}</Text> : null}
             </Stack>
           </Paper>
           <Group><Button onClick={save} disabled={st.test_bench}>{t('web.settings_save')}</Button></Group>

@@ -70,10 +70,25 @@ def _codex():
 def openrouter_models() -> dict:
     """OpenRouter's public catalogue (no key needed), for the model fields: the ones that make pictures and the ones that
     read pictures and answer in text, ids with their names."""
+    import socket
+    import urllib.error
     import urllib.request
     req = urllib.request.Request("https://openrouter.ai/api/v1/models", headers={"User-Agent": "sf3d-toolkit"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        data = json.loads(r.read().decode("utf-8")).get("data") or []
+    try:   # (what went wrong in words for the page: no network, no answer in time, refused, a strange answer)
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.loads(r.read().decode("utf-8")).get("data") or []
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(_t("web.or_err_http", e.code, e.reason)) from e
+    except (TimeoutError, socket.timeout) as e:
+        raise RuntimeError(_t("web.or_err_timeout", 20)) from e
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, (TimeoutError, socket.timeout)):
+            raise RuntimeError(_t("web.or_err_timeout", 20)) from e
+        raise RuntimeError(_t("web.or_err_net", e.reason)) from e
+    except (ValueError, AttributeError) as e:
+        raise RuntimeError(_t("web.or_err_bad")) from e
+    if not data:
+        raise RuntimeError(_t("web.or_err_bad"))
     image, text = [], []
     for m in data:
         arch = m.get("architecture") or {}
