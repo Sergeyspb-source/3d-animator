@@ -336,7 +336,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
         {m && st && opts ? (
           <Stack gap="sm" p="sm">
             <div><div className="panel-title">{m.stem}</div>
-              <div className="field-note">{t(CAT_KEY[m.category] || m.category)} · {st.engine === 'hunyuan' ? 'Hunyuan3D' : st.engine === 'trellis' ? 'TRELLIS.2' : 'SF3D'}</div></div>
+              <div className="field-note">{t(CAT_KEY[m.category] || m.category)} · {({ hunyuan: 'Hunyuan3D', trellis: 'TRELLIS.2', pixal3d: 'Pixal3D', tripo: 'Tripo' } as Record<string, string>)[st.engine] || 'SF3D'}</div></div>
             <Group gap={4} className="imp-steps">{IMP_STEPS.map(([id, key], i) => (
               <Button key={id} size="compact-sm" variant={step === id ? 'filled' : 'default'} onClick={() => goStep(id)}
                 style={{ flex: '1 1 auto' }}>{`${i + 1}. ${t(key)}`}</Button>))}</Group>

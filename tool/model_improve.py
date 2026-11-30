@@ -1112,7 +1112,8 @@ def source_pictures(info: dict) -> dict:
 
 def engine_of(info: dict) -> str:
     e = str(info.get("engine") or "")
-    return "hunyuan" if e.startswith("hunyuan") else "trellis" if e.startswith("trellis") else "sf3d"
+    return ("hunyuan" if e.startswith("hunyuan") else "trellis" if e.startswith("trellis")
+            else e if e in ("pixal3d", "tripo") else "sf3d")   # (only «hunyuan» changes what Improve does)
 
 
 def raw_mesh_of(info: dict):
