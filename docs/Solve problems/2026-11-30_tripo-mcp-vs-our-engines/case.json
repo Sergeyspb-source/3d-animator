@@ -9,7 +9,7 @@
     {"name": "Tripo через MCP", "id": "запущена из local_e34b3455"},
     {"name": "Правки проекта (координатор)", "id": "local_e34b3455"}
   ],
-  "commits": [],
+  "commits": ["016c4ee"],
   "tags": ["tripo", "mcp", "pixal3d", "trellis", "hunyuan", "geometry", "rig", "comparison"],
   "video": {
     "potential": 4,
