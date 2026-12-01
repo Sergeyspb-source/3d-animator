@@ -3897,7 +3897,7 @@
  "web.st_cancelling": "cancelling…",
  "web.task_freemocap": "FreeMoCap clip",
  "web.fmc_title": "A clip from a FreeMoCap recording",
- "web.fmc_note": "FreeMoCap is a separate free program: it captures motion with ordinary webcams (2–3 and a ChArUco board for calibration are best). Process a recording in it and pick it here: a piece of it becomes a clip with a Mixamo skeleton. Then «Read the folder» and «Retarget onto the model» above: the feet are put on the floor as in the own clips. In the Godot fitting room these clips are the block «Own recordings».",
+ "web.fmc_note": "FreeMoCap is a separate free program: it captures motion with ordinary webcams (2–3 and a ChArUco board for calibration are best). Process a recording in it and pick it here: a piece of it becomes a clip with a Mixamo skeleton. One camera needs no processing in FreeMoCap: a recording with one video, or just a video in the folder D:\\conda\\freemocap\\videos, is read by MediaPipe right here (a few minutes). Then «Read the folder» and «Retarget onto the model» above: the feet are put on the floor as in the own clips. In the Godot fitting room these clips are the block «Own recordings».",
  "web.fmc_recording": "Recording",
  "web.fmc_none": "No processed recordings found",
  "web.fmc_sec": "s",
@@ -3910,5 +3910,6 @@
  "web.fmc_where": "Clips go to {}",
  "web.fmc_running": "Making a clip of the recording {}…",
  "web.fmc_done": "Done: {} — {} frames ({} s), hands: {}. Now «Retarget onto the model».",
- "web.fmc_pick": "Pick a recording"
+ "web.fmc_pick": "Pick a recording",
+ "web.fmc_one_cam": "one camera"
 }

@@ -13,6 +13,10 @@ The clips recorded are the user's own.
 The points are made upright (+Z), the actor facing -Y at the start (Blender's front), the floor at Z = 0 and the hips
 over the origin at the first frame; gaps (frames a point was not seen) are filled between the frames around them;
 an extra Gaussian smoothing (sigma in frames) calms MediaPipe's shake (FreeMoCap already low-passes its output).
+One camera: FreeMoCap then keeps only the picture's pixels with the depth put to zero; such a recording (one video in
+synchronized_videos) or a plain video file goes through video_pose.py instead (MediaPipe's own 3D "world" points, the
+depth guessed by the network) into <recording>/sf3d_pose (a plain video: recordings/<stem>_video), and every frame is
+stood on the floor (those points have the hips at 0 in every frame: a jump's height cannot be known from one camera).
 The hands' own tracker loses a hand in fast moves and still gives points (in FreeMoCap's sample a quarter of the
 frames: the hand's wrist 0.2-0.8 m off the body's, the fingers squashed to 5 mm): such frames are dropped and the
 fingers there come from the good frames around them, the hand's shape carried in the body's own hand frame.
@@ -26,6 +30,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 CLIPS = ROOT.parent / "Animations" / "FreeMoCap"   # the clips made (the gallery's group «Own recordings»)
+POSE_PY = Path("D:/conda/envs/freemocap/python.exe")   # an environment with mediapipe 0.10 (video_pose.py)
+VIDEOS = (".mp4", ".mov", ".avi", ".mkv", ".webm")
+VIDEO_DIR = Path("D:/conda/freemocap/videos")   # plain videos from one camera (a webcam, a phone) to make clips of
 # where FreeMoCap keeps recordings: our sample folder, its own default under the home it is started with (the
 # launcher puts that home on D:), the user's real home; config "freemocap_recordings" adds one
 ROOTS = [Path(r"D:\conda\freemocap\recordings"), Path(r"D:\conda\freemocap\home\freemocap_data\recording_sessions"),
@@ -42,9 +49,31 @@ HAND = ["wrist", "thumb_cmc", "thumb_mcp", "thumb_ip", "thumb_tip", "index_mcp",
 B = {n: i for i, n in enumerate(BODY)}
 
 
-def output_dir(rec):
-    """the recording's output_data folder (the recording itself or its output_data given)"""
+def single_video(rec):
+    """the one video of a one-camera recording (FreeMoCap's with one synchronized video, or a video file), else None"""
     rec = Path(rec)
+    if rec.is_file() and rec.suffix.lower() in VIDEOS:
+        return rec
+    sv = rec / "synchronized_videos"
+    vids = sorted(p for p in sv.glob("*") if p.suffix.lower() in VIDEOS) if sv.is_dir() else []
+    return vids[0] if len(vids) == 1 else None
+
+
+def pose_dir(rec):
+    """where video_pose.py writes a one-camera recording's points"""
+    rec = Path(rec)
+    return ROOTS[0] / f"{rec.stem}_video" if rec.is_file() else rec / "sf3d_pose"
+
+
+def output_dir(rec):
+    """the recording's output_data folder (the recording itself or its output_data given; a one-camera recording:
+    the points video_pose.py made, not FreeMoCap's flat ones)"""
+    rec = Path(rec)
+    if single_video(rec) is not None:
+        d = pose_dir(rec) / "output_data"
+        if (d / "mediapipe_body_3d_xyz.npy").exists():
+            return d
+        raise FileNotFoundError(f"one camera: run video_pose.py first ({d})")
     for d in (rec / "output_data", rec):
         if (d / "mediapipe_body_3d_xyz.npy").exists():
             return d
@@ -54,30 +83,65 @@ def output_dir(rec):
     raise FileNotFoundError(f"no mediapipe_body_3d_xyz.npy under {rec}")
 
 
+def _probe(video):
+    """(frames, fps) of a video by ffprobe"""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "0", "-select_streams", "v:0", "-show_entries",
+                            "stream=r_frame_rate,nb_frames:format=duration", "-of", "json", str(video)],
+                           capture_output=True, text=True, timeout=30)
+        d = json.loads(r.stdout)
+        st = d["streams"][0]
+        num, den = st["r_frame_rate"].split("/")
+        fps = float(num) / float(den)
+        n = int(st.get("nb_frames") or round(float(d["format"]["duration"]) * fps))
+        return n, fps
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+        return 0, 30.0
+
+
 def recordings(extra=None):
-    """FreeMoCap recordings with 3D points made: [{path, name, frames, seconds, when}], newest first"""
+    """Recordings to make clips of, newest first: [{path, name, frames, seconds, fps, when, single_camera}] -
+    FreeMoCap's with 3D points (several cameras), FreeMoCap's one-camera ones and plain videos in VIDEO_DIR (their
+    points are made by video_pose.py when a clip is made)"""
     seen, out = set(), []
-    for root in ([Path(extra)] if extra else []) + ROOTS:
+
+    def add(rec, n, fps, when, one):
+        out.append({"path": str(rec), "name": rec.stem if rec.is_file() else rec.name, "frames": n,
+                    "seconds": round(n / fps, 1) if fps else 0, "fps": round(fps, 3), "when": when, "single_camera": one})
+
+    for root in ([Path(extra)] if extra else []) + ROOTS + [VIDEO_DIR]:
         if not root.is_dir():
             continue
-        for npy in list(root.glob("*/output_data/mediapipe_body_3d_xyz.npy")) + list(root.glob("*/*/output_data/mediapipe_body_3d_xyz.npy")):
-            rec = npy.parent.parent
-            if rec in seen:
+        for v in sorted(p for p in root.glob("*") if p.is_file() and p.suffix.lower() in VIDEOS):
+            if v not in seen:
+                seen.add(v)
+                add(v, *_probe(v), v.stat().st_mtime, True)
+        for rec in sorted(p for p in root.glob("*") if p.is_dir()):
+            if rec in seen or (rec / "recording.json").exists():   # (video_pose.py's own folders: their video is listed)
                 continue
-            seen.add(rec)
-            try:
-                n = int(np.load(npy, mmap_mode="r").shape[0])
-            except (OSError, ValueError):
+            one = single_video(rec)
+            if one is not None:
+                seen.add(rec)
+                add(rec, *_probe(one), one.stat().st_mtime, True)
                 continue
-            fps = fps_of(rec)
-            out.append({"path": str(rec), "name": rec.name, "frames": n, "seconds": round(n / fps, 1), "fps": fps,
-                        "when": npy.stat().st_mtime})
+            npy = rec / "output_data" / "mediapipe_body_3d_xyz.npy"
+            if npy.exists():
+                seen.add(rec)
+                try:
+                    n = int(np.load(npy, mmap_mode="r").shape[0])
+                except (OSError, ValueError):
+                    continue
+                add(rec, n, fps_of(rec), npy.stat().st_mtime, False)
     return sorted(out, key=lambda r: -r["when"])
 
 
 def fps_of(rec, default=30.0):
     """the cameras' frame rate: from a synchronized video (OpenCV is not needed: ffprobe), else default"""
     rec = Path(rec)
+    try:   # (video_pose.py's folder: its own record)
+        return float(json.loads((rec / "recording.json").read_text(encoding="utf-8"))["fps"])
+    except (OSError, ValueError, KeyError):
+        pass
     vids = sorted((rec / "synchronized_videos").glob("*.mp4")) if (rec / "synchronized_videos").is_dir() else []
     for v in vids[:1]:
         try:
@@ -273,6 +337,17 @@ def prepare(rec, out_npz, start=None, end=None, smooth=2.0, facing="start", fps=
     info["seen"] = seen
     data, inf2 = normalise(data, facing)
     info.update(inf2)
+    try:
+        one = json.loads((rec / "recording.json").read_text(encoding="utf-8")).get("single_camera")
+    except (OSError, ValueError):
+        one = False
+    if one:   # one camera: the hips at 0 in every frame - every frame stood on the floor (its lower foot), smoothly
+        body = data["body"]
+        feet = body[:, [B["heel_L"], B["heel_R"], B["toe_L"], B["toe_R"], B["ankle_L"], B["ankle_R"]], 2]
+        low = gauss(np.nanmin(feet, axis=1)[:, None], 3.0)[:, 0]
+        data = {k: (None if v is None else v - np.stack([np.zeros_like(low), np.zeros_like(low), low], -1)[:, None])
+                for k, v in data.items()}
+        info["single_camera"] = True
     info["jitter_raw"] = jitter(data["body"], fps)
     for k, v in list(data.items()):
         if v is not None:
@@ -286,13 +361,49 @@ def prepare(rec, out_npz, start=None, end=None, smooth=2.0, facing="start", fps=
     return info
 
 
+def video_points(video, out, start=None, end=None, queue=False):
+    """video_pose.py on a piece of a video into `out` (made again only when the piece or the video changed);
+    queue: through the machine-wide heavy lane (sessions)"""
+    video, out = Path(video), Path(out)
+    rj = out / "recording.json"
+    try:
+        old = json.loads(rj.read_text(encoding="utf-8"))
+        fps = old["fps"]
+        if (old.get("video") == str(video) and old.get("start_frame") == int(round((start or 0) * fps))
+                and old.get("asked_end") == end and rj.stat().st_mtime > video.stat().st_mtime):
+            return out
+    except (OSError, ValueError, KeyError):
+        pass
+    args = [str(ROOT / "video_pose.py"), str(video), str(out), "--start", str(start or 0)] + (
+        ["--end", str(end)] if end else [])
+    cmd = [str(POSE_PY), "-I"] + args
+    if queue:
+        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+               r"D:\My projects\game-project-godot\tools\run_queued.ps1", "-Lane", "heavy", "-Exe", str(POSE_PY), "-I"] + args
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=7200,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if "VIDEO_POSE_DONE" not in r.stdout:
+        err = [x for x in (r.stdout + r.stderr).splitlines() if "Error" in x or "ERROR" in x or "Traceback" in x]
+        raise RuntimeError("video_pose failed: " + (err[-1] if err else (r.stdout + r.stderr)[-600:]))
+    d = json.loads(rj.read_text(encoding="utf-8"))
+    d["asked_end"] = end
+    rj.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    return out
+
+
 def to_fbx(blender, rec, out_fbx, name=None, start=None, end=None, smooth=2.0, facing="start", fps=None,
            queue=False, glb=None):
     """recording -> an FBX with a Mixamo-named skeleton and one clip (the Mixamo retarget's input). queue: Blender
     through tool/blender_queue.py (sessions; the app's own task queue calls it directly)"""
     out_fbx = Path(out_fbx)
     npz = out_fbx.with_suffix(".points.npz")
-    info = prepare(rec, npz, start, end, smooth, facing, fps)
+    video = single_video(rec)
+    if video is not None:   # one camera: its points by video_pose.py (only the piece wanted), then as a recording
+        pose = video_points(video, pose_dir(rec), start, end, queue)
+        info = prepare(pose, npz, None, None, smooth, facing, fps)
+        info["recording"], info["video"] = str(rec), str(video)
+    else:
+        info = prepare(rec, npz, start, end, smooth, facing, fps)
     args = ["-b", "--factory-startup", "-P", str(ROOT / "blender_mocap_rig.py"), "--", str(npz), str(out_fbx),
             f"name={name or out_fbx.stem}", *([f"glb={glb}"] if glb else [])]
     cmd = ([sys.executable, str(ROOT / "blender_queue.py"), "--"] + args) if queue else [blender] + args

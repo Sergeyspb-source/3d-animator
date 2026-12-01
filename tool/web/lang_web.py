@@ -216,13 +216,17 @@ TEXTS = {
     "web.fmc_title": ("Клип из записи FreeMoCap", "A clip from a FreeMoCap recording"),
     "web.fmc_note": ("FreeMoCap — отдельная бесплатная программа: снимает движение обычными веб-камерами (лучше 2–3 "
                      "и доска ChArUco для калибровки). Обработайте запись в ней и выберите здесь: кусок записи станет "
-                     "клипом со скелетом Mixamo. Потом «Прочитать папку» и «Перенести на модель» выше — ноги встанут "
-                     "на пол, как в своих клипах. В примерочной Godot эти клипы — блок «Свои записи».",
+                     "клипом со скелетом Mixamo. С одной камерой обрабатывать в FreeMoCap не нужно: запись с одним "
+                     "видео или просто видео в папке D:\\conda\\freemocap\\videos разберёт MediaPipe прямо здесь "
+                     "(несколько минут). Потом «Прочитать папку» и «Перенести на модель» выше — ноги встанут на пол, "
+                     "как в своих клипах. В примерочной Godot эти клипы — блок «Свои записи».",
                      "FreeMoCap is a separate free program: it captures motion with ordinary webcams (2–3 and a ChArUco "
                      "board for calibration are best). Process a recording in it and pick it here: a piece of it becomes "
-                     "a clip with a Mixamo skeleton. Then «Read the folder» and «Retarget onto the model» above: the feet "
-                     "are put on the floor as in the own clips. In the Godot fitting room these clips are the block "
-                     "«Own recordings»."),
+                     "a clip with a Mixamo skeleton. One camera needs no processing in FreeMoCap: a recording with one "
+                     "video, or just a video in the folder D:\\conda\\freemocap\\videos, is read by MediaPipe right here "
+                     "(a few minutes). Then «Read the folder» and «Retarget onto the model» above: the feet are put on "
+                     "the floor as in the own clips. In the Godot fitting room these clips are the block «Own recordings»."),
+    "web.fmc_one_cam": ("одна камера", "one camera"),
     "web.fmc_recording": ("Запись", "Recording"),
     "web.fmc_none": ("Обработанных записей не найдено", "No processed recordings found"),
     "web.fmc_pick": ("Выберите запись", "Pick a recording"),

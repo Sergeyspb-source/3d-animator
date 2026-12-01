@@ -236,6 +236,12 @@ for stem, spec in CLIPS.items():
     feet_f = [x for x in feet_f if x in names_f] if spec.get("ground") == "mocap" else []
     feet_rest = {x: (Wf @ af.data.bones[x].head_local).z for x in feet_f}   # (the source's own units, as hips_f)
     air, air_eps = [], .03 * hips_f   # (under it: standing, MediaPipe's shake)
+    one_cam = False   # (a one-camera recording was stood on the floor in every frame: its feet never leave it - the
+    try:              # joints' heights would read a toe-down foot, which one camera often gives, as a lift)
+        side = Path(spec["fbx"]).with_suffix(".json") if spec.get("fbx") else FBX_DIR / f"{stem}.json"
+        one_cam = bool(feet_f) and bool(json.loads(side.read_text(encoding="utf-8")).get("single_camera"))
+    except (OSError, ValueError, AttributeError):
+        pass
     for fi in range(n):
         ff = f0 + fi * speed
         f = int(math.floor(ff))
@@ -299,7 +305,7 @@ for stem, spec in CLIPS.items():
         frames.append({"q": fq, "loc": pg_h.location.copy()})
         if feet_f:
             h = min((Wf @ af.pose.bones[x].head).z - feet_rest[x] for x in feet_f)
-            air.append(max(0.0, h - air_eps) * k / gob.matrix_world.to_scale().z)
+            air.append(0.0 if one_cam else max(0.0, h - air_eps) * k / gob.matrix_world.to_scale().z)
     gstats = {}
     if spec.get("ground") and GROUND_OK:
         # a mocap clip: its feet put on the character's floor as the procedural clips' are (anim_ground.py): the
@@ -308,7 +314,8 @@ for stem, spec in CLIPS.items():
         ground().run(frames, bool(spec.get("loop")), down=spec.get("ground") == "down",
                      settle=spec.get("ground") == "mocap" and not air, gap=2 if spec.get("ground") == "mocap" else 0,
                      stats=gstats, air=air or None, ease_n=5 if spec.get("ground") == "mocap" else 2,
-                     exact=spec.get("ground") == "mocap", soft=.02 if spec.get("ground") == "mocap" else 0.0)
+                     exact=spec.get("ground") == "mocap", soft=.02 if spec.get("ground") == "mocap" else 0.0,
+                     tol=.035 if spec.get("ground") == "mocap" else .02)
         ad.action = act
     for fi, fr in enumerate(frames):
         for nm, q in fr["q"].items():

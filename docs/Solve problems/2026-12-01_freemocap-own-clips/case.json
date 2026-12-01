@@ -1,89 +1,318 @@
 {
-  "id": "2026-12-01_freemocap-own-clips",
-  "title_ru": "Можно ли снять анимацию для гоблина обычными веб-камерами?",
-  "title_en": "Can ordinary webcams capture an animation for our goblin?",
-  "hook_ru": "Три веб-камеры сняли 21 секунду танца, и гоблин его повторил — но сначала провалился в пол на 14 % роста, а пальцы крутились на 160° за кадр.",
-  "status": "solved",
-  "date": "2026-12-01",
-  "sessions": [{"name": "FreeMoCap (по заданию «Правки проекта»)", "id": null}],
-  "commits": ["cbbd083"],
-  "tags": ["freemocap", "mocap", "mediapipe", "animation", "retarget", "feet", "fingers", "godot"],
-  "video": {
-    "potential": 4,
-    "why_ru": "Понятная мечта «сними себя — получи анимацию», зрелищные три панели «видео · точки · гоблин» и честные провалы: ноги в полу, крутящиеся пальцы.",
-    "wow_moment_ru": "Человек в комнате поднимает колено и машет руками — гоблин рядом делает то же самое, кадр в кадр.",
-    "length_seconds": 100,
-    "thumbnail": {"image": "src/cam1_0200_char.png", "text_ru": "3 ВЕБ-КАМЕРЫ → ГОБЛИН"}
+ "id": "2026-12-01_freemocap-own-clips",
+ "title_ru": "Можно ли снять анимацию для гоблина обычными веб-камерами?",
+ "title_en": "Can ordinary webcams capture an animation for our goblin?",
+ "hook_ru": "Три веб-камеры сняли 21 секунду танца, и гоблин его повторил — но сначала провалился в пол на 14 % роста, а пальцы крутились на 160° за кадр.",
+ "status": "solved",
+ "date": "2026-12-01",
+ "sessions": [
+  {
+   "name": "FreeMoCap (по заданию «Правки проекта»)",
+   "id": null
+  }
+ ],
+ "commits": [
+  "cbbd083"
+ ],
+ "tags": [
+  "freemocap",
+  "mocap",
+  "mediapipe",
+  "animation",
+  "retarget",
+  "feet",
+  "fingers",
+  "godot"
+ ],
+ "video": {
+  "potential": 4,
+  "why_ru": "Понятная мечта «сними себя — получи анимацию», зрелищные три панели «видео · точки · гоблин» и честные провалы: ноги в полу, крутящиеся пальцы.",
+  "wow_moment_ru": "Человек в комнате поднимает колено и машет руками — гоблин рядом делает то же самое, кадр в кадр.",
+  "length_seconds": 100,
+  "thumbnail": {
+   "image": "src/cam1_0200_char.png",
+   "text_ru": "3 ВЕБ-КАМЕРЫ → ГОБЛИН"
+  }
+ },
+ "numbers": [
+  {
+   "what_ru": "Провал стоп в пол, худший кадр",
+   "before": 13.8,
+   "after": 0.0,
+   "unit_ru": "% роста гоблина",
+   "better": "lower",
+   "measured_on": "clip_metrics.py, goblin_hero_2, 636 кадров",
+   "run": null,
+   "note_ru": "before — перенос без починки ног, after — с починкой (ground: mocap)"
   },
-  "numbers": [
-    {"what_ru": "Провал стоп в пол, худший кадр", "before": 13.8, "after": 0.15, "unit_ru": "% роста гоблина",
-     "better": "lower", "measured_on": "clip_metrics.py, goblin_hero_2, 636 кадров", "run": null,
-     "note_ru": "before — перенос без починки ног, after — с починкой (ground: mocap)"},
-    {"what_ru": "Скольжение стоящей стопы", "before": 4.5, "after": 0.7, "unit_ru": "% роста гоблина",
-     "better": "lower", "measured_on": "clip_metrics.py: отход от ровного пути за опору, RMS", "run": null, "note_ru": ""},
-    {"what_ru": "Дрожь в спокойной стойке", "before": 0.51, "after": 0.06, "unit_ru": "% роста гоблина",
-     "better": "lower", "measured_on": "первые 90 кадров, остаток после гауссова сглаживания 2 кадра, RMS", "run": null,
-     "note_ru": "before — без сглаживания точек; клип со сглаживанием без починки ног 0,03"},
-    {"what_ru": "Худший поворот фаланги за кадр", "before": 166, "after": 23, "unit_ru": "градусов",
-     "better": "lower", "measured_on": "finger_flips.py, правая кисть", "run": null,
-     "note_ru": "before — кисть как дал трекер, after — потерянные кадры выброшены и дотянуты"},
-    {"what_ru": "Кадры с верно найденной кистью", "before": null, "after": 73, "unit_ru": "%",
-     "better": "higher", "measured_on": "правая кисть, кусок 15,7–36,9 с", "run": null, "note_ru": "левая 74 %"},
-    {"what_ru": "Обработка примера в FreeMoCap", "before": null, "after": 17, "unit_ru": "минут",
-     "better": "lower", "measured_on": "процессор ноутбука (RTX 4060 не используется), 3 камеры × 1108 кадров", "run": "first",
-     "note_ru": "1015,6 с"},
-    {"what_ru": "Клип из записи (кнопка)", "before": null, "after": 5, "unit_ru": "секунд",
-     "better": "lower", "measured_on": "8,3 с записи, Blender через очередь", "run": "repeat", "note_ru": ""},
-    {"what_ru": "Перенос двух клипов на гоблина", "before": null, "after": 50, "unit_ru": "секунд",
-     "better": "lower", "measured_on": "636 + 249 кадров, Blender", "run": "repeat", "note_ru": "по журналу очереди"}
-  ],
-  "media": [
-    {"file": "img/01_video_points_goblin.jpg", "clean": "src/cam1_0200_char.png", "kind": "render", "role": "result",
-     "pair": null, "caption_ru": "Кадр видео, точки FreeMoCap и гоблин в тот же момент: поднятое колено, руки над головой."},
-    {"file": "img/02_three_cameras.jpg", "clean": null, "kind": "photo", "role": "context",
-     "pair": null, "caption_ru": "Пример записи FreeMoCap: три камеры дугой вокруг человека."},
-    {"file": "img/04_three_moments.jpg", "clean": "src/cam1_0330_char.png", "kind": "render", "role": "result",
-     "pair": null, "caption_ru": "Три момента клипа: видео, точки, гоблин."},
-    {"file": "img/05_feet_before_after.jpg", "clean": "src/feet_fmc_dance_raw_0592_char.png", "kind": "render",
-     "role": "before_after", "pair": "feet-592", "caption_ru": "Кадр 592 сбоку: без починки задняя стопа в полу, с починкой — на полу."},
-    {"file": "img/06_godot.jpg", "clean": "src/godot_fmc_dance_-36_667.png", "kind": "screenshot", "role": "result",
-     "pair": null, "caption_ru": "Примерочная Godot: клип в своих клипах и в блоке «Свои записи (FreeMoCap)»."},
-    {"file": "img/07_app_block.png", "clean": "src/app_mixamo.png", "kind": "ui", "role": "how",
-     "pair": null, "caption_ru": "Блок «Клип из записи FreeMoCap» в «Анимации → Mixamo (FBX)»."},
-    {"file": "img/08_app_watch.png", "clean": "src/app_watch.png", "kind": "ui", "role": "result",
-     "pair": null, "caption_ru": "Клип FreeMoCap играет на гоблине в «Смотреть клипы»."}
-  ],
-  "models": [
-    {"role": "after", "path": "work/freemocap_test/fmc_goblin.glb", "label_ru": "Гоблин с клипами FreeMoCap (fmc_dance — с починкой ног, fmc_dance_raw — без)",
-     "height_m": 0.95, "front_yaw_deg": 0, "quirks_ru": "клипы — дорожки NLA; кадр клипа i = точка i-1 в Animations/FreeMoCap/fmc_dance.points.npz"},
-    {"role": "source", "path": "Animations/FreeMoCap/fmc_dance.fbx", "label_ru": "Скелет Mixamo из записи (рост актёра 1,71 м)",
-     "height_m": 1.71, "front_yaw_deg": 0, "quirks_ru": "только скелет, без меша"}
-  ],
-  "beats": [
-    {"n": 1, "seconds": 12, "say_ru": "Можно ли снять анимацию для игры тремя веб-камерами? Есть бесплатная программа FreeMoCap.",
-     "sub_ru": "3 веб-камеры → анимация?", "show": ["img/02_three_cameras.jpg"]},
-    {"n": 2, "seconds": 16, "say_ru": "Нейросеть находит на каждом кадре тридцать три точки тела и по двадцать одной на кисти, программа сводит их в объём.",
-     "sub_ru": "33 точки тела + 2 × 21 точка кисти", "show": ["src/cam1_0200_points.png"]},
-    {"n": 3, "seconds": 16, "say_ru": "Первая попытка: гоблин танцует, но ноги по щиколотку в полу — на четырнадцать процентов роста.",
-     "sub_ru": "провал в пол: 13,8 % роста", "show": ["src/feet_fmc_dance_raw_0592_char.png"]},
-    {"n": 4, "seconds": 18, "say_ru": "Мы отдали клип нашей починке ног: стопа гоблина на полу, когда актёр стоит, и в воздухе, когда подпрыгивает.",
-     "sub_ru": "13,8 % → 0,15 %", "show": ["img/05_feet_before_after.jpg"]},
-    {"n": 5, "seconds": 16, "say_ru": "Вторая беда — пальцы: в быстром взмахе кисть смазана, и пальцы крутились на сто шестьдесят градусов за кадр.",
-     "sub_ru": "166° → 23° за кадр", "show": ["img/04_three_moments.jpg"]},
-    {"n": 6, "seconds": 12, "say_ru": "Теперь своё движение становится клипом за пару кнопок и играет в приложении и в Godot.",
-     "sub_ru": "Клип из FreeMoCap → Перенести на модель", "show": ["img/07_app_block.png", "img/06_godot.jpg"]},
-    {"n": 7, "seconds": 10, "say_ru": "Вердикт: для жестов и поклонов — да. Для бега и быстрых ударов мечом — лучше Mixamo.",
-     "sub_ru": "жесты ✓ · бег и удары ✗", "show": ["img/01_video_points_goblin.jpg"]}
-  ],
-  "reproduce_in_app": [
-    "Персонаж → выбрать гоблина → Анимации → Mixamo (FBX)",
-    "Блок «Клип из записи FreeMoCap»: запись freemocap_sample_data, с 15,7 по 36,9 с → «Клип из FreeMoCap»",
-    "«Перенести на модель» → «Смотреть клипы» → fmc_dance",
-    "Персонаж → В игру → примерочная Godot → блок «Свои записи (FreeMoCap)»"
-  ],
-  "regenerate": [
-    "D:\\conda\\envs\\sf3d\\python.exe tool\\freemocap_link.py D:\\conda\\freemocap\\recordings\\freemocap_sample_data Animations\\FreeMoCap\\fmc_dance.fbx --name fmc_dance --start 15.7 --end 36.9 --queue",
-    "D:\\conda\\envs\\sf3d\\python.exe tool\\blender_queue.py -- -b -P tool/blender_retarget_fbx.py -- work/freemocap_test/goblin/goblin_hero_2_landmarks_rigged.glb work/freemocap_test/fmc_goblin.glb work/freemocap_test/fmc_map.json",
-    "D:\\conda\\envs\\sf3d\\python.exe tool\\blender_queue.py -- -b -P work/freemocap_test/scripts/render_compare.py -- Animations/FreeMoCap/fmc_dance.points.npz work/freemocap_test/fmc_goblin.glb fmc_dance work/freemocap_test/renders frames=200,330,455 yaw=-36 pitch=14 size=720x1280 prefix=cam1"
-  ]
+  {
+   "what_ru": "Скольжение стоящей стопы",
+   "before": 4.5,
+   "after": 1.2,
+   "unit_ru": "% роста гоблина",
+   "better": "lower",
+   "measured_on": "clip_metrics.py: отход от ровного пути за опору, RMS",
+   "run": null,
+   "note_ru": ""
+  },
+  {
+   "what_ru": "Дрожь в спокойной стойке",
+   "before": 0.51,
+   "after": 0.06,
+   "unit_ru": "% роста гоблина",
+   "better": "lower",
+   "measured_on": "первые 90 кадров, остаток после гауссова сглаживания 2 кадра, RMS",
+   "run": null,
+   "note_ru": "before — без сглаживания точек; клип со сглаживанием без починки ног 0,03"
+  },
+  {
+   "what_ru": "Худший поворот фаланги за кадр",
+   "before": 166,
+   "after": 23,
+   "unit_ru": "градусов",
+   "better": "lower",
+   "measured_on": "finger_flips.py, правая кисть",
+   "run": null,
+   "note_ru": "before — кисть как дал трекер, after — потерянные кадры выброшены и дотянуты"
+  },
+  {
+   "what_ru": "Кадры с верно найденной кистью",
+   "before": null,
+   "after": 73,
+   "unit_ru": "%",
+   "better": "higher",
+   "measured_on": "правая кисть, кусок 15,7–36,9 с",
+   "run": null,
+   "note_ru": "левая 74 %"
+  },
+  {
+   "what_ru": "Обработка примера в FreeMoCap",
+   "before": null,
+   "after": 17,
+   "unit_ru": "минут",
+   "better": "lower",
+   "measured_on": "процессор ноутбука (RTX 4060 не используется), 3 камеры × 1108 кадров",
+   "run": "first",
+   "note_ru": "1015,6 с"
+  },
+  {
+   "what_ru": "Клип из записи (кнопка)",
+   "before": null,
+   "after": 5,
+   "unit_ru": "секунд",
+   "better": "lower",
+   "measured_on": "8,3 с записи, Blender через очередь",
+   "run": "repeat",
+   "note_ru": ""
+  },
+  {
+   "what_ru": "Перенос двух клипов на гоблина",
+   "before": null,
+   "after": 50,
+   "unit_ru": "секунд",
+   "better": "lower",
+   "measured_on": "636 + 249 кадров, Blender",
+   "run": "repeat",
+   "note_ru": "по журналу очереди"
+  },
+  {
+   "what_ru": "Одна камера против трёх: разница углов в локтях",
+   "before": null,
+   "after": 21,
+   "unit_ru": "градусов в среднем",
+   "better": "lower",
+   "measured_on": "тот же танец, камера 1 против трёх, compare_cams.py",
+   "run": null,
+   "note_ru": "плечи и бёдра 7–8°, наклон корпуса 4–6°, колени 14–17°"
+  },
+  {
+   "what_ru": "Одна камера: кадры с верно найденной кистью",
+   "before": 74,
+   "after": 40,
+   "unit_ru": "%",
+   "better": "higher",
+   "measured_on": "before — 3 камеры, after — 1 камера",
+   "run": null,
+   "note_ru": ""
+  },
+  {
+   "what_ru": "Одна камера: MediaPipe на 21 с видео",
+   "before": null,
+   "after": 123,
+   "unit_ru": "секунд",
+   "better": "lower",
+   "measured_on": "процессор, 636 кадров 720×1280",
+   "run": "first",
+   "note_ru": ""
+  }
+ ],
+ "media": [
+  {
+   "file": "img/01_video_points_goblin.jpg",
+   "clean": "src/cam1_0200_char.png",
+   "kind": "render",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Кадр видео, точки FreeMoCap и гоблин в тот же момент: поднятое колено, руки над головой."
+  },
+  {
+   "file": "img/02_three_cameras.jpg",
+   "clean": null,
+   "kind": "photo",
+   "role": "context",
+   "pair": null,
+   "caption_ru": "Пример записи FreeMoCap: три камеры дугой вокруг человека."
+  },
+  {
+   "file": "img/04_three_moments.jpg",
+   "clean": "src/cam1_0330_char.png",
+   "kind": "render",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Три момента клипа: видео, точки, гоблин."
+  },
+  {
+   "file": "img/05_feet_before_after.jpg",
+   "clean": "src/feet_fmc_dance_raw_0592_char.png",
+   "kind": "render",
+   "role": "before_after",
+   "pair": "feet-592",
+   "caption_ru": "Кадр 592 сбоку: без починки задняя стопа в полу, с починкой — на полу."
+  },
+  {
+   "file": "img/06_godot.jpg",
+   "clean": "src/godot_fmc_dance_-36_667.png",
+   "kind": "screenshot",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Примерочная Godot: клип в своих клипах и в блоке «Свои записи (FreeMoCap)»."
+  },
+  {
+   "file": "img/07_app_block.png",
+   "clean": "src/app_mixamo.png",
+   "kind": "ui",
+   "role": "how",
+   "pair": null,
+   "caption_ru": "Блок «Клип из записи FreeMoCap» в «Анимации → Mixamo (FBX)»."
+  },
+  {
+   "file": "img/08_app_watch.png",
+   "clean": "src/app_watch.png",
+   "kind": "ui",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Клип FreeMoCap играет на гоблине в «Смотреть клипы»."
+  },
+  {
+   "file": "img/09_one_vs_three.jpg",
+   "clean": "src/cmp_fmc_dance_1cam_y-36_0200_char.png",
+   "kind": "render",
+   "role": "comparison",
+   "pair": "cams-200",
+   "caption_ru": "Три камеры против одной, с ракурса камеры и сбоку."
+  }
+ ],
+ "models": [
+  {
+   "role": "after",
+   "path": "work/freemocap_test/fmc_goblin.glb",
+   "label_ru": "Гоблин с клипами FreeMoCap (fmc_dance — с починкой ног, fmc_dance_raw — без)",
+   "height_m": 0.95,
+   "front_yaw_deg": 0,
+   "quirks_ru": "клипы — дорожки NLA; кадр клипа i = точка i-1 в Animations/FreeMoCap/fmc_dance.points.npz"
+  },
+  {
+   "role": "source",
+   "path": "Animations/FreeMoCap/fmc_dance.fbx",
+   "label_ru": "Скелет Mixamo из записи (рост актёра 1,71 м)",
+   "height_m": 1.71,
+   "front_yaw_deg": 0,
+   "quirks_ru": "только скелет, без меша"
+  },
+  {
+   "role": "after",
+   "path": "work/freemocap_test/fmc_goblin.glb",
+   "label_ru": "Тот же файл: клип fmc_dance_1cam — по одной камере",
+   "height_m": 0.95,
+   "front_yaw_deg": 0,
+   "quirks_ru": "клип fmc_dance_1cam"
+  }
+ ],
+ "beats": [
+  {
+   "n": 1,
+   "seconds": 12,
+   "say_ru": "Можно ли снять анимацию для игры тремя веб-камерами? Есть бесплатная программа FreeMoCap.",
+   "sub_ru": "3 веб-камеры → анимация?",
+   "show": [
+    "img/02_three_cameras.jpg"
+   ]
+  },
+  {
+   "n": 2,
+   "seconds": 16,
+   "say_ru": "Нейросеть находит на каждом кадре тридцать три точки тела и по двадцать одной на кисти, программа сводит их в объём.",
+   "sub_ru": "33 точки тела + 2 × 21 точка кисти",
+   "show": [
+    "src/cam1_0200_points.png"
+   ]
+  },
+  {
+   "n": 3,
+   "seconds": 16,
+   "say_ru": "Первая попытка: гоблин танцует, но ноги по щиколотку в полу — на четырнадцать процентов роста.",
+   "sub_ru": "провал в пол: 13,8 % роста",
+   "show": [
+    "src/feet_fmc_dance_raw_0592_char.png"
+   ]
+  },
+  {
+   "n": 4,
+   "seconds": 18,
+   "say_ru": "Мы отдали клип нашей починке ног: стопа гоблина на полу, когда актёр стоит, и в воздухе, когда подпрыгивает.",
+   "sub_ru": "13,8 % → 0 %",
+   "show": [
+    "img/05_feet_before_after.jpg"
+   ]
+  },
+  {
+   "n": 5,
+   "seconds": 16,
+   "say_ru": "Вторая беда — пальцы: в быстром взмахе кисть смазана, и пальцы крутились на сто шестьдесят градусов за кадр.",
+   "sub_ru": "166° → 23° за кадр",
+   "show": [
+    "img/04_three_moments.jpg"
+   ]
+  },
+  {
+   "n": 6,
+   "seconds": 12,
+   "say_ru": "Теперь своё движение становится клипом за пару кнопок и играет в приложении и в Godot.",
+   "sub_ru": "Клип из FreeMoCap → Перенести на модель",
+   "show": [
+    "img/07_app_block.png",
+    "img/06_godot.jpg"
+   ]
+  },
+  {
+   "n": 7,
+   "seconds": 10,
+   "say_ru": "Вердикт: для жестов и поклонов — да, даже с одной камерой. Для бега и быстрых ударов мечом — лучше Mixamo.",
+   "sub_ru": "жесты ✓ · бег и удары ✗",
+   "show": [
+    "img/09_one_vs_three.jpg"
+   ]
+  }
+ ],
+ "reproduce_in_app": [
+  "Персонаж → выбрать гоблина → Анимации → Mixamo (FBX)",
+  "Блок «Клип из записи FreeMoCap»: запись freemocap_sample_data, с 15,7 по 36,9 с → «Клип из FreeMoCap»",
+  "«Перенести на модель» → «Смотреть клипы» → fmc_dance",
+  "Персонаж → В игру → примерочная Godot → блок «Свои записи (FreeMoCap)»"
+ ],
+ "regenerate": [
+  "D:\\conda\\envs\\sf3d\\python.exe tool\\freemocap_link.py D:\\conda\\freemocap\\recordings\\freemocap_sample_data Animations\\FreeMoCap\\fmc_dance.fbx --name fmc_dance --start 15.7 --end 36.9 --queue",
+  "D:\\conda\\envs\\sf3d\\python.exe tool\\blender_queue.py -- -b -P tool/blender_retarget_fbx.py -- work/freemocap_test/goblin/goblin_hero_2_landmarks_rigged.glb work/freemocap_test/fmc_goblin.glb work/freemocap_test/fmc_map.json",
+  "D:\\conda\\envs\\sf3d\\python.exe tool\\blender_queue.py -- -b -P work/freemocap_test/scripts/render_compare.py -- Animations/FreeMoCap/fmc_dance.points.npz work/freemocap_test/fmc_goblin.glb fmc_dance work/freemocap_test/renders frames=200,330,455 yaw=-36 pitch=14 size=720x1280 prefix=cam1"
+ ]
 }

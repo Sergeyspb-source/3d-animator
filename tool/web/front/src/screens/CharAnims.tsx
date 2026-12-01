@@ -15,7 +15,7 @@ import { ZoomImage } from '../components/Zoom';
 type Mode = 'watch' | 'procedural' | 'mixamo';
 interface Opts { clips: { id: string; label: string }[]; manners: { id: string; key: string }[]; deaths: { id: string; key: string }[]; weapons: string[]; fbx_dir: string }
 interface ClipFile { path: string; when: number; clips: string[] }
-interface Rec { path: string; name: string; frames: number; seconds: number; fps: number; when: number }
+interface Rec { path: string; name: string; frames: number; seconds: number; fps: number; when: number; single_camera?: boolean }
 type Row = [string, string, boolean, number, boolean, string];
 
 export default function CharAnims() {
@@ -166,7 +166,7 @@ export default function CharAnims() {
             <div className="field-note">{t('web.fmc_note')}</div>
             <Group gap="xs" align="flex-end" wrap="nowrap">
               <Select size="sm" style={{ flex: 1 }} label={t('web.fmc_recording')} placeholder={t(recs.length ? 'web.fmc_pick' : 'web.fmc_none')} value={rec} onChange={setRec}
-                data={recs.map((r) => ({ value: r.path, label: `${r.name} · ${r.seconds} ${t('web.fmc_sec')}` }))} nothingFoundMessage={t('web.fmc_none')} />
+                data={recs.map((r) => ({ value: r.path, label: `${r.name} · ${r.seconds} ${t('web.fmc_sec')}${r.single_camera ? ' · ' + t('web.fmc_one_cam') : ''}` }))} nothingFoundMessage={t('web.fmc_none')} />
               <Button size="sm" variant="default" onClick={readRecs}>↻</Button>
             </Group>
             {recNow && <div className="field-note">{recNow.path} · {recNow.frames} · {recNow.fps} fps</div>}

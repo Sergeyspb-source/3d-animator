@@ -146,7 +146,8 @@ class Ground:
     def _lift(self, fr, dz):   # the whole body moved along up by dz (the hips' location is in its rest frame)
         fr["loc"] = fr["loc"] + self.rest[self.name["hips"]].inverted() @ (self.up * dz)
 
-    def run(self, frames, loop, down=False, settle=False, gap=0, stats=None, air=None, ease_n=2, exact=False, soft=0.0):
+    def run(self, frames, loop, down=False, settle=False, gap=0, stats=None, air=None, ease_n=2, exact=False, soft=0.0,
+            tol=.02, air_sigma=AIR_SIGMA):
         """The clip's poses put on the ground, in place. down: a foot always on the ground (walking, standing: the
         body as low as puts its lower foot on the floor). air: per frame the height the lower foot should have over
         the floor (0 while the actor stands; mocap), the body moved up or down to it, the moves smoothed a little.
@@ -161,7 +162,7 @@ class Ground:
         if not self.sole_pts["L"] or not self.sole_pts["R"] or n < 2:
             return
         sides = [s for s in "LR" if "thigh_" + s in name and "shin_" + s in name and "foot_" + s in name]
-        tol = .02 * H
+        tol = tol * H   # (a stance: the sole this near the floor; mocap's noisy feet take a wider band)
         if down:
             for fr in frames:
                 self.apply(fr)
@@ -170,14 +171,23 @@ class Ground:
                     fr["loc"] = fr["loc"] - self.rest[name["hips"]].inverted() @ (up * dz)
         if air is not None and len(air) == n:
             moves = []
+            # the lower foot's height as it will stand: a standing foot is laid flat, so its ankle's height over its
+            # height at rest, not the lowest point of a tilted sole (one camera's feet point their toes down ~20 deg:
+            # put on the floor by the toe, the foot laid flat then hung 2-5 % of the height, the leg too short)
+            ank0 = {s: self.arm.data.bones[name["foot_" + s]].head_local.dot(up) - self.floor for s in sides}
             for i, fr in enumerate(frames):
                 self.apply(fr)
-                moves.append(air[i] - (min(min(p.dot(up) for p in self.sole(s)) for s in sides) - self.floor))
+                pb = self.arm.pose.bones
+                if exact:
+                    h = min(pb[name["foot_" + s]].head.dot(up) - self.floor - ank0[s] for s in sides)
+                else:
+                    h = min(min(p.dot(up) for p in self.sole(s)) for s in sides) - self.floor
+                moves.append(air[i] - h)
             # (a gaussian of AIR_SIGMA frames: the lower foot's own shake does not shake the body - 1.5 made the
             # standing goblin 4x shakier than the clip; the planted foot is put on the floor by the IK pass anyway)
             sm = [0.0] * n
-            r = int(3 * AIR_SIGMA + .5)
-            w = [math.exp(-.5 * (k / AIR_SIGMA) ** 2) for k in range(-r, r + 1)]
+            r = max(1, int(3 * air_sigma + .5))
+            w = [math.exp(-.5 * (k / max(air_sigma, 1e-3)) ** 2) for k in range(-r, r + 1)]
             for i in range(n):
                 acc = tot = 0.0
                 for k, wk in zip(range(-r, r + 1), w):
@@ -218,6 +228,9 @@ class Ground:
         plan = {s: [None] * n for s in sides}   # frame -> (ankle target, flat share)
         for s in sides:
             on = [low[s][i] < tol and upright[s][i] > .64 for i in range(n)]
+            if stats is not None:   # (why a foot is not standing: too high, or its shin too far from upright)
+                stats.setdefault("low_frames", {})[s] = sum(1 for i in range(n) if low[s][i] < tol)
+                stats.setdefault("upright_frames", {})[s] = sum(1 for i in range(n) if upright[s][i] > .64)
             if gap and not all(on):   # (mocap noise: a foot standing lifts for a frame or two)
                 k = 0
                 while k < n:
@@ -272,8 +285,9 @@ class Ground:
                     self.leg_to(s, tgt, ease, soft)
                     for _ in range(2):   # the flat sole on the floor (it may hang a little, or be in it, as made)
                         dz = min(q.dot(up) for q in self.sole(s)) - self.floor
-                        if abs(dz) > (1e-5 if exact else .002) * H:
-                            self.leg_to(s, pb[name["foot_" + s]].head - up * dz * ease, ease, soft)
+                        if abs(dz) > (1e-5 if exact else .002) * H:   # (mocap: out of the floor whole, eased or not)
+                            self.leg_to(s, pb[name["foot_" + s]].head - up * dz * (1.0 if exact and dz < 0 else ease),
+                                        ease, soft)
                 else:
                     dz = min(q.dot(up) for q in self.sole(s)) - self.floor
                     if dz < -.002 * H:   # a foot in the swing through the floor: up out of it
@@ -288,6 +302,14 @@ class Ground:
             for bn in fr["q"]:
                 fr["q"][bn] = pb[bn].rotation_quaternion.copy()
             fr["loc"] = pb[name["hips"]].location.copy()
+            if stats is not None and exact:   # (how high a planted foot ended: it should be on the floor)
+                for s in sides:
+                    if plan[s][i] is not None and plan[s][i][1] >= 1.0:
+                        h = (min(q.dot(up) for q in self.sole(s)) - self.floor) / H
+                        stats.setdefault("_planted_high", []).append(h)
+        if stats is not None and stats.get("_planted_high"):
+            hs = sorted(stats.pop("_planted_high"))
+            stats["planted_high_pct"] = [round(hs[int(q * (len(hs) - 1))] * 100, 2) for q in (.5, .9, .99)]
 
 
 # bone roles by name (Mixamo, Godot humanoid, any prefix): the same table as blender_humanoid_anim.py's SEM

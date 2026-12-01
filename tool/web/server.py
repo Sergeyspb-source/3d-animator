@@ -821,7 +821,7 @@ def _fmc_allowed(path: str) -> Path:
         p = Path(path).resolve()
     except (OSError, ValueError):
         raise HTTPException(400, "bad path")
-    roots = _roots() + [r.resolve() for r in FL.ROOTS]
+    roots = _roots() + [r.resolve() for r in FL.ROOTS + [FL.VIDEO_DIR]]
     if not any(p == r or r in p.parents for r in roots):
         raise HTTPException(403, "outside export / work / input / FreeMoCap recordings")
     return p
