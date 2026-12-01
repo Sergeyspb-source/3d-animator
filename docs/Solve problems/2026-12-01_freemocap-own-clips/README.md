@@ -233,5 +233,6 @@ flowchart LR
 - Стенд и замеры: `work/freemocap_test` (`scripts/clip_metrics.py`, `finger_flips.py`, `jerk_parts.py`,
   `render_compare.py`, `godot_check.py`; тестовый сервер приложения `webtest/server_fmc.py`, порт 7887).
 - Коммиты: `cbbd083` — мост FreeMoCap, общий модуль ног, кнопка, тексты, руководство, этот разбор.
+  `a798e8c` — одна камера (`tool/video_pose.py`), высота тела по голеностопу, раздел «Одна камера».
 - Как повторить: «Персонаж → Анимации → Mixamo (FBX)» → «Клип из записи FreeMoCap» → запись
   `freemocap_sample_data`, с 15,7 по 36,9 с → «Клип из FreeMoCap» → «Перенести на модель» → «Смотреть клипы».
