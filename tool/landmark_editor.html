@@ -645,6 +645,31 @@ function footFit(ankle) {
            tip: new THREE.Vector3(t ? t.x : b.x, t ? t.y : b.y, tipZ - .02 * L),
            heel: new THREE.Vector3(h ? h.x : ankle.x, ground + .02 * L, heelZ + .02 * L) };
 }
+// the hip joint's x: over the middle of the thigh, seen from the front in a slice just under the crotch. (It was 90 % of
+// the way from the groin to the knee: legs standing apart put the hip joints on the trousers' outer edge.) The widest
+// piece of the slice on that side is the thigh (a loincloth flap or a hand beside it are narrower); a hand touching it
+// is cut off by the width cap. null (the old rule is kept) when the slice finds nothing that looks like a leg.
+function thighX(groin, knee) {
+  const dir = Math.sign(knee.x - groin.x) || 1, y = groin.y - .03 * H, step = H / 400, runs = [];
+  let start = null;
+  for (let d = 0; d <= .3 * H; d += step) {
+    const on = hitsAt(groin.x + dir * d, y).length > 0;
+    if (on && start === null) start = d;
+    if (!on && start !== null) { runs.push([start, d]); start = null; }
+  }
+  if (start !== null) runs.push([start, .3 * H]);
+  const leg = runs.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0];
+  if (!leg || leg[1] - leg[0] < .03 * H) return null;
+  const c = (leg[0] + Math.min(leg[1], leg[0] + .16 * H)) / 2;
+  return c > .02 * H && c < .2 * H ? groin.x + dir * c : null;
+}
+// depth there: the middle of the thickest piece the front ray crosses (moved inward, the first piece was a loincloth
+// flap and the hip went 4.5 % of the height forward: the knee bent backwards)
+function thickZ(x, y) {
+  const z = hitsAt(x, y); let best = null;
+  for (let i = 0; i + 1 < z.length; i++) if (!best || z[i] - z[i + 1] > best[0] - best[1]) best = [z[i], z[i + 1]];
+  return best ? (best[0] + best[1]) / 2 : depthAt(x, y, .5, false);
+}
 function derive() {
   const M = (id) => V(S.marks[id]);
   const P = {}; const ground = bbox.min.y, top = bbox.max.y;
@@ -669,7 +694,8 @@ function derive() {
     P['shoulder_' + s] = at(lerp(P.neck.x, arm.x, .18), Math.min(arm.y + .02 * H, P.neck.y - .005 * H), .45);
     P['hand_end_' + s] = hand.clone().add(hand.clone().sub(fore).multiplyScalar(.45));
     const knee = P['leg_' + s], ankle = P['foot_' + s];
-    P['upleg_' + s] = at(lerp(groin.x, knee.x, .9), groin.y + .035 * H, .5, false);
+    const ux = thighX(groin, knee), uy = groin.y + .035 * H;
+    P['upleg_' + s] = ux === null ? at(lerp(groin.x, knee.x, .9), uy, .5, false) : new THREE.Vector3(ux, uy, thickZ(ux, uy));
     const ft = footFit(ankle);
     if (ft) {
       P['toe_' + s] = ft.ball; P['toe_end_' + s] = ft.tip; P['heel_' + s] = ft.heel;
