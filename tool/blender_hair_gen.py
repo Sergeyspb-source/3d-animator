@@ -3423,6 +3423,11 @@ def build_lashes(st):
                     for j in range(1, NV):
                         t = j / (NV - 1)
                         q1 = q["root"] + (d0 * t + up_ * (cu * t * t)) * L_
+                        # (its first .03 r not looked at: its root sits on the lid's edge, and a ray from a point on a
+                        # face meets that face at once - on lids of their own topology the lashes there all went down
+                        # and short, a gap along the lid; a fold hanging over the edge is met farther out)
+                        if j == 1:
+                            q0 = q0 + (q1 - q0).normalized() * min(.03 * r, .5 * (q1 - q0).length)
                         h = full.ray_cast(q0, (q1 - q0).normalized(), (q1 - q0).length)
                         if h[0] is not None:
                             return (j - 1) / (NV - 1)
