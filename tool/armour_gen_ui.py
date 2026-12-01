@@ -887,8 +887,14 @@ def made_preview(cfg, req) -> dict:
         nodes = json.loads(nf.read_text(encoding="utf-8")) if nf.exists() else None
     except (OSError, ValueError):
         nodes = None
+    built = None   # (the colour it was made in - not in its name, so a preview made before may be in another: the editor
+    try:           # re-tints it from this one to the colour chosen)
+        built = json.loads((d / f"{style}{tag}.job.json").read_text(encoding="utf-8")).get("params", {}).get("color")
+    except (OSError, ValueError):
+        pass
     return {"ok": True, "log": _t("ag.helmet_ready"),
-            "preview": {"glb": glb.resolve().as_posix(), "mask": mask.resolve().as_posix(), "v": int(glb.stat().st_mtime), "nodes": nodes}}
+            "preview": {"glb": glb.resolve().as_posix(), "mask": mask.resolve().as_posix(), "v": int(glb.stat().st_mtime), "nodes": nodes,
+                        "color": built}}
 
 
 def generate(cfg, req) -> dict:
