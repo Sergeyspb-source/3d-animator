@@ -6,7 +6,7 @@
   "status": "solved",
   "date": "2026-12-01",
   "sessions": [{"name": "FreeMoCap (по заданию «Правки проекта»)", "id": null}],
-  "commits": [],
+  "commits": ["cbbd083"],
   "tags": ["freemocap", "mocap", "mediapipe", "animation", "retarget", "feet", "fingers", "godot"],
   "video": {
     "potential": 4,

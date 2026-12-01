@@ -197,6 +197,6 @@ flowchart LR
   (домашняя папка на D:), обработка без окна — `work/freemocap_test/scripts/run_fmc.py`.
 - Стенд и замеры: `work/freemocap_test` (`scripts/clip_metrics.py`, `finger_flips.py`, `jerk_parts.py`,
   `render_compare.py`, `godot_check.py`; тестовый сервер приложения `webtest/server_fmc.py`, порт 7887).
-- Коммиты: см. `case.json`.
+- Коммиты: `cbbd083` — мост FreeMoCap, общий модуль ног, кнопка, тексты, руководство, этот разбор.
 - Как повторить: «Персонаж → Анимации → Mixamo (FBX)» → «Клип из записи FreeMoCap» → запись
   `freemocap_sample_data`, с 15,7 по 36,9 с → «Клип из FreeMoCap» → «Перенести на модель» → «Смотреть клипы».
