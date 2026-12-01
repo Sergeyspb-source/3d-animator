@@ -66,7 +66,14 @@ KINDS = {
     "trousers":  dict(bones=["Hips"], joints=[], rigid=0, mask="body"),
     "skirt":     dict(bones=["Hips"], joints=[], rigid=0, mask="body"),
     "belt":      dict(bones=["Hips"], joints=[], rigid=.3, mask="body"),
+    "tassets":   dict(bones=["Hips", "{S}UpLeg"], joints=["{S}UpLeg"], rigid=.3, mask="body"),
+    "culet":     dict(bones=["Hips"], joints=["{S}UpLeg", "Spine"], rigid=.6, mask="body"),
 }
+# job "wall": false - a part that is a closed shell already or carries the body's own bones inside (Tripo's segmented
+# kit: the skull in the helmet, the ribs in the breastplate): no inner copy; "push": false - left where it was put (its
+# own bones lie on ours: pushed out, it would leave them); "double_sided": true - its faces drawn from both sides (a
+# thin plate with no wall seen from inside is not see-through); "mask": "hide" in place of the kind's way - every body
+# vertex under it hidden (variant A: the kit's own bones replace ours there)
 
 
 def fail(msg):
@@ -266,7 +273,7 @@ if budget:
     bm.from_mesh(seg.data)
     open_e = len(KG.boundary_edges(bm))
     bm.free()
-    sheet = max(200, int((budget - 2 * open_e) / 2))
+    sheet = max(200, int((budget - 2 * open_e) / 2)) if job.get("wall", True) else max(200, budget)
     if tris > sheet:
         vg = seg.vertex_groups.new(name="_knife_edge")   # the open edge held (weight 1: not collapsed)
         bm = bmesh.new()
@@ -444,7 +451,7 @@ def push_out(radius, rigid):
     return left
 
 
-rep["close_to_skin"] = push_out(max((.3 if RIGID >= .8 else .12) * size, 1e-6), RIGID >= .95)
+rep["close_to_skin"] = push_out(max((.3 if RIGID >= .8 else .12) * size, 1e-6), RIGID >= .95) if job.get("push", True) else 0
 me.update()
 
 
@@ -500,7 +507,7 @@ def push_bumps(radius, rounds=3):
     return moved
 
 
-rep["bumps_moved"] = push_bumps(max(.06 * size, 1e-6))
+rep["bumps_moved"] = push_bumps(max(.06 * size, 1e-6)) if job.get("push", True) else 0
 
 # ---------------------------------------------------------------------------------------------- mirrored copy
 pieces = [(seg, side)]
@@ -697,13 +704,20 @@ for o, sd in pieces:
     bm.from_mesh(o.data)
     edge_pts = [v.co.copy() for v in bm.verts if any(len(e.link_faces) == 1 for e in v.link_edges)]
     RIM_PTS.extend(edge_pts)
-    im = inner_material(o)
-    wrep = KG.make_wall(bm, THICK, outward_by(mains or [b.name for b in d_arm.data.bones]), inner_mat=im)
+    if job.get("wall", True):
+        im = inner_material(o)
+        wrep = KG.make_wall(bm, THICK, outward_by(mains or [b.name for b in d_arm.data.bones]), inner_mat=im)
+    else:
+        wrep = {"inner": 0, "rim": 0}
+    if job.get("double_sided"):
+        for m in o.data.materials:
+            if m is not None:
+                m.use_backface_culling = False
     bm.to_mesh(o.data)
     bm.free()
     for p in o.data.polygons:
         p.use_smooth = True
-    allowed_all = list(allowed) + list(allowed) if allowed is not None else []
+    allowed_all = (list(allowed) + list(allowed) if job.get("wall", True) else list(allowed)) if allowed is not None else []
     # (make_wall adds the inner vertices in the outer ones' order, one each)
     allowed_all = allowed_all[:len(o.data.vertices)]
     o.vertex_groups.clear()
@@ -817,7 +831,7 @@ if job.get("mask"):
     zs = [(o.matrix_world @ v.co).z for o in body for v in o.data.vertices]
     Hm = max(zs) - min(zs)
     mm = lambda x: x / 1750 * Hm  # noqa: E731
-    way = K["mask"]
+    way = job.get("mask_way") or K["mask"]
     if way == "press":
         keys = BM.press_under(body, out_objs, mm(float(job.get("press_in") or K.get("press", 15))), mm(30),
                               by_bone=kind != "cuirass")
@@ -843,6 +857,10 @@ if job.get("mask"):
                         hset.add(k)
             rep["mask_core"] = [sum(1 for k in core if len(k) == 3), len(hset)]   # (under it, hidden past the band)
             keys = [list(k) for k in hset] + [k for k in keys if tuple(k[:3]) not in hset]
+    elif way == "none":   # variant B: nothing of the body hidden (our own bones stay, the part's were cut out)
+        keys = []
+    elif way == "hide":   # variant A: all of the body under it hidden (its own bones show instead)
+        keys = BM.body_mask(body, out_objs, erode=0)
     elif way == "head":
         keys = seen_kept(BM.body_mask(body, out_objs, cover=30, erode=1), out_objs)
         # only the skin that moves with the head itself: by the jaw, the lips, the neck it moves under the rigid shell

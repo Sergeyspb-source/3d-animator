@@ -5,57 +5,374 @@
   "hook_ru": "Нейросеть лепит рыцаря одним куском — латы и тело в одной «коже»; мы режем её ножом-кругом, и вещь гнётся с нашим персонажем без дыр.",
   "status": "solved",
   "date": "2026-12-01",
-  "sessions": [{"name": "Нож-круг: вещь с одетой модели", "id": "запущена из local_e34b3455-30a6-47ca-b378-81932d2b8d06 (координатор)"}],
-  "commits": ["3b077ab"],
-  "tags": ["armour", "knife", "segmentation", "tripo", "weights", "mask"],
+  "sessions": [
+    {
+      "name": "Нож-круг: вещь с одетой модели",
+      "id": "запущена из local_e34b3455-30a6-47ca-b378-81932d2b8d06 (координатор)"
+    }
+  ],
+  "commits": [
+    "3b077ab"
+  ],
+  "tags": [
+    "armour",
+    "kit",
+    "knife",
+    "mask",
+    "segmentation",
+    "skeleton",
+    "tripo",
+    "tripo-segment",
+    "weights"
+  ],
   "video": {
     "potential": 4,
     "why_ru": "Наглядный инструмент (диск режет модель, куски перекрашиваются на лету) и честная история провалов: незамкнутое кольцо, смятый наруч, соски сквозь латы.",
     "wow_moment_ru": "Полупрозрачный диск едет по руке рыцаря, куски перекрашиваются, и этот же наруч шагает на руке гоблина.",
     "length_seconds": 100,
-    "thumbnail": {"image": "src/hero.png", "text_ru": "НОЖ ДЛЯ НЕЙРОСЕТИ"}
+    "thumbnail": {
+      "image": "src/hero.png",
+      "text_ru": "НОЖ ДЛЯ НЕЙРОСЕТИ"
+    }
   },
   "numbers": [
-    {"what_ru": "Кожа сквозь нагрудник, худший клип («удар сверху»)", "before": 5.7, "after": 0.3, "unit_ru": "%", "better": "lower", "measured_on": "blender_wear_qa.py, 12 клипов, каждый 3-й кадр", "run": null, "note_ru": "before = нагрудник с обрубками рук и общей жёсткостью; after = рез по пройме, жёсткость по доле своих костей, отталкивание со стороны кожи"},
-    {"what_ru": "Дыры маски шлема, худший клип (лук)", "before": 5.9, "after": 2.4, "unit_ru": "%", "better": "lower", "measured_on": "blender_wear_qa.py, 12 клипов", "run": null, "note_ru": "before = прятать всё под шлемом; after = кроме видного снаружи, кожи челюсти/губ/шеи и с кончиками ушей"},
-    {"what_ru": "Кусок модели, ставший «вещью» после трёх щелчков спереди по предплечью", "before": 20.2, "after": 1.3, "unit_ru": "% модели", "better": "lower", "measured_on": "предпросмотр ножа, 49 770 треугольников", "run": null, "note_ru": "before = круг через три точки; after = «перпендикулярно кости» с центром на кости"},
-    {"what_ru": "Кожа сквозь наруч, худший клип", "before": null, "after": 0.0, "unit_ru": "%", "better": "lower", "measured_on": "blender_wear_qa.py, 12 клипов", "run": null, "note_ru": "дыр 0 %, у края до 4,4 %"},
-    {"what_ru": "Вес файла одной вещи", "before": 11.8, "after": 3.3, "unit_ru": "МБ", "better": "lower", "measured_on": "GLB", "run": null, "note_ru": "атлас Tripo 2048: PNG металла/шероховатости 9,3 МБ → JPEG 0,8 МБ"},
-    {"what_ru": "Срез + чистка одной вещи", "before": null, "after": 3.4, "unit_ru": "секунд", "better": "lower", "measured_on": "ноутбук, CPU, очередь Blender свободна", "run": "repeat", "note_ru": "подгонка 5–10 с, проверка в движении 17 с"}
+    {
+      "what_ru": "Кожа сквозь нагрудник, худший клип («удар сверху»)",
+      "before": 5.7,
+      "after": 0.3,
+      "unit_ru": "%",
+      "better": "lower",
+      "measured_on": "blender_wear_qa.py, 12 клипов, каждый 3-й кадр",
+      "run": null,
+      "note_ru": "before = нагрудник с обрубками рук и общей жёсткостью; after = рез по пройме, жёсткость по доле своих костей, отталкивание со стороны кожи"
+    },
+    {
+      "what_ru": "Дыры маски шлема, худший клип (лук)",
+      "before": 5.9,
+      "after": 2.4,
+      "unit_ru": "%",
+      "better": "lower",
+      "measured_on": "blender_wear_qa.py, 12 клипов",
+      "run": null,
+      "note_ru": "before = прятать всё под шлемом; after = кроме видного снаружи, кожи челюсти/губ/шеи и с кончиками ушей"
+    },
+    {
+      "what_ru": "Кусок модели, ставший «вещью» после трёх щелчков спереди по предплечью",
+      "before": 20.2,
+      "after": 1.3,
+      "unit_ru": "% модели",
+      "better": "lower",
+      "measured_on": "предпросмотр ножа, 49 770 треугольников",
+      "run": null,
+      "note_ru": "before = круг через три точки; after = «перпендикулярно кости» с центром на кости"
+    },
+    {
+      "what_ru": "Кожа сквозь наруч, худший клип",
+      "before": null,
+      "after": 0.0,
+      "unit_ru": "%",
+      "better": "lower",
+      "measured_on": "blender_wear_qa.py, 12 клипов",
+      "run": null,
+      "note_ru": "дыр 0 %, у края до 4,4 %"
+    },
+    {
+      "what_ru": "Вес файла одной вещи",
+      "before": 11.8,
+      "after": 3.3,
+      "unit_ru": "МБ",
+      "better": "lower",
+      "measured_on": "GLB",
+      "run": null,
+      "note_ru": "атлас Tripo 2048: PNG металла/шероховатости 9,3 МБ → JPEG 0,8 МБ"
+    },
+    {
+      "what_ru": "Срез + чистка одной вещи",
+      "before": null,
+      "after": 3.4,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "ноутбук, CPU, очередь Blender свободна",
+      "run": "repeat",
+      "note_ru": "подгонка 5–10 с, проверка в движении 17 с"
+    },
+    {
+      "what_ru": "Скелет в латах: треугольников всего комплекта",
+      "before": 1896205,
+      "after": 90985,
+      "unit_ru": "треугольников",
+      "better": "lower",
+      "measured_on": "25 вещей, GLB",
+      "run": null,
+      "note_ru": "31 часть Tripo Smart Segment, перчатки выброшены (вариант Б)"
+    },
+    {
+      "what_ru": "Скелет в латах: дыры, весь комплект, худший клип",
+      "before": 28.0,
+      "after": 0.4,
+      "unit_ru": "%",
+      "better": "lower",
+      "measured_on": "blender_wear_qa.py, 12 клипов",
+      "run": null,
+      "note_ru": "before = наплечник, проверенный один; after = все 25 вещей разом с общей маской"
+    },
+    {
+      "what_ru": "Скелет в латах: кости сквозь вещи, весь комплект, худший клип",
+      "before": null,
+      "after": 2.4,
+      "unit_ru": "%",
+      "better": "lower",
+      "measured_on": "blender_wear_qa.py, 12 клипов",
+      "run": null,
+      "note_ru": "это 1–2 вершины ребра под мышкой"
+    },
+    {
+      "what_ru": "Шлем, вариант Б: доля чистого черепа снаружи",
+      "before": null,
+      "after": 39,
+      "unit_ru": "%",
+      "better": "lower",
+      "measured_on": "лучи по нормалям кости",
+      "run": null,
+      "note_ru": "поэтому выбран А; у сапога 22 %"
+    },
+    {
+      "what_ru": "Края соседних частей, сапог и поножь: совпало точек",
+      "before": null,
+      "after": 196,
+      "unit_ru": "из 196",
+      "better": "higher",
+      "measured_on": "голосование сдвигов, сетка 0,2 мм",
+      "run": null,
+      "note_ru": "манжета и перчатка — 259 из 259"
+    }
   ],
   "media": [
-    {"file": "img/01_cut_clean_motion.jpg", "clean": "src/knife_sheet.png", "kind": "render", "role": "result", "pair": null, "caption_ru": "Наруч, нагрудник, шлем: срез ножом · после чистки · на теле в движении (src/*_knife, *_clean, *_pose.png по отдельности)"},
-    {"file": "img/02_open_ring_vs_bone.jpg", "clean": "src/ring_open.png", "kind": "screenshot", "role": "attempt", "pair": "ring", "caption_ru": "Три щелчка спереди: кольцо не замкнулось (зелёное — пятая часть модели) против «перпендикулярно кости»"},
-    {"file": null, "clean": "src/ring_perp.png", "kind": "screenshot", "role": "after", "pair": "ring", "caption_ru": "Те же точки, «перпендикулярно кости»: только предплечье"},
-    {"file": "img/03_knife_in_app.jpg", "clean": "src/app.png", "kind": "screenshot", "role": "context", "pair": null, "caption_ru": "Нож в приложении: Экипировка → Каталог → Снять с одетой модели → Разрезать ножом"},
-    {"file": "img/04_three_pieces_walking.jpg", "clean": "src/hero.png", "kind": "render", "role": "result", "pair": null, "caption_ru": "Все три вещи на гоблине, клип «ходьба»"}
+    {
+      "file": "img/01_cut_clean_motion.jpg",
+      "clean": "src/knife_sheet.png",
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Наруч, нагрудник, шлем: срез ножом · после чистки · на теле в движении (src/*_knife, *_clean, *_pose.png по отдельности)"
+    },
+    {
+      "file": "img/02_open_ring_vs_bone.jpg",
+      "clean": "src/ring_open.png",
+      "kind": "screenshot",
+      "role": "attempt",
+      "pair": "ring",
+      "caption_ru": "Три щелчка спереди: кольцо не замкнулось (зелёное — пятая часть модели) против «перпендикулярно кости»"
+    },
+    {
+      "file": null,
+      "clean": "src/ring_perp.png",
+      "kind": "screenshot",
+      "role": "after",
+      "pair": "ring",
+      "caption_ru": "Те же точки, «перпендикулярно кости»: только предплечье"
+    },
+    {
+      "file": "img/03_knife_in_app.jpg",
+      "clean": "src/app.png",
+      "kind": "screenshot",
+      "role": "context",
+      "pair": null,
+      "caption_ru": "Нож в приложении: Экипировка → Каталог → Снять с одетой модели → Разрезать ножом"
+    },
+    {
+      "file": "img/04_three_pieces_walking.jpg",
+      "clean": "src/hero.png",
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Все три вещи на гоблине, клип «ходьба»"
+    },
+    {
+      "file": "img/05_kit_as_sent.jpg",
+      "clean": "src/skelet_sheet_parts.png",
+      "kind": "render",
+      "role": "problem",
+      "pair": null,
+      "caption_ru": "Латы скелета, как их прислал Tripo: 31 часть сеткой"
+    },
+    {
+      "file": "img/06_kit_assembled.jpg",
+      "clean": "src/skelet_asm2_front.png",
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Латник, собранный по краям и посаженный на чистый скелет"
+    },
+    {
+      "file": "img/07_variant_a_b.jpg",
+      "clean": "src/skelet_ab_sheet.png",
+      "kind": "render",
+      "role": "attempt",
+      "pair": null,
+      "caption_ru": "Вариант А и Б: шлем, сапог, кисть"
+    },
+    {
+      "file": "img/08_skelet_kit.jpg",
+      "clean": "src/skelet_final_sheet.png",
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Броня как пришла · на чистом скелете · в движении"
+    },
+    {
+      "file": "img/09_skelet_godot.jpg",
+      "clean": "src/skelet_godot_close.png",
+      "kind": "screenshot",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Скелет в латах в примерочной Godot"
+    }
   ],
   "models": [
-    {"role": "before", "path": "export/character/medieval_knight_armor_3d_model/medieval_knight_armor_3d_model_rigged.glb", "label_ru": "Рыцарь-гоблин из Tripo (одна оболочка, скелет UniRig)", "height_m": 1.0, "front_yaw_deg": 0, "quirks_ru": "узел Icosphere — форма кости от импорта; уши — отдельные куски сетки"},
-    {"role": "after", "path": "D:\\conda\\tmp\\sf3d_knife_test\\export\\character\\man_muscul_no_segment_no_rig\\armor\\bracer_knight.glb", "label_ru": "Наруч на гоблине (обе руки)", "height_m": 1.0, "front_yaw_deg": 0, "quirks_ru": "со скелетом гоблина; маска .mask.json рядом (вдавливание кожи)"},
-    {"role": "after", "path": "D:\\conda\\tmp\\sf3d_knife_test\\export\\character\\man_muscul_no_segment_no_rig\\armor\\cuirass_knight.glb", "label_ru": "Нагрудник на гоблине", "height_m": 1.0, "front_yaw_deg": 0, "quirks_ru": "середина кожи под ним спрятана маской"},
-    {"role": "after", "path": "D:\\conda\\tmp\\sf3d_knife_test\\export\\character\\man_muscul_no_segment_no_rig\\armor\\helmet_knight.glb", "label_ru": "Шлем на гоблине", "height_m": 1.0, "front_yaw_deg": 0, "quirks_ru": "в шлеме дыры для ушей, как у рыцаря"},
-    {"role": "reference", "path": "D:\\conda\\tmp\\sf3d_knife_test\\work\\wardrobe\\man_muscul_no_segment_no_rig_anim.glb", "label_ru": "Гоблин с 12 клипами (для поз)", "height_m": 1.0, "front_yaw_deg": 0, "quirks_ru": ""}
+    {
+      "role": "before",
+      "path": "export/character/medieval_knight_armor_3d_model/medieval_knight_armor_3d_model_rigged.glb",
+      "label_ru": "Рыцарь-гоблин из Tripo (одна оболочка, скелет UniRig)",
+      "height_m": 1.0,
+      "front_yaw_deg": 0,
+      "quirks_ru": "узел Icosphere — форма кости от импорта; уши — отдельные куски сетки"
+    },
+    {
+      "role": "after",
+      "path": "D:\\conda\\tmp\\sf3d_knife_test\\export\\character\\man_muscul_no_segment_no_rig\\armor\\bracer_knight.glb",
+      "label_ru": "Наруч на гоблине (обе руки)",
+      "height_m": 1.0,
+      "front_yaw_deg": 0,
+      "quirks_ru": "со скелетом гоблина; маска .mask.json рядом (вдавливание кожи)"
+    },
+    {
+      "role": "after",
+      "path": "D:\\conda\\tmp\\sf3d_knife_test\\export\\character\\man_muscul_no_segment_no_rig\\armor\\cuirass_knight.glb",
+      "label_ru": "Нагрудник на гоблине",
+      "height_m": 1.0,
+      "front_yaw_deg": 0,
+      "quirks_ru": "середина кожи под ним спрятана маской"
+    },
+    {
+      "role": "after",
+      "path": "D:\\conda\\tmp\\sf3d_knife_test\\export\\character\\man_muscul_no_segment_no_rig\\armor\\helmet_knight.glb",
+      "label_ru": "Шлем на гоблине",
+      "height_m": 1.0,
+      "front_yaw_deg": 0,
+      "quirks_ru": "в шлеме дыры для ушей, как у рыцаря"
+    },
+    {
+      "role": "reference",
+      "path": "D:\\conda\\tmp\\sf3d_knife_test\\work\\wardrobe\\man_muscul_no_segment_no_rig_anim.glb",
+      "label_ru": "Гоблин с 12 клипами (для поз)",
+      "height_m": 1.0,
+      "front_yaw_deg": 0,
+      "quirks_ru": ""
+    },
+    {
+      "role": "before",
+      "path": "work/segmentation-skelet/Skelet-Armor-Segmentation.glb",
+      "label_ru": "Латы скелета от Tripo, 31 часть сеткой",
+      "height_m": 1.0,
+      "front_yaw_deg": -90,
+      "quirks_ru": "части разложены сеткой и смотрят в −X; 1,9 млн треугольников"
+    },
+    {
+      "role": "after",
+      "path": "work/segmentation-skelet/knife/kit_all/kit_all.glb",
+      "label_ru": "Весь комплект на скелете чистого тела (25 вещей)",
+      "height_m": 0.96,
+      "front_yaw_deg": 0,
+      "quirks_ru": "только вещи и скелет; тело — work/segmentation-skelet/Skelet-Body-No-Armor.glb, маска kit_all.mask.json"
+    }
   ],
   "beats": [
-    {"n": 1, "seconds": 13, "say_ru": "Нейросеть слепила нам рыцаря. Но латы и тело у него — один кусок, как шоколадный заяц. Снять наруч и надеть на своего гоблина нельзя.", "sub_ru": "Латы и тело — одна «кожа»", "show": ["model:before"]},
-    {"n": 2, "seconds": 14, "say_ru": "Мы сделали нож. Три щелчка — и через точки проходит круг. Он режет только внутри себя, куски сразу раскрашиваются.", "sub_ru": "3 точки → круг-нож", "show": ["app:Экипировка → Каталог → Снять с одетой модели → Разрезать ножом", "img/03_knife_in_app.jpg"]},
-    {"n": 3, "seconds": 14, "say_ru": "Первая попытка: щёлкали по руке спереди, и круг не дорезал её сзади. Вещью стала пятая часть рыцаря. Тогда круг встал поперёк кости.", "sub_ru": "20 % модели → 1,3 %", "show": ["img/02_open_ring_vs_bone.jpg"]},
-    {"n": 4, "seconds": 12, "say_ru": "Вырезанный кусок тонкий, как бумага. Программа чистит рваный край, даёт ему толщину и переносит по скелету на гоблина другого сложения.", "sub_ru": "Чистка, стенка, перенос по скелету", "show": ["src/bracer_clean.png", "src/cuirass_clean.png", "src/helmet_clean.png"]},
-    {"n": 5, "seconds": 15, "say_ru": "Самое коварное — движение. Мускулистый гоблин двигал руками, и соски проходили сквозь нагрудник: бугорки уже треугольников доспеха. Их нашли со стороны кожи и спрятали.", "sub_ru": "Кожа сквозь нагрудник: 5,7 % → 0,3 %", "show": ["src/cuirass_pose.png"]},
-    {"n": 6, "seconds": 12, "say_ru": "Итог: наруч, нагрудник и шлем в двенадцати клипах. Кожи сквозь вещь — от нуля до трёх десятых процента.", "sub_ru": "12 клипов: 0–0,3 % сквозь вещь", "show": ["img/01_cut_clean_motion.jpg", "img/04_three_pieces_walking.jpg"]}
+    {
+      "n": 1,
+      "seconds": 13,
+      "say_ru": "Нейросеть слепила нам рыцаря. Но латы и тело у него — один кусок, как шоколадный заяц. Снять наруч и надеть на своего гоблина нельзя.",
+      "sub_ru": "Латы и тело — одна «кожа»",
+      "show": [
+        "model:before"
+      ]
+    },
+    {
+      "n": 2,
+      "seconds": 14,
+      "say_ru": "Мы сделали нож. Три щелчка — и через точки проходит круг. Он режет только внутри себя, куски сразу раскрашиваются.",
+      "sub_ru": "3 точки → круг-нож",
+      "show": [
+        "app:Экипировка → Каталог → Снять с одетой модели → Разрезать ножом",
+        "img/03_knife_in_app.jpg"
+      ]
+    },
+    {
+      "n": 3,
+      "seconds": 14,
+      "say_ru": "Первая попытка: щёлкали по руке спереди, и круг не дорезал её сзади. Вещью стала пятая часть рыцаря. Тогда круг встал поперёк кости.",
+      "sub_ru": "20 % модели → 1,3 %",
+      "show": [
+        "img/02_open_ring_vs_bone.jpg"
+      ]
+    },
+    {
+      "n": 4,
+      "seconds": 12,
+      "say_ru": "Вырезанный кусок тонкий, как бумага. Программа чистит рваный край, даёт ему толщину и переносит по скелету на гоблина другого сложения.",
+      "sub_ru": "Чистка, стенка, перенос по скелету",
+      "show": [
+        "src/bracer_clean.png",
+        "src/cuirass_clean.png",
+        "src/helmet_clean.png"
+      ]
+    },
+    {
+      "n": 5,
+      "seconds": 15,
+      "say_ru": "Самое коварное — движение. Мускулистый гоблин двигал руками, и соски проходили сквозь нагрудник: бугорки уже треугольников доспеха. Их нашли со стороны кожи и спрятали.",
+      "sub_ru": "Кожа сквозь нагрудник: 5,7 % → 0,3 %",
+      "show": [
+        "src/cuirass_pose.png"
+      ]
+    },
+    {
+      "n": 6,
+      "seconds": 12,
+      "say_ru": "Итог: наруч, нагрудник и шлем в двенадцати клипах. Кожи сквозь вещь — от нуля до трёх десятых процента.",
+      "sub_ru": "12 клипов: 0–0,3 % сквозь вещь",
+      "show": [
+        "img/01_cut_clean_motion.jpg",
+        "img/04_three_pieces_walking.jpg"
+      ]
+    },
+    {
+      "n": 7,
+      "seconds": 15,
+      "say_ru": "Потом пришёл настоящий заказ: латы для скелета, порезанные на тридцать одну часть и разложенные сеткой. Мы собрали их как пазл — края соседних частей совпали до точки — и надели на чистый скелет.",
+      "sub_ru": "31 часть → пазл по краям → на скелет",
+      "show": [
+        "img/05_kit_as_sent.jpg",
+        "img/06_kit_assembled.jpg",
+        "img/08_skelet_kit.jpg"
+      ]
+    }
   ],
   "reproduce_in_app": [
     "Тестовая копия: D:\\conda\\envs\\sf3d\\python.exe -u D:/conda/tmp/sf3d_knife_test/webtest/server_knife.py --port 7894 (или .claude/launch.json «sf3d-knife-web»)",
     "Объект сверху: man_muscul_no_segment_no_rig",
     "Экипировка → Каталог → «Снять с одетой модели» → «Разрезать ножом» → GLB одетой модели (work/knife_in/knight_rigged.glb)",
-    "✂ три щелчка вокруг запястья и локтя → галочка «перпендикулярно кости» → ✔ по предплечью → «Вырезать и почистить» → «Надеть на персонажа» → «Проверить в движении»"
+    "✂ три щелчка вокруг запястья и локтя → галочка «перпендикулярно кости» → ✔ по предплечью → «Вырезать и почистить» → «Надеть на персонажа» → «Проверить в движении»",
+    "Скелет в латах: сборка и подгонка — скриптами (work/segmentation-skelet/knife/scripts), в приложении видны 25 вещей персонажа «skelet» на стенде (Экипировка → Проверка / примерочная), export не тронут"
   ],
   "regenerate": [
     "D:\\conda\\envs\\sf3d\\python.exe D:/conda/tmp/sf3d_knife_test/work/kt/drive.py bracer cuirass helmet   (срез + подгонка, Blender через tool/blender_queue.py)",
     "KQA=bracer,cuirass,helmet: тот же drive.py без среза — проверка в движении через очередь",
     "node work/wear_test/ui/knife_shots.mjs D:/conda/tmp/sf3d_knife_test/work/kt/final 7894   (снимки редактора), knife_shots2.mjs (кольцо, приложение)",
     "D:\\conda\\envs\\sf3d\\python.exe tool/blender_queue.py -- -b --factory-startup -P D:/conda/tmp/sf3d_knife_test/work/kt/render_seg.py -- <out.png> view=q3 tex=<item>.src.glb",
-    "D:\\conda\\envs\\sf3d\\python.exe tool/blender_queue.py -- -b --factory-startup -P D:/conda/tmp/sf3d_knife_test/work/kt/render_pose.py -- <out.png> <anim.glb> <clip> <frame> q3 <piece.glb,...> frame=<i|name>"
+    "D:\\conda\\envs\\sf3d\\python.exe tool/blender_queue.py -- -b --factory-startup -P D:/conda/tmp/sf3d_knife_test/work/kt/render_pose.py -- <out.png> <anim.glb> <clip> <frame> q3 <piece.glb,...> frame=<i|name>",
+    "blender tool/blender_kit_assemble.py -- <body.glb> <parts.glb> <out_dir>  (через tool/blender_queue.py)",
+    "blender tool/blender_kit_segments.py -- <body.glb> <out_dir>/assembled.glb <seg_dir>",
+    "python work/segmentation-skelet/knife/scripts/kit_fit.py A <items> --no-qa ; kit_all.py ; godot_check.py ; final_sheet.py"
   ]
 }
