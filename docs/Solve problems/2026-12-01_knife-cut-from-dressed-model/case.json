@@ -6,7 +6,7 @@
   "status": "solved",
   "date": "2026-12-01",
   "sessions": [{"name": "Нож-круг: вещь с одетой модели", "id": "запущена из local_e34b3455-30a6-47ca-b378-81932d2b8d06 (координатор)"}],
-  "commits": [],
+  "commits": ["3b077ab"],
   "tags": ["armour", "knife", "segmentation", "tripo", "weights", "mask"],
   "video": {
     "potential": 4,
