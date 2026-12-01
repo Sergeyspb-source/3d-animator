@@ -607,8 +607,10 @@ def build_cards(L, part, cut_z, wave=0., messy=0., swept=0., narrow=1.):
     return [cards, top], solid
 
 
-def scalp_shell(region, lift, name, close=0):
-    """the region's skin (welded), each point raised out from the head by lift(vertex)"""
+def scalp_shell(region, lift, name, close=0, skip_mats=(), drop=None):
+    """the region's skin (welded), each point raised out from the head by lift(vertex); skip_mats: the skin's points
+    only on faces of these materials (names' starts) left out; drop(point): left out after the closing too (a closing
+    across it joined two parts it keeps apart)"""
     bm = bmesh.new(); bm.from_mesh(me); bm.transform(skin.matrix_world)
     for lay in list(bm.verts.layers.deform.values()):   # (the skin's weights not carried over: its groups are not the hair's)
         bm.verts.layers.deform.remove(lay)
@@ -621,6 +623,12 @@ def scalp_shell(region, lift, name, close=0):
         for _ in range(close):
             closed -= {v for v in closed if any(e.other_vert(v) not in closed for e in v.link_edges)}
         keep |= closed
+    if skip_mats:
+        mn = [m.name if m else "" for m in me.materials]
+        own = lambda f: f.material_index < len(mn) and mn[f.material_index].startswith(skip_mats)   # noqa: E731
+        keep = {v for v in keep if not (v.link_faces and all(own(f) for f in v.link_faces))}
+    if drop is not None:
+        keep = {v for v in keep if not drop(v.co)}
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if v not in keep], context="VERTS")
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
     for lay in list(bm.loops.layers.uv.values()):
@@ -1111,10 +1119,11 @@ def face_frame():
                 mw=.55 * u + .04 * R, yTop=yM + .55 * (E.z - yM))
 
 
-def beard_field(F, kind, patch, outline=None):
+def beard_field(F, kind, patch, outline=None, lip_drop=0.):
     """where a beard grows, as a field: how far a point is inside it (< 0 outside) - its line smooth wherever it
     crosses the face's polygons (a yes/no per vertex was the skin's staircase). Each condition a margin: and the
-    least of them, or the most, not the negative"""
+    least of them, or the most, not the negative. lip_drop: the lips' oval's bottom that much lower (the beard's edge
+    under the lower lip raised by its own thickness, and its region grown a little past the field's line)"""
     front, yM, mx, u, mw, fM, yC = F["front"], F["yM"], F["mx"], F["u"], F["mw"], F["fM"], F["yC"]
     AND, OR = min, max
 
@@ -1123,9 +1132,9 @@ def beard_field(F, kind, patch, outline=None):
 
     def lips(p):
         if outline is not None:   # (an oval round the lips themselves: the box ate the beard by the corners, inside its outline)
-            ax, zc, az = .5 * u + .03 * R, yM + .5 * (F["lipUp"] - F["lipDn"]), .5 * (F["lipUp"] + F["lipDn"])
+            ax, zc, az = .5 * u + .03 * R, yM + .5 * (F["lipUp"] - F["lipDn"] - lip_drop), .5 * (F["lipUp"] + F["lipDn"] + lip_drop)
             return (1 - ((p.x - mx) / ax) ** 2 - ((p.z - zc) / az) ** 2) * min(ax, az)
-        return AND(p.z - (yM - F["lipDn"]), yM + F["lipUp"] - p.z, mw - abs(p.x - mx))
+        return AND(p.z - (yM - F["lipDn"] - lip_drop), yM + F["lipUp"] - p.z, mw - abs(p.x - mx))
 
     def below(p):   # (under the mouth; under the jaw the throat only, not down the neck's sides)
         k = 1.6 + (1.05 - 1.6) * smooth(yC, yC - .4 * u, p.z)
@@ -1160,6 +1169,7 @@ def beard_field(F, kind, patch, outline=None):
         if kind == "goatee":
             return AND(m, below(p), 1.1 * mw - abs(p.x - mx), p.z - (yC - .3 * R))
         return AND(m, OR(below(p), cheeks(p)))
+    field.lips = lips   # (the lips' oval alone: > 0 inside it)
     return field
 
 
@@ -1559,6 +1569,13 @@ def beard_nodes(F, kind, patch, loop):
             out[k] = full.find_nearest(m)[0] or m
             mm = Vector((2 * mx - m.x, m.y, m.z))
             out[k[:-2] + "_R"] = full.find_nearest(mm)[0] or mm
+    # (the ones under the mouth not on the lower lip: a default kept from another face put them on this one's lip -
+    # hero_goblin_undercloth's short lip - and the beard's edge went up there, over the lip)
+    for k in loop:
+        if k.startswith(("chin_", "lip_")) and k not in NODES_IN and abs(out[k].x - mx) < .55 * u and out[k].z > yM - F["lipDn"]:
+            h = cast(Vector((out[k].x, O.y - 4 * R, yM - F["lipDn"])), BACK, 8 * R, tree=bvh)
+            if h:
+                out[k] = h[0]
     return out
 
 
@@ -1643,8 +1660,8 @@ def build_beard(st):
             kf = max(-.5, min(1.5, (cf - vol * R * cfg["J"] - tip.y) / Lh))
         NODES_OUT["tip"] = Vector((mx, cf - vol * R * cfg["J"] - kf * Lh, yC - Lh))
     if st == "stubble":
-        fld = beard_field(F, "stubble", False, OL)
-        sh = scalp_shell(lambda p: fld(p) > -.06 * R, lambda v: .006 * R, "hair_beard", close=3)
+        fld = beard_field(F, "stubble", False, OL, .03 * R)   # (its region .06 R past the field's line: half that under the lip)
+        sh = scalp_shell(lambda p: fld(p) > -.06 * R, lambda v: .006 * R, "hair_beard", close=3, skip_mats=("lip_inner", "lip_shelf", "mouth"))
         bm = bmesh.new(); bm.from_mesh(sh.data)
         bm.verts.ensure_lookup_table()
         fade = {v.index: min(1., max(0., (fld(v.co) + .02 * R) / (.15 * R))) for v in bm.verts}
@@ -1670,7 +1687,10 @@ def build_beard(st):
         # the mass on the skin: the region raised by its thickness (thin at its outer edge, not at the mouth's),
         # closed under (a solid); under the jaw it hangs: its outside drawn down - most at the chin's front, none at
         # the throat - to a point in the middle, a little forward, off the chest
-        fldR = beard_field(F, st, cfg["patch"], OL)
+        # (under the lower lip its edge lower by the job's beard_lip_drop, x R: none needed now - its edge not drawn up to
+        # an outline over the lip, its thickness not raised up out of the fold under it; .04 R was 7 mm of bare chin)
+        lip_drop = float(job.get("beard_lip_drop", 0.)) * R
+        fldR = beard_field(F, st, cfg["patch"], OL, lip_drop)
         # (with an outline: a little past it, thinning to nothing just outside it - its edge then on the contour; the
         # edge's way in thinned it inside it and the remesh cut that off: the beard stopped short of its outline)
         def beard_t(p):   # (the beard's own thickness under a point of the moustache; none off it)
@@ -1689,9 +1709,16 @@ def build_beard(st):
             return any((p - c).length < r_ + .15 * R for c, r_ in mpts)
 
         def bridge(p):   # (under a moustache's end just past the beard's edge: the beard on to it - the two one; no wider
-            # than the moustache: its edge, faded, showed round it as stubble; over the beard its ends stay out)
-            return OL is not None and mmode == "merge" and fldR(p) > -.35 * R and any((p - c).length < r_ + .03 * R for c, r_ in mend)
-        sh = scalp_shell((lambda p: fldR(p) > -.08 * R or bridge(p)) if OL is not None else beard_region(F, st, cfg["patch"]), lambda v: 0., "beard_base", close=3)
+            # than the moustache: its edge, faded, showed round it as stubble; over the beard its ends stay out. Not
+            # on the lips: on the upper lip by the corner it was a strip a face wide, full thick - a flat twisted fin
+            # from the moustache's end down to the beard, read as a tear - hero_goblin_undercloth's right corner)
+            return (OL is not None and mmode == "merge" and fldR(p) > -.35 * R and fldR.lips(p) < 0. and abs(p.x - mx) > .5 * u
+                    and any((p - c).length < r_ + .03 * R for c, r_ in mend))
+        # (not on the mouth's own faces: the lips' roll in by the corners, their hidden fold - the beard grew into the
+        # mouth there; nothing in the lips' oval after the closing either: it joined the part under a moustache's end
+        # over the corner to the beard under it, straight across the corner - a flat fin, a «tear» by the moustache)
+        sh = scalp_shell((lambda p: fldR(p) > -.08 * R or bridge(p)) if OL is not None else beard_region(F, st, cfg["patch"]), lambda v: 0., "beard_base", close=3,
+                         skip_mats=("lip_inner", "lip_shelf", "mouth"), drop=(lambda p: fldR.lips(p) > 0.) if OL is not None else None)
         sb = bmesh.new(); sb.from_mesh(sh.data); bpy.data.objects.remove(sh, do_unlink=True)
         sb.normal_update(); sb.verts.ensure_lookup_table()
         for e in sb.edges:   # (the mouth's edge: not where the thickness starts)
@@ -1716,6 +1743,11 @@ def build_beard(st):
             nn = v.normal.copy()
             if nn.dot(v.co - O) < 0:
                 nn.negate()
+            # (in the fold under the lower lip the skin looks up: raised that way the beard's thickness stood up over
+            # the lip's bottom, 1-3 mm of hair on the lip - hero_goblin_undercloth. There it goes out, not up)
+            if nn.z > 0 and abs(v.co.x - mx) < .6 * u and yM - F["lipDn"] - .6 * u < v.co.z < yM:
+                nn.z *= 1 - smooth(yM - F["lipDn"] - .6 * u, yM - F["lipDn"], v.co.z)
+                nn.normalize()
             low = smooth(yM, yC - .3 * u, v.co.z)
             if OL is not None:
                 m_ = fldR(v.co)
@@ -1738,8 +1770,9 @@ def build_beard(st):
                     cb.faces.new((vout[b], vout[a], vin[a], vin[b]))
         if Lh <= .05 * R and cfg["T"] < .05:   # (thin, nothing hanging: its outside only, straight off the skin - a remesh lost it)
             cb.free(); sb.free()
-            fld = beard_field(F, st, cfg["patch"], OL)
-            sh = scalp_shell(lambda p: fld(p) > -.06 * R, lambda v: 0., "beard_base", close=3)   # (wider: its line drawn by the alpha)
+            fld = beard_field(F, st, cfg["patch"], OL, lip_drop)
+            sh = scalp_shell(lambda p: fld(p) > -.06 * R, lambda v: 0., "beard_base", close=3,   # (wider: its line drawn by the alpha)
+                             skip_mats=("lip_inner", "lip_shelf", "mouth"))
             sb = bmesh.new(); sb.from_mesh(sh.data); bpy.data.objects.remove(sh, do_unlink=True)
             sb.normal_update(); sb.verts.ensure_lookup_table()
             dist = edge_dist(sb)
@@ -1871,7 +1904,14 @@ def build_beard(st):
         bm.normal_update()
         bm.verts.ensure_lookup_table()
         fixed = {v.index for v in bm.verts if any(f.material_index == 1 for f in v.link_faces)}   # (the moustache's: as made)
-        conform(bm, .012 * R, .35 * R, (lambda p: None if bridge(p) and fldR(p) < -.02 * R else OL.edge_target(p)) if OL is not None else None, fixed)   # (its edge down on the skin: on its outline - not where it went on past it to the moustache; by the moustache it left the outline short, under the lip)
+        def edge_to(p):   # (its edge down on the skin: on its outline - not where it went on past it to the moustache; by
+            # the moustache it left the outline short, under the lip. Not up onto the lips either: an outline drawn
+            # over the lower lip drew the beard's edge up over it - 2-3 mm of hair on the lip)
+            if bridge(p) and fldR(p) < -.02 * R:
+                return None
+            t_ = OL.edge_target(p)
+            return None if t_ is None or fldR.lips(t_[0]) > 0. else t_
+        conform(bm, .012 * R, .35 * R, edge_to if OL is not None else None, fixed)
         push_out(bm, .012 * R)
         bm.verts.ensure_lookup_table()
         dist = edge_dist(bm)

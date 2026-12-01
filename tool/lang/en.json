@@ -735,6 +735,8 @@
  "ag.working": "Blender is baking the textures and giving the weights (about a minute)…",
  "ag.worn": "Worn (the number is the layer: the new piece goes over the ticked ones with a lower layer, under the ones with a higher):",
  "ag.worn_held": "Show with it (no effect on a weapon or a shield):",
+ "ag.worn_stale": "⚠ The skeleton was rebuilt after these pieces - they are made on the old skin: {0}. Open each and press «Generate».",
+ "ag.worn_stale_title": "Made before the skeleton's last build, on the old skin: open it and press «Generate»",
  "ag.worn_shown": " — shown only",
  "ag.wrap": "Wrap over the front",
  "anim.angry": "Angry",

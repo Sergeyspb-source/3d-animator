@@ -10189,9 +10189,13 @@ function listWorn() {   // the pieces already on the character, a tick each — 
     if (w && !(WORN.get(w.item) || {}).on) wearPiece(w, true).then(() => { const c = $('worn').querySelector(`[data-w="${DATA.worn.indexOf(w)}"]`); if (c) c.checked = true; }).catch((er) => console.error(er));
   }
   const rows = DATA.worn.map((w, i) => [w, i]).filter(([w]) => w.item !== me);
+  // (made before the skeleton's last build: on the old skin - a beard grown where the neck had holes kept the holes)
+  const old = (w) => !!(w.v && DATA.rigged_v && w.v < DATA.rigged_v);
+  const stale = rows.filter(([w]) => old(w)).map(([w]) => w.item);
   $('wornRow').hidden = !rows.length;
-  $('wornNote').textContent = ['weapon', 'shield'].includes(S.piece) ? '{{js:ag.worn_held}}' : '{{js:ag.worn}}';
-  $('worn').innerHTML = rows.map(([w, i]) => `<label class="chk" style="margin:2px 8px 2px 0" title="${LABEL[w.piece] || ''}"><input type="checkbox" data-w="${i}" ${WORN.get(w.item) && WORN.get(w.item).on ? 'checked' : ''}> <span class="wname" data-open="${i}" title="{{js:ag.worn_open}}">${w.item}</span>${HELD.includes(w.piece) ? '' : `<input type="number" class="wlayer${w.layer != null ? ' set' : ''}" data-layer="${i}" min="0" max="9" step="0.1" value="${layerOfW(w)}" title="{{js:ag.worn_layer_title}}">`}${!isHeld() && HELD.includes(w.piece) ? '{{js:ag.worn_shown}}' : ''}<button class="wdel" data-del="${i}" title="{{js:ag.remove_title}}">✕</button></label>`).join('');
+  $('wornNote').textContent = (['weapon', 'shield'].includes(S.piece) ? '{{js:ag.worn_held}}' : '{{js:ag.worn}}')
+    + (stale.length ? ' ' + '{{js:ag.worn_stale}}'.replace('{0}', stale.join(', ')) : '');
+  $('worn').innerHTML = rows.map(([w, i]) => `<label class="chk" style="margin:2px 8px 2px 0" title="${LABEL[w.piece] || ''}"><input type="checkbox" data-w="${i}" ${WORN.get(w.item) && WORN.get(w.item).on ? 'checked' : ''}> <span class="wname" data-open="${i}" title="{{js:ag.worn_open}}">${w.item}</span>${old(w) ? '<span title="{{js:ag.worn_stale_title}}" style="color:#e0a030;margin-left:2px">⚠</span>' : ''}${HELD.includes(w.piece) ? '' : `<input type="number" class="wlayer${w.layer != null ? ' set' : ''}" data-layer="${i}" min="0" max="9" step="0.1" value="${layerOfW(w)}" title="{{js:ag.worn_layer_title}}">`}${!isHeld() && HELD.includes(w.piece) ? '{{js:ag.worn_shown}}' : ''}<button class="wdel" data-del="${i}" title="{{js:ag.remove_title}}">✕</button></label>`).join('');
 }
 const b64 = (ta) => { const u = new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 function payload() {   // every part in one mesh: positions (glTF axes), faces (sizes, vertices, material slots), texture
