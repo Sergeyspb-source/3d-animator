@@ -648,7 +648,23 @@ report["inner_mouth_faces_removed"] = len(inner)
 # deeper in, the source's mouth inside (its cheeks' inner sides, 0.35 W and more behind the lips, near the slit's
 # height) need not reach across the slit to show: half on the head, half on the jaw, they stretched into thin strips
 # beside the teeth as the mouth opened. They go too; the cavity, the gums and the tongue are there
-deep = []
+# As deep and as low lies the outside under a short jaw: hero_goblin_undercloth's chin ends 0.25 W under the slit, the
+# neck under it 0.8-1 W behind the lips, and its faces went - two holes in the neck (man_muscul's too). The neck sees
+# the open air, the mouth's inside only the mouth: of 64 rays over a face's front half the inside's let out 0-1 (a gap
+# between the lips), the neck's 20-36. A face that sees out through 8 is the outside and stays.
+_nw = fw.to_3x3().inverted().transposed()
+def sees_out(f, c):
+    n = (_nw @ f.normal).normalized()
+    t = n.orthogonal().normalized(); b = n.cross(t)
+    o, k_out = c + n * (0.01 * W), 0
+    for k in range(64):
+        z = (k + 0.5) / 64; r = math.sqrt(1 - z * z); a = k * 2.39996   # (spread evenly over the half-sphere)
+        if skin_bvh.ray_cast(o, n * z + t * (r * math.cos(a)) + b * (r * math.sin(a)), 20 * W)[0] is None:
+            k_out += 1
+            if k_out >= 8:
+                return True
+    return False
+deep, deep_kept = [], 0
 for f in bm.faces:
     _m = _mats[f.material_index] if f.material_index < len(_mats) else None
     if _m and _m.name.startswith(("lip_inner", "face_mask")):
@@ -663,9 +679,13 @@ for f in bm.faces:
         continue
     sy = skin_y(c.x, c.z)
     if sy is not None and c.y > sy + 0.35 * W and all(P(v).y > sy + 0.25 * W for v in f.verts):
-        deep.append(f)
+        if sees_out(f, c):
+            deep_kept += 1
+        else:
+            deep.append(f)
 bmesh.ops.delete(bm, geom=deep, context="FACES_ONLY")
 report["deep_inner_faces_removed"] = len(deep)
+report["deep_outside_kept"] = deep_kept
 # a face holding a vertex of the upper lip's slit side and one of the lower's spans the slit, wherever the line runs
 # (lips meeting a little above the clicked line left such a face whole: it stretched into a strip)
 _up, _lo = {v for v in upper if v.is_valid}, {v for v in lower if v.is_valid}
