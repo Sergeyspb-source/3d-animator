@@ -71,6 +71,11 @@ export function CrOverviewScreen({ go }: { go: (r: Route) => void }) {
       <ScrollArea className="panel">
         <Stack gap="sm" p="sm">
           <div><div className="panel-title">{o?.name || t('cr.section')}</div>{o && <div className="field-note">{o.dir}</div>}</div>
+          {/* at the top, as on the character's overview (under the rows nobody found it) */}
+          <Group grow>
+            <FileButton onChange={add} accept=".glb">{(p) => <Button {...p} variant="default" leftSection={<IconPlus size={16} />}>{t('ui.char_add')}</Button>}</FileButton>
+            {o && <Button variant="default" leftSection={<IconFolder size={16} />} onClick={() => post('/api/open', { path: o.dir })}>{t('ui.char_open_folder')}</Button>}
+          </Group>
           {!id && <PickList creatures />}
           {o && <>
             {row(t('ui.skeleton'), rig ? t('web.cr_rig_state', rig.bones, Object.entries(rig.paws).map(([k, n]) => `${k} ${n}`).join(', ') || '—', rig.tail) : t('web.ov_none'), !!rig, 'skeleton',
@@ -79,10 +84,6 @@ export function CrOverviewScreen({ go }: { go: (r: Route) => void }) {
             {row(t('web.step_paint'), o.paints.length ? o.paints.map((x) => x.title).join(', ') : t('web.ov_none'), o.paints.length > 0, 'paint')}
             {row(t('web.step_game'), t('cr.godot_btn'), false, 'game')}
           </>}
-          <Group grow>
-            <FileButton onChange={add} accept=".glb">{(p) => <Button {...p} variant="default" leftSection={<IconPlus size={16} />}>{t('ui.char_add')}</Button>}</FileButton>
-            {o && <Button variant="default" leftSection={<IconFolder size={16} />} onClick={() => post('/api/open', { path: o.dir })}>{t('ui.char_open_folder')}</Button>}
-          </Group>
           {o && <Button variant="subtle" color="rust" leftSection={<IconTrash size={16} />} onClick={() => askRemove([{ id: o.id, draft: false }])}>{t('ui.char_delete')}</Button>}
           {objs.creatures.length > 0 && (
             <details className="files">

@@ -126,6 +126,11 @@ export default function CharOverview({ go }: { go: (r: Route) => void }) {
             <div className="panel-title">{o?.name || t('web.sec_character')}</div>
             {o && <div className="field-note">{o.dir}</div>}
           </div>
+          {/* at the top: under «Model height» the user did not find it */}
+          <Group grow>
+            <FileButton onChange={add} accept=".glb">{(p) => <Button {...p} variant="default" leftSection={<IconPlus size={16} />}>{t('ui.char_add')}</Button>}</FileButton>
+            {o && <Button variant="default" leftSection={<IconFolder size={16} />} onClick={() => post('/api/open', { path: o.dir })}>{t('ui.char_open_folder')}</Button>}
+          </Group>
           {!(asCharacter(cur)) && <PickList />}
           {o && <>
             <Row title={t('ui.skeleton')} ok={!!rig} onOpen={step('character', 'skeleton')}
@@ -141,10 +146,6 @@ export default function CharOverview({ go }: { go: (r: Route) => void }) {
             <Row title={t('web.step_game')} onOpen={step('character', 'game')} state={t('ed.fitting_room_in_godot')} />
             <Height o={o} done={() => setAgain((x) => x + 1)} />
           </>}
-          <Group grow>
-            <FileButton onChange={add} accept=".glb">{(p) => <Button {...p} variant="default" leftSection={<IconPlus size={16} />}>{t('ui.char_add')}</Button>}</FileButton>
-            {o && <Button variant="default" leftSection={<IconFolder size={16} />} onClick={() => post('/api/open', { path: o.dir })}>{t('ui.char_open_folder')}</Button>}
-          </Group>
           {o && (
             <details className="files">
               <summary>{t('web.files', o.files.length)}</summary>
