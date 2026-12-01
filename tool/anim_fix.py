@@ -27,13 +27,39 @@ KINDS_L = ("bone", "ik", "floor", "lock", "grip", "fingers", "seam", "ground")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+class Clips:
+    """a gallery block's clips (anim_gallery: the character's skeleton, no mesh, in the gallery's cache) edited on the
+    character's model; its fixes are named as a clip file beside the character, base = <folder>/<stem>_gal_<group>.glb
+    (not a file itself): <stem>_gal_<group>.fix.json, <stem>_gal_<group>_fix.glb"""
+    def __init__(self, base, clips, model):
+        self.base, self.clips, self.model = Path(base), Path(clips), Path(model)
+
+
+def _base(src) -> Path:
+    return src.base if isinstance(src, Clips) else Path(src)
+
+
+def _clips(src) -> Path:   # (the file the clips are read from)
+    return src.clips if isinstance(src, Clips) else Path(src)
+
+
+def gallery(rigged, group: str, cfg=None) -> "Clips":
+    """the gallery block <group> of the character (made: anim_gallery.build_block) as an editable clip set"""
+    import anim_gallery as AG
+    import landmarks as LM
+    import sf3d_tool as T
+    rigged = Path(rigged)
+    glb = AG._work(cfg or T.load_config(), AG._name(rigged)) / "blocks" / f"{group}.glb"
+    return Clips(rigged.parent / f"{LM._stem(rigged)}_gal_{group}.glb", glb, rigged)
+
+
 def fix_json(src) -> Path:
-    src = Path(src)
+    src = _base(src)
     return src.with_name(src.stem + ".fix.json")
 
 
 def fix_glb(src) -> Path:
-    src = Path(src)
+    src = _base(src)
     return src.with_name(src.stem + "_fix.glb")
 
 
@@ -199,8 +225,8 @@ def _wanted(e) -> bool:   # a clip baked: it has layers or its time changed
 
 def rigged_of(src):
     """the character's skeleton model beside its clip file (<stem>_landmarks_rigged.glb or <stem>_rigged.glb)"""
-    src = Path(src)
-    stem = re.sub(r"_(anim|fbx)$", "", src.stem)
+    src = _base(src)
+    stem = re.sub(r"_(anim|fbx|gal_.+)$", "", src.stem)
     for n in (f"{stem}_landmarks_rigged.glb", f"{stem}_rigged.glb"):
         if (src.parent / n).exists():
             return src.parent / n
@@ -231,8 +257,9 @@ def _node() -> str:
 
 def bake(src, log=print) -> dict:
     """every clip with layers baked into <stem>_<kind>_fix.glb (made anew: a clip whose layers were all taken off
-    leaves it); the layers baked are remembered per clip (the page shows «baked» while they are unchanged)"""
-    src = Path(src)
+    leaves it); the layers baked are remembered per clip (the page shows «baked» while they are unchanged). A gallery
+    block (Clips) is baked on the character's model"""
+    src = src if isinstance(src, Clips) else Path(src)
     d = load(src)
     todo = [{"name": n, "layers": e.get("layers") or [], "time": e.get("time") or {}} for n, e in d["clips"].items() if _wanted(e)]
     out = fix_glb(src)
@@ -249,7 +276,8 @@ def bake(src, log=print) -> dict:
         return {"file": None, "path": None, "clips": [], "baked": {}}
     with tempfile.TemporaryDirectory(prefix="anim_fix_") as tmp:
         job = Path(tmp) / "job.json"
-        job.write_text(json.dumps({"src": str(src), "out": str(out), "clips": todo, "fist": fist_of(src) or None}), encoding="utf-8")
+        job.write_text(json.dumps({"src": str(_clips(src)), "out": str(out), "clips": todo, "fist": fist_of(src) or None,
+                                   **({"model": str(src.model)} if isinstance(src, Clips) else {})}), encoding="utf-8")
         t0 = time.time()
         r = subprocess.run([_node(), str(ROOT / "anim_fix_bake.mjs"), str(job)], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW)
@@ -257,12 +285,12 @@ def bake(src, log=print) -> dict:
     if r.returncode or not line:
         raise RuntimeError("bake failed: " + (r.stdout + r.stderr)[-800:])
     res = json.loads(line[len("ANIM_FIX_OK "):])
-    loops = {c["name"]: c["loop"] for c in glb_clips(src)}
+    loops = {c["name"]: c["loop"] for c in glb_clips(_clips(src))}
     info = [c for c in res["clips"] if not c.get("error")]
     by = {t["name"]: t for t in todo}
     meta.write_text(json.dumps([{"name": c["name"], "frames": c["frames"], "seconds": c["seconds"],
                                  "loop": bool(loops.get(c["source"], False) or c.get("seam") or by[c["source"]]["time"].get("loop")),
-                                 "source": src.name, "source_clip": c["source"], "layers": len(by[c["source"]]["layers"]),
+                                 "source": _clips(src).name, "source_clip": c["source"], "layers": len(by[c["source"]]["layers"]),
                                  "time": by[c["source"]]["time"], "bad_before": c["bad_before"], "bad_after": c["bad_after"],
                                  "under_before": c.get("under_before"), "under_after": c.get("under_after")} for c in info],
                                ensure_ascii=False, indent=1), encoding="utf-8")
@@ -364,7 +392,7 @@ def to_game(src, target) -> dict:
         bdir.mkdir(exist_ok=True)
         backup = bdir / f"{time.strftime('%Y%m%d_%H%M%S')}_{target.parent.name}_{target.name}"
         shutil.copy2(target, backup)
-    base = target if target.exists() else src
+    base = target if target.exists() else (src.model if isinstance(src, Clips) else src)
     tmp = target.with_name(target.name + ".sf3d_part")
     try:
         r = _inject(base, fix, tmp, {c["name"] for c in meta if c.get("loop")})
@@ -375,14 +403,14 @@ def to_game(src, target) -> dict:
     d["game"] = str(target)
     _write(src, d)
     return {"target": str(target), "project": str(proj), "replaced": r["replaced"], "added": r["added"],
-            "bytes": r["bytes"], "backup": str(backup) if backup else None, "new": base == src}
+            "bytes": r["bytes"], "backup": str(backup) if backup else None, "new": base != target}
 
 
 def blocks(folder, stem: str) -> list:
     """the fitting room's blocks of fixed clips (sf3d_wardrobe.gd reads gallery.json): ready, nothing to make"""
     out = []
-    for kind in KINDS:
-        glb = Path(folder) / f"{stem}_{kind}_fix.glb"
+    gal = sorted(Path(folder).glob(f"{stem}_gal_*_fix.glb"))
+    for kind, glb in [(k, Path(folder) / f"{stem}_{k}_fix.glb") for k in KINDS] + [("gal", g) for g in gal]:
         meta = Path(str(glb) + ".json")
         if not glb.exists() or not meta.exists():
             continue
@@ -390,12 +418,13 @@ def blocks(folder, stem: str) -> list:
             clips = json.loads(meta.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
+        group = glb.name[len(stem) + 5:-len("_fix.glb")] if kind == "gal" else ""
         try:
             from i18n import t as _t
-            label = _t("af.block_" + kind)
+            label = _t("af.block_gal", _t("anim." + group)) if kind == "gal" else _t("af.block_" + kind)
         except Exception:  # noqa: BLE001  (outside the app: no texts)
-            label = f"fixed ({kind})"
-        out.append({"key": f"fix_{kind}", "label": label, "weapons": [],
+            label = f"fixed ({group or kind})"
+        out.append({"key": f"fix_gal_{group}" if kind == "gal" else f"fix_{kind}", "label": label, "weapons": [],
                     "clips": [{"id": c["name"], "label": c["name"] + " ✎", "loop": bool(c.get("loop"))} for c in clips],
                     "glb": str(glb), "ready": True, "cmd": []})
     return out

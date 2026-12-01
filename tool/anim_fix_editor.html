@@ -305,8 +305,14 @@ let scan = { bad: [], under: [], before: null };
 
 // ---------------------------------------------------------------- load
 async function load() {
-  const buf = await (await fetch(D.glb)).arrayBuffer();
+  let buf = await (await fetch(D.glb)).arrayBuffer();
   g = C.readGLB(buf);
+  if (D.clipsGlb) {   // a gallery block: its clips (no mesh) on the character's model - one file of both, as the bake makes it
+    g = C.mergeClips(g, C.readGLB(await (await fetch(D.clipsGlb)).arrayBuffer()));
+    const packed = C.packGLB(g.json, g.bin);
+    buf = packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength);
+    g = C.readGLB(buf);
+  }
   rig = new C.Rig(g.json);
   clips = C.readClips(g);
   rig.skin = new C.Skin(g, rig);
@@ -1038,7 +1044,11 @@ async function api(path, body) {
 const dirtyClips = () => Object.fromEntries(Object.keys(FIX).filter((k) => stateOf(k) !== SAVED[k]).map((k) => [k, FIX[k]]));
 const timesOf = (send) => Object.fromEntries(Object.keys(send).map((k) => [k, TIME[k] || {}]));
 $('bSave').addEventListener('click', async () => {
-  try { const send = dirtyClips(); await api('/save', { clips: send, times: timesOf(send) }); for (const k of Object.keys(send)) SAVED[k] = stateOf(k); status(T('af.saved')); saveUi(); }
+  try {
+    const send = dirtyClips(), j = await api('/save', { clips: send, times: timesOf(send) });
+    for (const k of Object.keys(send)) { if (j.state && j.state[k]) FIX[k] = j.state[k].layers; SAVED[k] = stateOf(k); }   // (as the server keeps them)
+    status(T('af.saved')); layersUi(); saveUi();
+  }
   catch (e) { status(T('af.failed', e.message), true); }
 });
 $('bApply').addEventListener('click', async () => {
@@ -1046,8 +1056,10 @@ $('bApply').addEventListener('click', async () => {
   try {
     const send = dirtyClips(); send[clip.name] = FIX[clip.name];
     const j = await api('/apply', { clips: send, times: timesOf(send) });
+    for (const [k, v] of Object.entries(j.baked || {})) if (k in send) FIX[k] = JSON.parse(JSON.stringify(v));   // (as the server keeps them)
     for (const k of Object.keys(send)) SAVED[k] = stateOf(k);
     for (const [k, v] of Object.entries(j.baked || {})) BAKED[k] = canon(v) + '|' + canonTime((j.baked_time || {})[k]);
+    layersUi();
     const me = (j.clips || []).find((c) => c.source === clip.name);
     status(me ? T('af.baked', (j.clips || []).length, j.file, me.bad_before, me.bad_after) : T('af.baked_none', j.file || ''));
     saveUi(); clipOptions();

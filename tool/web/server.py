@@ -716,7 +716,7 @@ async def outfit_run(req: Request):
 import knife_api as KA  # noqa: E402  (the knife: a piece cut out of a dressed model, /editor/knife and /api/knife/*)
 KA.mount(app, tasks, Task, _allowed, _char)
 import animfix_api as AFA  # noqa: E402  (the clip editor: fix layers over a clip, /editor/animfix and /api/animfix/*)
-AFA.mount(app, _allowed, _char)
+AFA.mount(app, _allowed, _char, tasks, Task)
 import shape_api as SHA  # noqa: E402  (the character's shape by hand: /editor/shape and /api/char/shape/*)
 SHA.mount(app, tasks, _allowed, _char)
 

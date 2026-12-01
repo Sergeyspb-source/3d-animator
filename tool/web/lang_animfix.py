@@ -98,6 +98,10 @@ TEXTS = {
                 "Left button: orbit (or pick a joint), right: pan, wheel: zoom. Ctrl+Z: undo."),
     "af.block_anim": ("Правленые клипы (свои)", "Fixed clips (own)"),
     "af.block_fbx": ("Правленые клипы (Mixamo)", "Fixed clips (Mixamo)"),
+    "af.block_gal": ("Правленые: {}", "Fixed: {}"),
+    "af.gal_missing": ("Блок галереи «{}» ещё не собран на этом персонаже", "The gallery block «{}» is not made on this character yet"),
+    "af.gal_building": ("Собираю блок галереи «{}» (Blender, около минуты на 50 клипов)…", "Making the gallery block «{}» (Blender, about a minute per 50 clips)…"),
+    "af.gal_task": ("Блок галереи", "Gallery block"),
     # stage 2: new layer kinds, the clip check, the clip's time
     "af.add_kind": ("Вид нового слоя", "The new layer's kind"),
     "af.k_lock": ("Стопа стоит", "Foot stands"),
@@ -197,6 +201,13 @@ TEXTS = {
     "web.af_edit": ("✎ Править клип", "✎ Edit the clip"),
     "web.af_edit_tip": ("Открыть клип, который сейчас играет, в редакторе правки", "Open the clip playing now in the clip editor"),
     "web.af_fixed": ("правленых: {}", "fixed: {}"),
+    "web.af_gallery": ("Галерея", "Gallery"),
+    "web.af_char_clips": ("Клипы персонажа", "The character's clips"),
+    "web.af_gal_pick": ("Группа галереи", "Gallery group"),
+    "web.af_gal_build": ("Собрать блок", "Make the block"),
+    "web.af_gal_not_made": ("Этот блок галереи ещё не собран на персонаже. «Собрать блок» перенесёт его клипы на скелет (Blender, около минуты на 50 клипов), потом их можно править.",
+                            "This gallery block is not made on the character yet. «Make the block» carries its clips onto the skeleton (Blender, about a minute per 50 clips); then they can be edited."),
+    "web.af_gal_stale": ("блок старее персонажа или переноса — пересоберите", "the block is older than the character or the retarget — make it again"),
 }
 
 

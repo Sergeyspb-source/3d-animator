@@ -51,6 +51,10 @@ export default function CharAnims() {
   const [fixClip, setFixClip] = useLocalStorage<string>({ key: 'sf3d.fix_clip', defaultValue: '' });
   const [openClip, setOpenClip] = useState<string | null>(null);   // the clip the editor opens with (its own switches do not reload it)
   const [fixed, setFixed] = useState<Record<string, { clips: Record<string, { layers: number; baked: boolean }>; file: string | null }>>({});
+  // «Edit» on the gallery: a group's block (its clips carried onto this character) - made here when it is not yet
+  const [fixSrc, setFixSrc] = useLocalStorage<string>({ key: 'sf3d.fix_src', defaultValue: 'clips' });
+  const [galGroup, setGalGroup] = useLocalStorage<string | null>({ key: 'sf3d.fix_gal', defaultValue: null });
+  const [groups, setGroups] = useState<{ key: string; label: string; clips: number; made: boolean; fresh: boolean; fixed: number }[]>([]);
 
   useEffect(() => { get<Opts>('/api/anim/options').then((o) => { setOpt(o); setFolder((f) => f || o.fbx_dir); setWeapon((w) => w ?? o.weapons[0]); }); }, []);
   useEffect(() => { if (id) get<typeof st>(`/api/anim/state?id=${encodeURIComponent(id)}`).then(setSt).catch(() => setSt(null)); }, [id, finished]);
@@ -66,6 +70,7 @@ export default function CharAnims() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (mode === 'fix' && openClip === null) setOpenClip(fixClip || ''); }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (id) get<typeof fixed>(`/api/animfix/state?id=${encodeURIComponent(id)}`).then(setFixed).catch(() => setFixed({})); }, [id, finished, mode]);
+  useEffect(() => { if (id && mode === 'fix') get<{ groups: typeof groups }>(`/api/animfix/gallery?id=${encodeURIComponent(id)}`).then((r) => setGroups(r.groups)).catch(() => setGroups([])); }, [id, finished, mode]);
   useEffect(() => onTaskFinished((tk) => {
     if (tk.kind !== 'char' || tk.meta?.char !== id) return;
     if (tk.status === 'error') { notifications.show({ color: 'rust', title: tk.title, message: tk.error || '' }); return; }
@@ -98,15 +103,19 @@ export default function CharAnims() {
       <SegmentedControl size="xs" value={mode} onChange={(m) => setMode(m as Mode)} data={[
         { value: 'watch', label: t('web.anim_watch') }, { value: 'fix', label: t('web.anim_fix') }, { value: 'procedural', label: t('web.anim_proc') }, { value: 'mixamo', label: t('web.anim_mixamo') }]} />
       {(mode === 'watch' || mode === 'fix') && <>
-        <SegmentedControl size="xs" value={kind} onChange={setKind} data={[
+        {!(mode === 'fix' && fixSrc === 'gal') && <SegmentedControl size="xs" value={kind} onChange={setKind} data={[
           { value: 'anim', label: `${t('web.anim_kind_anim')} (${st?.anim?.clips.length ?? 0})`, disabled: !has('anim') },
-          { value: 'fbx', label: `${t('web.anim_kind_fbx')} (${st?.fbx?.clips.length ?? 0})`, disabled: !has('fbx') }]} />
+          { value: 'fbx', label: `${t('web.anim_kind_fbx')} (${st?.fbx?.clips.length ?? 0})`, disabled: !has('fbx') }]} />}
         {mode === 'watch' && <Select size="xs" w={240} data={opt.weapons} value={weapon} onChange={setWeapon} allowDeselect={false} aria-label={t('ui.weapons_in_hand_only_for_viewing')} />}
-        {mode === 'fix' && fixedN(kind) > 0 && <Text size="xs" c="dimmed">{t('web.af_fixed', fixedN(kind))}</Text>}
+        {mode === 'fix' && <SegmentedControl size="xs" value={fixSrc} onChange={setFixSrc} data={[
+          { value: 'clips', label: t('web.af_char_clips') }, { value: 'gal', label: t('web.af_gallery'), disabled: !groups.length }]} />}
+        {mode === 'fix' && fixSrc === 'gal' && <Select size="xs" w={260} aria-label={t('web.af_gal_pick')} value={galGroup} onChange={setGalGroup} allowDeselect={false}
+          data={groups.map((g) => ({ value: g.key, label: `${g.label} (${g.clips})${g.fixed ? ` ✎${g.fixed}` : ''}${g.made ? '' : ' ·'}` }))} />}
+        {mode === 'fix' && fixSrc !== 'gal' && fixedN(kind) > 0 && <Text size="xs" c="dimmed">{t('web.af_fixed', fixedN(kind))}</Text>}
         <div style={{ flex: 1 }} />
         {mode === 'watch' && <Button size="compact-sm" variant="default" disabled={!has(kind)} title={t('web.af_edit_tip')}
           onClick={() => { if (playing) setFixClip(playing); setOpenClip(playing || fixClip); setMode('fix'); }}>{t('web.af_edit')}</Button>}
-        <Button size="compact-sm" variant="default" disabled={!has(kind) || running} onClick={() => post('/api/anim/check', { id, kind })}>{t('cc.button')}</Button>
+        {!(mode === 'fix' && fixSrc === 'gal') && <Button size="compact-sm" variant="default" disabled={!has(kind) || running} onClick={() => post('/api/anim/check', { id, kind })}>{t('cc.button')}</Button>}
       </>}
       {mode !== 'watch' && mode !== 'fix' && <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>{t(mode === 'procedural' ? 'ui.a_set_of_ready_clips_for_a_humanoid' : 'ui.animations_from_mixamo_fbx_without')}</Text>}
     </Group>
@@ -120,6 +129,20 @@ export default function CharAnims() {
         {check && <div className="checkbar"><pre>{check}</pre><Button size="compact-xs" variant="subtle" color="gray" onClick={() => setCheck('')}>×</Button></div>}
         {k ? <EditorFrame src={`/editor/clips?id=${encodeURIComponent(id)}&kind=${k}&weapon=${encodeURIComponent(weapon || '')}&theme=${colorScheme}&v=${(st as any)?.[k]?.when ?? 0}`} title={t('cr.anim_tab')} />
           : <div className="placeholder"><Text c="dimmed">{t('web.anim_none')}</Text></div>}
+      </div>
+    );
+  }
+  if (mode === 'fix' && fixSrc === 'gal') {
+    const g = groups.find((x) => x.key === galGroup) || null;
+    return (
+      <div className="equip">
+        {head}
+        {g && g.made ? <EditorFrame src={`/editor/animfix?id=${encodeURIComponent(id)}&kind=${encodeURIComponent('gal:' + g.key)}&clip=&theme=${colorScheme}`} title={t('web.anim_fix')} />
+          : <div className="placeholder"><Stack align="center" gap="sm" maw={520}>
+            <Text c="dimmed" ta="center">{g ? t('web.af_gal_not_made') : t('web.af_gal_pick')}</Text>
+            {g && <Button disabled={running} onClick={() => post('/api/animfix/build_block', { id, group: g.key })}>{t('web.af_gal_build')}</Button>}
+          </Stack></div>}
+        {g && g.made && !g.fresh && <Text size="xs" c="dimmed" px="sm">{t('web.af_gal_stale')}</Text>}
       </div>
     );
   }

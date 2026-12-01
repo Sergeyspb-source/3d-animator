@@ -16,12 +16,26 @@ PAGE = TOOL / "anim_fix_editor.html"
 CORE = TOOL / "anim_fix_core.mjs"
 
 
-def mount(app, allowed, char):
+def mount(app, allowed, char, tasks=None, Task=None):
     import anim_fix as AF
     import anims as AN
+    import sf3d_ui as UI
     from pages import inject
 
-    def src_of(cid: str, kind: str) -> Path:
+    def rigged(cid: str) -> Path:
+        r = UI._rigged_path(char(cid))
+        if not r or not Path(r).exists():
+            raise HTTPException(404, _t("cc.none"))
+        return Path(r)
+
+    def src_of(cid: str, kind: str):
+        """the clips to edit: the character's clip file (anim / fbx) or a gallery block «gal:<group>» on its model"""
+        if kind.startswith("gal:"):
+            c = AF.gallery(rigged(cid), kind[4:])
+            if not c.clips.exists() or not Path(str(c.clips) + ".done").exists():
+                raise HTTPException(404, _t("af.gal_missing", kind[4:]))
+            allowed(str(c.clips))
+            return c
         v = char(cid)
         p = AN._files(v).get("anim" if kind == "anim" else "fbx")
         if not p:
@@ -31,8 +45,10 @@ def mount(app, allowed, char):
     def page(cid: str, kind: str, clip: str) -> str:
         src = src_of(cid, kind)
         st = AF.state(src)
-        data = {"id": cid, "kind": "anim" if kind == "anim" else "fbx", "glb": "/file=" + src.as_posix(), "clip": clip,
-                "clips": AF.glb_clips(src), "fix": {n: e["layers"] for n, e in st.items()},
+        gal = isinstance(src, AF.Clips)
+        data = {"id": cid, "kind": kind if gal else ("anim" if kind == "anim" else "fbx"),
+                "glb": "/file=" + (src.model if gal else src).as_posix(), "clipsGlb": "/file=" + src.clips.as_posix() if gal else None,
+                "clip": clip, "clips": AF.glb_clips(AF._clips(src)), "fix": {n: e["layers"] for n, e in st.items()},
                 "time": {n: e["time"] for n, e in st.items() if e.get("time")},
                 "baked": {n: e["baked"] for n, e in st.items() if e.get("baked") is not None},
                 "baked_time": {n: e["baked_time"] for n, e in st.items() if e.get("baked") is not None},
@@ -68,6 +84,39 @@ def mount(app, allowed, char):
                                    for n, e in st.items()},
                          "file": AF.fix_glb(src).name if AF.fix_glb(src).exists() else None}
         return out
+
+    @app.get("/api/animfix/gallery")
+    def animfix_gallery(id: str):
+        """the character's gallery groups: made (editable) or not, how many of their clips are fixed"""
+        import anim_gallery as AG
+        import sf3d_tool as T
+        r = rigged(id)
+        out = []
+        for b in AG.blocks(T.load_config(), r):
+            c = AF.gallery(r, b["key"])
+            made = c.clips.exists() and Path(str(c.clips) + ".done").exists()
+            st = AF.state(c) if made else {}
+            out.append({"key": b["key"], "label": b["label"], "clips": len(b["clips"]), "made": made, "fresh": bool(b.get("ready")),
+                        "fixed": len([n for n, e in st.items() if e.get("layers") or e.get("time")])})
+        return {"groups": out}
+
+    @app.post("/api/animfix/build_block")
+    async def animfix_build_block(req: Request):
+        """a gallery group made on the character (Blender retargets its clips, ~1 min per 50) - in the app's queue"""
+        import anim_gallery as AG
+        import sf3d_tool as T
+        p = await req.json()
+        cid, group = p.get("id") or "", str(p.get("group") or "")
+        r = rigged(cid)
+
+        def run(task):
+            task.set_lines([_t("af.gal_building", group)])
+            glb = AG.build_block(T.load_config(), r, group, log=lambda m: task.set_lines([str(m)]))
+            return {"glb": str(glb), "group": group}
+        if tasks is None or Task is None:
+            return {"error": "no task queue"}
+        t = tasks.submit(Task("char", _t("af.gal_task") + " · " + group, run, meta={"char": cid, "what": "anim_block", "group": group}))
+        return {"ok": True, "task": t.summary()}
 
     @app.post("/api/animfix/save")
     async def animfix_save(req: Request):
