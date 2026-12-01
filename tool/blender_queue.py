@@ -38,6 +38,26 @@ k32.ReleaseMutex.argtypes = [wintypes.HANDLE]
 k32.CloseHandle.argtypes = [wintypes.HANDLE]
 
 
+ROOT = Path(__file__).resolve().parent.parent   # the SF3D repository
+
+
+def guard_paths(rest):
+    """Nothing lands in the root of a drive (2026-12-01: C:\\dent, C:\\out, C:\\renders, C:\\r, C:\\work were left by runs
+    whose output went to a bare relative folder from a shell sitting in C:\\, or to a root path like /out).
+    A root-relative argument (/out, \\renders - one slash, not Blender's // ) is refused; a run started from the root of
+    a drive goes on from the repository instead, so relative folders land in it."""
+    import re
+    bad = [a for a in rest if re.match(r"^[/\\](?![/\\])[^/\\:]", a)]
+    if bad:
+        sys.exit(f"[blender_queue] refused: root paths {bad} would land in the root of a drive; "
+                 f"give absolute paths under {ROOT / 'work'}")
+    cwd = Path(os.getcwd())
+    if cwd == Path(cwd.anchor):
+        print(f"[blender_queue] started from {cwd} - working from {ROOT} instead, so relative folders land there",
+              flush=True)
+        os.chdir(ROOT)
+
+
 def main():
     argv = sys.argv[1:]
     opts, rest = (argv[:argv.index("--")], argv[argv.index("--") + 1:]) if "--" in argv else (argv, [])
@@ -63,6 +83,7 @@ def main():
         return
     if not rest:
         sys.exit(__doc__)
+    guard_paths(rest)
 
     t0 = told = time.time()
     while True:
