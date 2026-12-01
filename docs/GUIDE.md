@@ -407,6 +407,14 @@ The same viewer is in «Character → Skeleton → Bones and weights (any skelet
   - «Mirrored» — left and right swap places (the gizmo is off while shown mirrored);
   - «Loop»;
   - the baked clip's name (e.g. PunchLeft from Punch).
+- **More on editing:**
+  - «To the ground (gravity)» — every frame the body goes down or up by itself until the lower foot stands on the floor (higher than «Settle from»: a jump, left alone), and the feet lower than «Stick from» are put onto the floor. The layer works last, so any change of a foot's set is stood on the ground at once.
+  - A hand's or foot's diamond has «Move / Turn»: «Turn» turns the hand or foot itself (e.g. off tiptoe onto the sole).
+  - «The character's fist» — a fingers layer with the fist remembered in the markup.
+  - A click on another joint always picks it, even inside the gizmo's rings; a finger's gizmo is small.
+- **«Watch the clips»** shows the clips with their fixes: the baked ones in place of the originals, marked ✎, the new ones (e.g. PunchLeft) added. The sword and shield in the viewer are put by the character's own hand.
+- **The gallery:** «Edit → Gallery» and a group (e.g. «Sword and shield»). The gallery's clips are edited on the character's model like its own. A group not made yet is made by «Make the block» (Blender, about a minute per 50 clips). In the fitting room the baked ones are the block «Fixed: <group>».
+- **«To the game»** (bottom right): the path of the body's GLB in the game (e.g. the archers' `assets\models\goblin_archers\bodies\wiry.glb`). The fixed clips replace the ones of the same name, keeping the game's name (`_loop` included). New clips are added. The body, textures, face shape keys and the game's code stay; the old file is kept in `work\anim_fix\backups`. Godot imports the file again when the project opens next.
 
 ---
 
