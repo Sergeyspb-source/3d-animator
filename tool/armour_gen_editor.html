@@ -8733,7 +8733,7 @@ async function madePreview(piece, sides) {
       softCut(mt);
     }
   });
-  return { root: gltf.scene, mask: await loadMask(js.preview.mask), nodes: js.preview.nodes || null, color: js.preview.color || null };
+  return { root: gltf.scene, mask: await loadMask(js.preview.mask), nodes: js.preview.nodes || null };
 }
 // an elbow's, a poleyn's preview placed by hand at once (as blender_elbow_gen.py will make it: round the joint, along the
 // upper bone, turned round it to the outside, sized), from the preview made at the style's own place
@@ -8788,10 +8788,7 @@ function madeLook() {
   if (!helmetObj) return;
   if (HAIRY.includes(S.piece)) {
     if ((S.piece === 'hair' && S.p.hair_style === 'wig') || (S.piece === 'beard' && S.p.beard_style === 'wig')) return;   // (a wig, a beard from a model: its own texture's colours; brows and lashes are never one)
-    // the texture was made in the colour of its build (its pattern x that colour): the colour chosen now as the ratio of
-    // the two, so it can be any, lighter too (multiplied over the old one it could only darken)
-    const c = new THREE.Color(S.p.hair_color || '#3b2618'), b = madeShown && madeShown.h && madeShown.h.color;
-    if (Array.isArray(b) && b.length >= 3) c.setRGB(...[c.r, c.g, c.b].map((x, i) => Math.min(40, x / Math.max(1e-3, b[i]))), THREE.LinearSRGBColorSpace);
+    const c = new THREE.Color(S.p.hair_color || '#3b2618');   // (over the preview's grey texture)
     helmetObj.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { if (/^hair_tie/.test(m.name || '')) continue; m.color.copy(c); m.needsUpdate = true; } });
     return;
   }
