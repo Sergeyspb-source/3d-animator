@@ -1,0 +1,51 @@
+{
+  "id": "2026-12-01_anim-fix-stage2",
+  "title_ru": "Как научить редактор самому находить огрехи анимации?",
+  "title_en": "How to teach the editor to find an animation's flaws by itself?",
+  "hook_ru": "Самым трудным оказалось понять, что значит «стопа скользит»: на беговой дорожке опорная нога и должна ехать назад.",
+  "status": "solved",
+  "date": "2026-12-01",
+  "sessions": [{"name": "Редактор правки анимаций (по заданию ветки «Правки проекта»)", "id": "local_e34b3455-30a6-47ca-b378-81932d2b8d06"}],
+  "commits": ["28e40c1"],
+  "tags": ["animation", "mixamo", "foot-sliding", "ik", "editor", "godot"],
+  "video": {
+    "potential": 4,
+    "why_ru": "Скользящие ноги знакомы всем, кто видел инди-игры; смешная ошибка с «дорожкой»; зеркальный удар",
+    "wow_moment_ru": "«Исправить всё»: 60 проблем на 38 клипах → 0 за 15 секунд; график стопы: красная ползёт, зелёная стоит",
+    "length_seconds": 100,
+    "thumbnail": {"image": "src/guide2_ru.png", "text_ru": "60 → 0"}
+  },
+  "numbers": [
+    {"what_ru": "Проблемы во всех 38 клипах лучника", "before": 60, "after": 0, "unit_ru": "проблем", "better": "lower", "measured_on": "ноутбук, Node.js", "run": "repeat", "note_ru": "за 15 с, «Исправить всё», до трёх кругов"},
+    {"what_ru": "Сползание левой стопы, BowDisarm", "before": 4.6, "after": 0, "unit_ru": "% роста", "better": "lower", "measured_on": "копия лучника", "run": "repeat", "note_ru": "после шага стопа ползла с 15,9 до 20,5 % от начального места"},
+    {"what_ru": "Стопа под полом, DeathBack", "before": 2.5, "after": 0, "unit_ru": "% роста", "better": "lower", "measured_on": "копия лучника, по коже", "run": "repeat", "note_ru": "6 кадров → 0"},
+    {"what_ru": "Рывок на стыке обрезанного цикла, IdleLook 0–70", "before": 96, "after": 0, "unit_ru": "градусов", "better": "lower", "measured_on": "копия лучника", "run": "repeat", "note_ru": ""},
+    {"what_ru": "Кисть у щеки относительно головы, BowAim", "before": 3.93, "after": 0, "unit_ru": "% роста", "better": "lower", "measured_on": "копия лучника", "run": "repeat", "note_ru": "слой «кисть держится» за голову"},
+    {"what_ru": "Запечённые клипы против предпросмотра", "before": null, "after": 0.0001, "unit_ru": "градуса", "better": "lower", "measured_on": "verify_bake2.mjs, 9 клипов", "run": "repeat", "note_ru": ""}
+  ],
+  "media": [
+    {"file": "img/01_check.jpg", "clean": "src/guide2_ru.png", "kind": "ui", "role": "process", "pair": null, "caption_ru": "Проверка клипа: найденные проблемы и «Исправить»"},
+    {"file": "img/02_slide_chart.png", "clean": "src/series.json", "kind": "chart", "role": "result", "pair": null, "caption_ru": "Путь стоп: красная ползёт, зелёная стоит"},
+    {"file": "img/03_floor.jpg", "clean": "src/floor_051_before.png", "kind": "render", "role": "result", "pair": "floor-51", "caption_ru": "Пятка под полом и на полу"},
+    {"file": "img/04_seam.jpg", "clean": "src/seam_070_before.png", "kind": "render", "role": "result", "pair": "seam-70", "caption_ru": "Склейка цикла: кадр 70 = кадр 0"},
+    {"file": "img/05_mirror.jpg", "clean": "src/mirror_010_after.png", "kind": "render", "role": "result", "pair": "mirror-10", "caption_ru": "Удар правой → удар левой"},
+    {"file": "img/06_grip_chart.png", "clean": "src/series.json", "kind": "chart", "role": "result", "pair": null, "caption_ru": "Кисть у щеки: гуляла и держится"},
+    {"file": "img/07_fist.jpg", "clean": "src/fist_020_after.png", "kind": "render", "role": "result", "pair": "fist-20", "caption_ru": "Кулак персонажа на руке с луком"},
+    {"file": "img/08_fixall.jpg", "clean": "src/fixall_014_before.png", "kind": "render", "role": "result", "pair": "fixall-14", "caption_ru": "«Исправить всё» на стрейфе"},
+    {"file": "img/09_godot.jpg", "clean": "src/PunchLeft_010_after.png", "kind": "render", "role": "result", "pair": null, "caption_ru": "Примерочная Godot: блок «Правленые клипы»"}
+  ],
+  "models": [
+    {"role": "before", "path": "work/anim_editor/bench/export/character/archer_wiry_1/archer_wiry_1_fbx.glb", "label_ru": "Клипы Mixamo лучника", "height_m": 1.0, "front_yaw_deg": 0, "quirks_ru": "имена костей mixamorig:"},
+    {"role": "after", "path": "work/anim_editor/bench/export/character/archer_wiry_1/archer_wiry_1_fbx_fix.glb", "label_ru": "9 правленых клипов (скелет без меша)", "height_m": 1.0, "front_yaw_deg": 0, "quirks_ru": "смотреть вместе с archer_wiry_1_landmarks_rigged.glb"}
+  ],
+  "beats": [
+    {"n": 1, "seconds": 12, "say_ru": "Раньше каждый огрех приходилось искать глазами. Теперь есть кнопка «Проверить».", "sub_ru": "Проверка клипа", "show": ["img/01_check.jpg"]},
+    {"n": 2, "seconds": 20, "say_ru": "Самое хитрое — скольжение. Часть анимаций снята как на беговой дорожке: опорная нога и должна ехать назад. Ошибка — когда нога едет не так, как земля.", "sub_ru": "Скольжение = не так, как земля", "show": ["img/02_slide_chart.png"]},
+    {"n": 3, "seconds": 15, "say_ru": "Сначала редактор принял разворот на месте за дорожку и повёл ногу по прямой. Правило уточнили: земля едет, только если обе опорные ноги едут одинаково.", "sub_ru": "Обе ноги — одинаково", "show": ["img/02_slide_chart.png"]},
+    {"n": 4, "seconds": 15, "say_ru": "«Исправить всё» на тридцати восьми клипах лучника убрало шестьдесят проблем за пятнадцать секунд.", "sub_ru": "60 → 0 за 15 с", "show": ["img/08_fixall.jpg", "img/03_floor.jpg"]},
+    {"n": 5, "seconds": 15, "say_ru": "Клип можно обрезать и склеить в цикл без рывка, ускорить или отзеркалить: удар правой стал ударом левой.", "sub_ru": "Склейка, зеркало", "show": ["img/04_seam.jpg", "img/05_mirror.jpg"]},
+    {"n": 6, "seconds": 12, "say_ru": "И всё это сразу в игровом движке, рядом с исходными клипами.", "sub_ru": "Godot", "show": ["img/09_godot.jpg"]}
+  ],
+  "reproduce_in_app": ["Персонаж → Анимации → Правка → «Проверить» → «Исправить всё» → «Применить»", "Время клипа: «Зеркально», «Скорость», «Имя клипа»", "Персонаж → В игру → примерочная: блок «Правленые клипы (Mixamo)»"],
+  "regenerate": ["node work/anim_editor/scripts/sheets2.mjs 7879 \"D:/My projects/SF3D/work/anim_editor/shots2\"", "D:\\conda\\envs\\sf3d\\python.exe work/anim_editor/scripts/charts2.py work/anim_editor/shots2/series.json work/anim_editor/sheets"]
+}
