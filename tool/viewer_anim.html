@@ -127,6 +127,7 @@ function play(id, instant) {
   if (prev && !instant) next.crossFadeFrom(prev, 0.2, false); else if (prev) prev.stop();
   current = id; playing = true; $('play').textContent = '{{js:va.pause}}'; $('badge').textContent = info[id].label || id;
   showWeapons();
+  if (window.parent !== window) try { parent.postMessage({ type: 'sf3d-clip', id }, location.origin); } catch (e) { /* (a page alone) */ }
   document.querySelectorAll('#list button').forEach((b) => b.classList.toggle('on', b.dataset.clip === id));
 }
 function restId(id) {

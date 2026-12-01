@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="{{raw:lang.code}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{af.title}}</title>
+<style>
+  /* The clip editor (Character → Animations → Edit): fix layers over a clip. Stage and timeline left, layers right. */
+  :root { --bg:#ece8e1; --panel:#f6f3ee; --stage:#cfc8bc; --fg:#231d17; --muted:#6b6258; --line:#d0c9bd; --accent:#a8451d;
+          --accent-fg:#fff6ec; --warn:#c0392b; --ok:#3f8f5a; --ui:"Segoe UI",system-ui,sans-serif; --mono:ui-monospace,Consolas,monospace; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#15110d; --panel:#1e1913; --stage:#0f0c09;
+    --fg:#eadfca; --muted:#a39580; --line:#352d23; --accent:#d9622f; --accent-fg:#1a0e06; color-scheme:dark; } }
+  :root[data-theme="dark"] { --bg:#15110d; --panel:#1e1913; --stage:#0f0c09; --fg:#eadfca; --muted:#a39580; --line:#352d23;
+    --accent:#d9622f; --accent-fg:#1a0e06; color-scheme:dark; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; }
+  body { background:var(--bg); color:var(--fg); font:13px/1.35 var(--ui); padding:8px; overflow:hidden; }
+  .wrap { display:grid; grid-template-columns:minmax(0,1fr) 318px; gap:8px; height:100%; min-height:460px; }
+  .main { display:grid; grid-template-rows:minmax(0,1fr) auto; gap:8px; min-height:0; min-width:0; }
+  .stage { position:relative; background:var(--stage); border:1px solid var(--line); border-radius:8px; overflow:hidden; min-height:260px; }
+  #view { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  .badge { position:absolute; left:10px; top:8px; font:12px var(--mono); color:var(--muted); background:color-mix(in srgb,var(--panel) 85%,transparent);
+    padding:3px 8px; border-radius:6px; pointer-events:none; max-width:70%; }
+  .views { position:absolute; right:8px; top:8px; display:flex; gap:4px; }
+  .hint { position:absolute; left:10px; bottom:8px; right:10px; font-size:12px; color:var(--muted); pointer-events:none;
+    text-shadow:0 0 4px var(--stage); }
+  .msg { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); padding:16px; text-align:center; background:var(--stage); }
+  [hidden] { display:none !important; }
+  .tl { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 8px 8px; display:grid; gap:6px; }
+  .tlrow { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .tlrow .sp { flex:1; }
+  #tl { width:100%; height:120px; display:block; cursor:pointer; touch-action:none; }
+  .rail { display:grid; grid-auto-rows:min-content; gap:8px; overflow:auto; min-height:0; padding-right:2px; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px; display:grid; gap:6px; min-width:0; }
+  .box h3 { margin:0; font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; display:flex; justify-content:space-between; align-items:center; gap:6px; }
+  button { font:inherit; color:var(--fg); background:transparent; border:1px solid var(--line); border-radius:6px; padding:4px 8px;
+    cursor:pointer; min-width:0; white-space:nowrap; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.on { background:var(--accent); border-color:var(--accent); color:var(--accent-fg); }
+  button.main { background:var(--accent); border-color:var(--accent); color:var(--accent-fg); font-weight:600; }
+  button.ico { padding:3px 7px; min-width:30px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  select, input[type=number], input[type=text] { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line);
+    border-radius:6px; padding:3px 6px; min-width:0; }
+  input[type=number] { width:62px; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  label { display:flex; gap:6px; align-items:center; }
+  input[type=checkbox] { accent-color:var(--accent); margin:0; }
+  .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .row .sp { flex:1; }
+  .grid2 { display:grid; grid-template-columns:auto 1fr auto; gap:5px 6px; align-items:center; }
+  .note { font-size:12px; color:var(--muted); }
+  .layers { display:grid; gap:3px; max-height:210px; overflow:auto; }
+  .lay { display:grid; grid-template-columns:auto 10px minmax(0,1fr) auto auto; gap:6px; align-items:center; padding:3px 5px;
+    border:1px solid transparent; border-radius:6px; cursor:pointer; }
+  .lay:hover { border-color:var(--line); }
+  .lay.sel { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
+  .lay .dot { width:10px; height:10px; border-radius:50%; }
+  .lay .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lay .rg { font:11px var(--mono); color:var(--muted); }
+  .lay button { padding:0 5px; border:0; color:var(--muted); }
+  .chk { display:grid; gap:3px; font-size:12px; }
+  .chk .ok { color:var(--ok); }
+  .chk .bad { color:var(--warn); }
+  .status { font-size:12px; color:var(--muted); min-height:1.3em; overflow-wrap:anywhere; }
+  .status.err { color:var(--warn); }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; }
+  body .sf3d-lamp { top:44px; bottom:auto; left:16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="main">
+    <div class="stage">
+      <canvas id="view" aria-label="{{af.view}}"></canvas>
+      <div class="badge" id="badge"></div>
+      <div class="views">
+        <button type="button" class="ico" data-v="front" title="{{af.view_front}}">{{af.front}}</button>
+        <button type="button" class="ico" data-v="side" title="{{af.view_side}}">{{af.side}}</button>
+        <button type="button" class="ico" data-v="top" title="{{af.view_top}}">{{af.top}}</button>
+      </div>
+      <div class="hint" id="hint"></div>
+      <div class="msg" id="msg">{{af.loading}}</div>
+    </div>
+    <div class="tl">
+      <div class="tlrow">
+        <button type="button" class="ico" id="bStart" title="{{af.to_start}}">⏮</button>
+        <button type="button" class="ico" id="bPrev" title="{{af.prev}}">◀</button>
+        <button type="button" class="ico" id="bPlay" title="{{af.play}}">▶</button>
+        <button type="button" class="ico" id="bNext" title="{{af.next}}">▶|</button>
+        <button type="button" class="ico" id="bEnd" title="{{af.to_end}}">⏭</button>
+        <label>{{af.frame}} <input type="number" id="iFrame" min="0" step="1" value="0"></label>
+        <span class="note" id="tFrame"></span>
+        <span class="sp"></span>
+        <label title="{{af.loop_ab_tip}}"><input type="checkbox" id="cLoop"> {{af.loop_ab}}</label>
+        <button type="button" id="bA" title="{{af.set_a_tip}}">A</button>
+        <button type="button" id="bB" title="{{af.set_b_tip}}">B</button>
+        <select id="sSpeed" aria-label="{{af.speed}}"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option></select>
+        <label title="{{af.ghost_tip}}"><input type="checkbox" id="cGhost" checked> {{af.ghost}}</label>
+      </div>
+      <canvas id="tl" aria-label="{{af.timeline}}"></canvas>
+    </div>
+  </div>
+  <div class="rail">
+    <div class="box">
+      <h3>{{af.clip}} <span class="row"><button type="button" class="ico" id="bUndo" title="{{ui.undo_tip}}" disabled>↶</button><button type="button" class="ico" id="bRedo" title="{{ui.redo_tip}}" disabled>↷</button></span></h3>
+      <select id="sClip" aria-label="{{af.clip}}"></select>
+      <div class="note" id="clipInfo"></div>
+    </div>
+    <div class="box">
+      <h3>{{af.pick}}</h3>
+      <div class="note" id="selInfo">{{af.pick_note}}</div>
+      <div class="row">
+        <span class="seg" id="gizSpace"><button type="button" data-s="local" class="on" title="{{af.local_tip}}">{{af.local}}</button><button type="button" data-s="world" title="{{af.world_tip}}">{{af.world}}</button></span>
+        <span class="seg" id="gizMode" hidden><button type="button" data-m="rotate" class="on">{{af.rotate}}</button><button type="button" data-m="translate">{{af.move}}</button></span>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="cFingers"> {{af.fingers}}</label>
+        <label><input type="checkbox" id="cFace"> {{af.face}}</label>
+        <label><input type="checkbox" id="cBones" checked> {{af.bones}}</label>
+      </div>
+    </div>
+    <div class="box">
+      <h3>{{af.layers}} <span class="note" id="layCount"></span></h3>
+      <div class="layers" id="layers"></div>
+      <div class="note" id="layNote">{{af.layers_note}}</div>
+    </div>
+    <div class="box" id="props" hidden>
+      <h3><span id="pTitle"></span><button type="button" id="bDel" title="{{af.del_tip}}">{{af.del}}</button></h3>
+      <div class="grid2">
+        <span>{{af.from}}</span><input type="number" id="pA" min="0" step="1"><button type="button" id="bSetA" title="{{af.set_from_tip}}">⇤</button>
+        <span>{{af.to}}</span><input type="number" id="pB" min="0" step="1"><button type="button" id="bSetB" title="{{af.set_to_tip}}">⇥</button>
+        <span>{{af.ease_in}}</span><input type="number" id="pEin" min="0" step="1"><span class="note">{{af.frames_u}}</span>
+        <span>{{af.ease_out}}</span><input type="number" id="pEout" min="0" step="1"><span class="note">{{af.frames_u}}</span>
+      </div>
+      <div class="row"><button type="button" id="bWhole">{{af.whole}}</button><button type="button" id="bNear" title="{{af.near_tip}}">{{af.near}}</button></div>
+      <div id="pBone" class="row"><button type="button" id="bZero">{{af.zero}}</button><span class="note" id="pBoneInfo"></span></div>
+      <div id="pIk" class="grid2">
+        <span>{{af.space}}</span><select id="pSpace"><option value="body">{{af.space_body}}</option><option value="world">{{af.space_world}}</option></select><span></span>
+        <span id="pTwistL">{{af.twist}}</span><input type="range" id="pTwist" min="-90" max="90" step="1"><span class="note" id="pTwistV"></span>
+        <span></span><label><input type="checkbox" id="pKeep"> {{af.keep}}</label><span></span>
+        <span></span><button type="button" id="bZeroIk">{{af.zero_ik}}</button><span></span>
+      </div>
+    </div>
+    <div class="box">
+      <h3>{{af.check}} <button type="button" id="bNextBad" title="{{af.next_bad_tip}}">{{af.next_bad}}</button></h3>
+      <div class="chk" id="chk"></div>
+      <div class="note" id="chkClip"></div>
+    </div>
+    <div class="box">
+      <div class="row">
+        <button type="button" id="bSave" title="{{af.save_tip}}">{{af.save}}</button>
+        <button type="button" class="main" id="bApply" title="{{af.apply_tip}}">{{af.apply}}</button>
+        <span class="sp"></span>
+        <button type="button" id="bRevert" title="{{af.revert_tip}}">{{af.revert}}</button>
+      </div>
+      <div class="status" id="status"></div>
+    </div>
+  </div>
+</div>
+<script id="d-data" type="application/json">@@DATA@@</script>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+const $ = (id) => document.getElementById(id);
+const D = JSON.parse($('d-data').textContent);   // {id, kind, glb, clip, clips: [{name, loop}], fix: {clip: [layers]}, baked: {clip: [layers]}, core, api}
+const C = await import(D.core);
+const { V, Q } = C;
+const T = (k, ...a) => { let s = (D.tx && D.tx[k]) || k; for (const x of a) s = s.replace('{}', x); return s; };
+const ru = document.documentElement.lang === 'ru';
+const num = (x, d = 1) => (ru ? x.toFixed(d).replace('.', ',') : x.toFixed(d));
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const COLORS = ['#e0782e', '#3fa7d6', '#8bc34a', '#c678dd', '#e5c07b', '#56b6c2', '#ef6f6c', '#a1887f'];
+const UNDO_MAX = 100;
+
+// ---------------------------------------------------------------- the stage
+const canvas = $('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 4 / 3, 0.01, 100);
+const orbit = new OrbitControls(camera, canvas);
+orbit.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xf4f6f8, 0x3c434b, 1.15));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(3, 5, 2.5); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(4, 64), new THREE.MeshStandardMaterial({ color: 0x5b636c, roughness: 1, transparent: true, opacity: .85 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const grid = new THREE.GridHelper(8, 32, 0x9a8462, 0x8a939c); grid.material.opacity = 0.35; grid.material.transparent = true; scene.add(grid);
+function theme() {
+  const c = new THREE.Color(css('--stage') || '#2c333c'); renderer.setClearColor(c);
+  const hsl = c.getHSL({}); ground.material.color.setHSL(hsl.h, Math.min(hsl.s, 0.08), hsl.l < 0.5 ? Math.min(hsl.l + 0.14, 0.42) : hsl.l - 0.12);
+}
+theme(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', theme);
+function resize() {
+  const r = canvas.getBoundingClientRect(); renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / Math.max(r.height, 1); camera.updateProjectionMatrix(); drawTl();
+}
+new ResizeObserver(resize).observe(canvas.parentElement);
+
+const tc = new TransformControls(camera, canvas);
+tc.setSize(0.8); tc.setSpace('local'); scene.add(tc);
+const proxy = new THREE.Object3D(); scene.add(proxy);
+const overlay = new THREE.Group(); scene.add(overlay);   // joints, sticks, IK handles: drawn over the model
+
+// ---------------------------------------------------------------- state
+let g, rig, clips, clip = null, F = 1, frame = 0, playing = false, speed = 1, A = 0, B = 0, acc = 0;
+let model, ghost, objOf = [], ghostOf = [], H = 1, floorY = 0;
+const FIX = {};    // clip -> layers (in memory, edited here)
+const SAVED = {};  // clip -> JSON of what the server has
+const BAKED = {};  // clip -> JSON of the layers last baked
+// layers compared as the server keeps them (keys sorted, frames whole, numbers to 6 places, «on» said)
+const canonVal = (k, v) => (['a', 'b', 'ein', 'eout', 'key'].includes(k) ? Math.round(v) : typeof v === 'number' ? +v.toFixed(6)
+  : Array.isArray(v) ? v.map((x) => (typeof x === 'number' ? +x.toFixed(6) : x)) : v);
+const canon = (ls) => JSON.stringify((ls || []).map((L) => {
+  const o = { ...L, on: L.on !== false };
+  return Object.fromEntries(Object.keys(o).sort().map((k) => [k, canonVal(k, o[k])]));
+}));
+for (const c of D.clips) { FIX[c.name] = JSON.parse(JSON.stringify((D.fix || {})[c.name] || [])); SAVED[c.name] = canon(FIX[c.name]);
+  BAKED[c.name] = (D.baked || {})[c.name] ? canon(D.baked[c.name]) : null; }
+const layers = () => FIX[clip.name];
+let sel = { bone: -1, limb: null, layer: null };
+let gizMode = 'rotate';
+let lastPose = null, lastW = null, basePose = null;
+let scan = { bad: [], under: [], before: null };
+
+// ---------------------------------------------------------------- load
+async function load() {
+  const buf = await (await fetch(D.glb)).arrayBuffer();
+  g = C.readGLB(buf);
+  rig = new C.Rig(g.json);
+  clips = C.readClips(g);
+  H = rig.height;
+  const gltf = await new Promise((res, rej) => new GLTFLoader().parse(buf.slice(0), '', res, rej));
+  model = gltf.scene;
+  scene.add(model);
+  objOf = new Array(rig.n).fill(null);
+  model.traverse((o) => { const a = gltf.parser.associations.get(o); if (a && a.nodes !== undefined && !objOf[a.nodes]) objOf[a.nodes] = o; });
+  model.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; } });
+  // the ghost: the clip as it came, see-through
+  ghost = SkeletonUtils.clone(model);
+  const flatA = [], flatB = [];
+  model.traverse((o) => flatA.push(o)); ghost.traverse((o) => flatB.push(o));
+  const idx = new Map(flatA.map((o, i) => [o, i]));
+  ghostOf = objOf.map((o) => (o ? flatB[idx.get(o)] : null));
+  const gmat = new THREE.MeshBasicMaterial({ color: 0x7fb8ff, transparent: true, opacity: 0.22, depthWrite: false });
+  ghost.traverse((o) => { if (o.isMesh) { o.material = gmat; o.renderOrder = 2; o.frustumCulled = false; } });
+  scene.add(ghost);
+  // the floor: where the soles are at rest (the skin's lowest point in its bind pose)
+  floorY = restFloor();
+  frameView('front');
+  ground.position.y = grid.position.y = floorY;
+  const u = H / 1.8; ground.scale.setScalar(u); grid.scale.setScalar(u);
+  buildMarkers();
+  footVerts();
+  // the clip list
+  const names = new Set(clips.map((c) => c.name));
+  for (const c of D.clips.filter((c) => names.has(c.name))) {
+    const o = document.createElement('option'); o.value = c.name; $('sClip').appendChild(o);
+  }
+  clipOptions();
+  $('msg').hidden = true;
+  setClip(names.has(D.clip) ? D.clip : D.clips.find((c) => names.has(c.name))?.name);
+  resize();
+}
+function restFloor() {
+  let lo = Infinity; const v = new THREE.Vector3();
+  model.updateMatrixWorld(true);
+  model.traverse((o) => {
+    if (!o.isSkinnedMesh) return;
+    const p = o.geometry.attributes.position, step = Math.max(1, Math.floor(p.count / 4000));
+    for (let i = 0; i < p.count; i += step) { v.fromBufferAttribute(p, i).applyMatrix4(o.bindMatrix); lo = Math.min(lo, v.y); }
+  });
+  if (!isFinite(lo)) { lo = Infinity; for (const j of rig.joints) lo = Math.min(lo, rig.rest.pos[j][1]); }
+  return lo;
+}
+// skin vertices led by a foot or a toe (their lowest point says «under the floor»)
+let feet = [];
+function footVerts() {
+  const want = new Set(['foot_L', 'foot_R', 'toe_L', 'toe_R'].map((k) => rig.sem[k]).filter((i) => i !== undefined));
+  feet = [];
+  model.traverse((o) => {
+    if (!o.isSkinnedMesh) return;
+    const bones = o.skeleton.bones.map((b) => { const a = objOf.indexOf(b); return a; });
+    const si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight;
+    const pick = [];
+    for (let i = 0; i < si.count; i++) {
+      let best = -1, bw = 0;
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; best = si.getComponent(i, k); } }
+      if (best >= 0 && want.has(bones[best])) pick.push(i);
+    }
+    const step = Math.max(1, Math.floor(pick.length / 500));
+    feet.push({ mesh: o, idx: pick.filter((_, k) => k % step === 0) });
+  });
+}
+function lowestFoot() {   // the lowest point of the feet now (world y)
+  let lo = Infinity; const v = new THREE.Vector3();
+  for (const f of feet) for (const i of f.idx) { f.mesh.getVertexPosition(i, v); v.applyMatrix4(f.mesh.matrixWorld); if (v.y < lo) lo = v.y; }
+  return lo;
+}
+
+// ---------------------------------------------------------------- posing
+function putPose(objs, P) {
+  for (let i = 0; i < rig.n; i++) {
+    const o = objs[i]; if (!o) continue;
+    o.position.fromArray(P.t[i]); o.quaternion.fromArray(P.r[i]); o.scale.fromArray(P.s[i]);
+  }
+}
+function show() {   // the current frame: the model with the layers, the ghost without, the markers, the check
+  if (!clip) return;
+  basePose = C.pose(rig, clip, frame);
+  lastPose = C.applyLayers(rig, C.pose(rig, clip, frame), frame, layers());
+  lastW = rig.world(lastPose);
+  putPose(objOf, lastPose);
+  ghost.visible = $('cGhost').checked && layers().some((L) => C.weight(L, frame) > 0);
+  if (ghost.visible) putPose(ghostOf, basePose);
+  model.updateMatrixWorld(true); ghost.updateMatrixWorld(true);
+  placeMarkers();
+  if (!tc.dragging) placeProxy();
+  checkNow();
+  $('iFrame').value = Math.round(frame);
+  $('tFrame').textContent = `/ ${F - 1} · ${num(frame / clip.fps, 2)} ${T('af.sec')}`;
+  $('badge').textContent = `${clip.name} · ${T('af.frame')} ${Math.round(frame)}`;
+  drawTl();
+}
+
+// ---------------------------------------------------------------- markers: joints, sticks, IK handles
+const FINGER = /(Thumb|Index|Middle|Ring|Pinky|Little)/i;
+const FACE = /(lip|Jaw|Eye|brow|lid|Tongue|teeth|cheek|nose|ear)/i;
+let marks = [], sticks, handles = {};
+const sphere = new THREE.SphereGeometry(1, 14, 10);
+const octa = new THREE.OctahedronGeometry(1);
+function markMat(col) { return new THREE.MeshBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: .95 }); }
+function buildMarkers() {
+  overlay.clear(); marks = []; handles = {};
+  for (const j of rig.joints) {
+    const nm = rig.names[j];
+    const m = new THREE.Mesh(sphere, markMat(0xe8e2d6));
+    m.renderOrder = 10; m.userData = { joint: j, finger: FINGER.test(nm), face: FACE.test(nm) };
+    m.scale.setScalar((m.userData.finger || m.userData.face ? 0.0055 : 0.0105) * H);
+    overlay.add(m); marks.push(m);
+  }
+  sticks = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xe8e2d6, depthTest: false, transparent: true, opacity: .55 }));
+  sticks.renderOrder = 9; overlay.add(sticks);
+  for (const [k, c] of Object.entries(rig.limbs)) {
+    const m = new THREE.Mesh(octa, markMat(k.startsWith('hand') ? 0x3fa7d6 : 0x8bc34a));
+    m.renderOrder = 11; m.scale.setScalar(0.024 * H); m.userData = { limb: k };
+    overlay.add(m); handles[k] = m;
+  }
+  markVisibility();
+}
+function markVisibility() {
+  const fi = $('cFingers').checked, fa = $('cFace').checked, on = $('cBones').checked;
+  for (const m of marks) m.visible = on && (!m.userData.finger || fi) && (!m.userData.face || fa);
+  sticks.visible = on;
+  for (const m of Object.values(handles)) m.visible = on;   // (off: a clean look at the model)
+}
+function placeMarkers() {
+  const W = lastW, pts = [];
+  const shown = new Set(marks.filter((m) => m.visible).map((m) => m.userData.joint));
+  const busy = new Map();   // joint -> the colour of a layer touching it now
+  layers().forEach((L, k) => { if (C.weight(L, frame) > 0) for (const i of C.touched(rig, L)) busy.set(i, L.color || COLORS[k % COLORS.length]); });
+  const badJ = new Set(); for (const j of C.joints(rig, W)) if (j.bad.length) { const c = rig.limbs[j.limb]; badJ.add(c.lower); badJ.add(c.end); }
+  const px = (p, k) => Math.min(camera.position.distanceTo(p) * k, 0.03 * H);   // (the same size on screen, near or far)
+  for (const m of marks) {
+    const j = m.userData.joint; m.position.fromArray(W.pos[j]);
+    m.scale.setScalar(px(m.position, m.userData.finger || m.userData.face ? 0.0024 : 0.0046));
+    m.material.color.set(j === sel.bone ? css('--accent') || '#e0782e' : badJ.has(j) ? '#e5484d' : busy.get(j) || '#e8e2d6');
+    if (!shown.has(j)) continue;
+    let p = rig.parent[j]; while (p >= 0 && !shown.has(p)) p = rig.parent[p];
+    if (p >= 0) pts.push(...W.pos[p], ...W.pos[j]);
+  }
+  sticks.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  for (const [k, m] of Object.entries(handles)) {
+    m.position.fromArray(W.pos[rig.limbs[k].end]);
+    m.material.opacity = sel.limb === k ? 1 : .8;
+    m.scale.setScalar(px(m.position, sel.limb === k ? 0.013 : 0.0096));
+  }
+}
+// ---------------------------------------------------------------- picking
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || tc.axis || !rig) return;
+  const r = canvas.getBoundingClientRect();
+  ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hit = ray.intersectObjects([...Object.values(handles), ...marks].filter((m) => m.visible), false)[0];
+  if (!hit) return;
+  e.stopImmediatePropagation();
+  if (hit.object.userData.limb) pickLimb(hit.object.userData.limb); else pickBone(hit.object.userData.joint);
+}, { capture: true });
+function pickBone(j) {
+  sel = { bone: j, limb: null, layer: (layers().slice().reverse().find((L) => L.kind === 'bone' && L.bone === rig.names[j]) || {}).id || null };
+  gizMode = 'rotate'; selUi(); show();
+}
+function pickLimb(k) {
+  sel = { bone: -1, limb: k, layer: (layers().slice().reverse().find((L) => L.kind === 'ik' && L.limb === k) || {}).id || null };
+  selUi(); show();
+}
+function pickLayer(id) {
+  const L = layers().find((x) => x.id === id); if (!L) return;
+  if (L.kind === 'bone') sel = { bone: rig.byName.get(L.bone) ?? -1, limb: null, layer: id };
+  else sel = { bone: -1, limb: L.limb, layer: id };
+  if (C.weight(L, frame) <= 0) frame = Math.min(F - 1, Math.max(0, L.a));   // (to where it acts)
+  selUi(); show();
+}
+const isRoot = (j) => j === rig.sem.hips || rig.parent[j] < 0 || !rig.joints.has(rig.parent[j]);
+function selUi() {
+  const s = sel;
+  $('gizMode').hidden = !(s.bone >= 0 && isRoot(s.bone));
+  if (!(s.bone >= 0 && isRoot(s.bone))) gizMode = 'rotate';
+  $('gizMode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === gizMode));
+  $('selInfo').textContent = s.bone >= 0 ? T('af.sel_bone', boneLabel(s.bone)) : s.limb ? T('af.sel_limb', limbLabel(s.limb)) : T('af.pick_note');
+  if (s.bone >= 0) { tc.setMode(gizMode); tc.setSpace(gizMode === 'translate' ? 'world' : spaceSel); tc.attach(proxy); }
+  else if (s.limb) { tc.setMode('translate'); tc.setSpace('world'); tc.attach(proxy); }
+  else tc.detach();
+  layersUi(); propsUi();
+}
+const boneLabel = (j) => rig.names[j].replace(/^.*:/, '');
+const limbLabel = (k) => T('af.limb_' + k);
+function placeProxy() {
+  if (!lastW) return;
+  if (sel.bone >= 0) { proxy.position.fromArray(lastW.pos[sel.bone]); proxy.quaternion.fromArray(lastW.rot[sel.bone]); }
+  else if (sel.limb) { proxy.position.fromArray(lastW.pos[rig.limbs[sel.limb].end]); proxy.quaternion.set(0, 0, 0, 1); }
+  proxy.updateMatrixWorld(true);
+}
+
+// ---------------------------------------------------------------- editing by the gizmo
+let editK = -1, dragged = false;
+tc.addEventListener('dragging-changed', (e) => {
+  orbit.enabled = !e.value;
+  if (e.value) { histPush(); editK = layerForEdit(); dragged = false; }
+  else { editK = -1; if (dragged) { changed(); } else histRevert(); show(); }
+});
+tc.addEventListener('objectChange', () => { if (!tc.dragging || editK < 0) return; dragged = true; editFromProxy(editK); show(); });
+// the layer a drag changes: the picked one if it fits, else the newest one of this bone / limb acting now, else a new one
+function layerForEdit() {
+  const ls = layers();
+  const fits = (L) => (sel.bone >= 0 ? L.kind === 'bone' && L.bone === rig.names[sel.bone] : L.kind === 'ik' && L.limb === sel.limb);
+  let k = ls.findIndex((L) => L.id === sel.layer && fits(L));
+  if (k < 0) for (let i = ls.length - 1; i >= 0; i--) if (fits(ls[i]) && C.weight(ls[i], frame) > 0) { k = i; break; }
+  if (k < 0) {
+    const L = sel.bone >= 0 ? { kind: 'bone', bone: rig.names[sel.bone], rot: [0, 0, 0, 1] }
+      : { kind: 'ik', limb: sel.limb, off: [0, 0, 0], space: sel.limb.startsWith('foot') ? 'world' : 'body', twist: 0, keep: true };   // (a foot against the floor: in the world)
+    Object.assign(L, { id: 'l' + Math.random().toString(36).slice(2, 8), on: true, a: 0, b: F - 1, ein: 0, eout: 0, key: Math.round(frame),
+      color: COLORS[ls.length % COLORS.length] });
+    ls.push(L); k = ls.length - 1;
+    status(T('af.new_layer', L.kind === 'bone' ? boneLabel(sel.bone) : limbLabel(sel.limb)));
+  }
+  const L = ls[k];
+  if (L.on === false) L.on = true;
+  if (frame < L.a) L.a = Math.round(frame); else if (frame > L.b) L.b = Math.round(frame);
+  L.key = Math.round(frame);
+  sel.layer = L.id;
+  return k;
+}
+function editFromProxy(k) {
+  const ls = layers(), L = ls[k];
+  const pre = C.evaluate(rig, clip, frame, ls, k);
+  if (L.kind === 'bone') {
+    const i = rig.byName.get(L.bone);
+    const W = rig.world(lastPose);
+    if (gizMode === 'translate') {
+      const p = rig.parent[i], want = proxy.position.toArray();
+      let tl = want;
+      if (p >= 0) { const pr = W.rot[p], ps = W.scl[p]; tl = V.cmul(Q.rot(Q.conj(pr), V.sub(want, W.pos[p])), ps.map((x) => 1 / x)); }
+      let later = [0, 0, 0];
+      ls.slice(k + 1).forEach((M) => { if (M.kind === 'bone' && M.bone === L.bone && M.pos) later = V.add(later, V.mul(M.pos, C.weight(M, frame))); });
+      L.pos = V.sub(V.sub(tl, pre.t[i]), later);
+      return;
+    }
+    const want = proxy.quaternion.toArray();
+    const local = Q.mul(Q.conj(rig.parentRot(W, i)), want);
+    let post = [0, 0, 0, 1];
+    ls.slice(k + 1).forEach((M) => { if (M.kind === 'bone' && M.bone === L.bone && M.rot) post = Q.mul(post, Q.pow(M.rot, C.weight(M, frame))); });
+    L.rot = Q.norm(Q.mul(Q.mul(Q.conj(pre.r[i]), local), Q.conj(post)));
+  } else {
+    const c = rig.limbs[L.limb], Wp = rig.world(pre);
+    let off = V.sub(proxy.position.toArray(), Wp.pos[c.end]);
+    if (L.space !== 'world') off = Q.rot(Q.conj(rig.bodyRot(Wp)), off);
+    L.off = off;
+  }
+}
+
+// ---------------------------------------------------------------- layers panel
+function layersUi() {
+  const box = $('layers'); box.innerHTML = '';
+  const ls = layers();
+  ls.forEach((L, k) => {
+    const row = document.createElement('div');
+    row.className = 'lay' + (L.id === sel.layer ? ' sel' : '');
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = L.on !== false; cb.title = T('af.on_tip');
+    cb.addEventListener('click', (e) => e.stopPropagation());
+    cb.addEventListener('change', () => { histPush(); L.on = cb.checked; changed(); show(); });
+    const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = L.color || COLORS[k % COLORS.length];
+    const nm = document.createElement('span'); nm.className = 'nm';
+    nm.textContent = L.kind === 'bone' ? `${L.pos && V.len(L.pos) > 0 ? '⤧' : '⟳'} ${L.bone.replace(/^.*:/, '')}` : `⌖ IK ${limbLabel(L.limb)}`;
+    nm.title = nm.textContent;
+    const rg = document.createElement('span'); rg.className = 'rg';
+    rg.textContent = L.a <= 0 && L.b >= F - 1 && !L.ein && !L.eout ? T('af.whole_short') : `${L.a}–${L.b}`;
+    const del = document.createElement('button'); del.type = 'button'; del.textContent = '×'; del.title = T('af.del_tip');
+    del.addEventListener('click', (e) => { e.stopPropagation(); delLayer(L.id); });
+    row.append(cb, dot, nm, rg, del);
+    row.addEventListener('click', () => pickLayer(L.id));
+    box.appendChild(row);
+  });
+  $('layCount').textContent = ls.length ? String(ls.length) : '';
+  $('layNote').hidden = ls.length > 0;
+  clipOptions();
+}
+function delLayer(id) {
+  const ls = layers(), k = ls.findIndex((L) => L.id === id); if (k < 0) return;
+  histPush(); ls.splice(k, 1); if (sel.layer === id) sel.layer = null; changed(); selUi(); show();
+}
+const curLayer = () => layers().find((L) => L.id === sel.layer) || null;
+function propsUi() {
+  const L = curLayer();
+  $('props').hidden = !L; if (!L) return;
+  $('pTitle').textContent = L.kind === 'bone' ? boneLabel(rig.byName.get(L.bone) ?? 0) : 'IK ' + limbLabel(L.limb);
+  $('pA').value = L.a; $('pB').value = L.b; $('pEin').value = L.ein || 0; $('pEout').value = L.eout || 0;
+  $('pA').max = $('pB').max = F - 1;
+  $('pBone').hidden = L.kind !== 'bone'; $('pIk').hidden = L.kind !== 'ik';
+  if (L.kind === 'bone') {
+    const ang = L.rot ? Q.angle(L.rot) * 180 / Math.PI : 0, sh = L.pos ? V.len(L.pos) / H * 100 : 0;
+    $('pBoneInfo').textContent = T('af.bone_info', num(ang, 1)) + (sh > 0 ? ' · ' + T('af.shift_info', num(sh, 1)) : '');
+  } else {
+    $('pSpace').value = L.space || 'body'; $('pTwist').value = L.twist || 0; $('pTwistV').textContent = `${Math.round(L.twist || 0)}°`;
+    $('pKeep').checked = L.keep !== false;
+    $('pTwistL').textContent = T(L.limb.startsWith('hand') ? 'af.twist_elbow' : 'af.twist_knee');
+  }
+}
+function setProp(fn) { const L = curLayer(); if (!L) return; histPush(); fn(L); L.a = Math.max(0, Math.min(F - 1, Math.round(L.a))); L.b = Math.max(L.a, Math.min(F - 1, Math.round(L.b)));
+  L.ein = Math.max(0, Math.round(L.ein || 0)); L.eout = Math.max(0, Math.round(L.eout || 0)); changed(); layersUi(); propsUi(); show(); }
+$('pA').addEventListener('change', (e) => setProp((L) => { L.a = +e.target.value; }));
+$('pB').addEventListener('change', (e) => setProp((L) => { L.b = +e.target.value; }));
+$('pEin').addEventListener('change', (e) => setProp((L) => { L.ein = +e.target.value; }));
+$('pEout').addEventListener('change', (e) => setProp((L) => { L.eout = +e.target.value; }));
+$('bSetA').addEventListener('click', () => setProp((L) => { L.a = Math.round(frame); if (L.b < L.a) L.b = L.a; }));
+$('bSetB').addEventListener('click', () => setProp((L) => { L.b = Math.round(frame); if (L.a > L.b) L.a = L.b; }));
+$('bWhole').addEventListener('click', () => setProp((L) => { L.a = 0; L.b = F - 1; L.ein = 0; L.eout = 0; }));
+$('bNear').addEventListener('click', () => setProp((L) => { L.a = L.b = Math.round(frame); L.ein = L.eout = Math.max(2, Math.round(clip.fps / 4)); }));
+$('bZero').addEventListener('click', () => setProp((L) => { L.rot = [0, 0, 0, 1]; delete L.pos; }));
+$('bZeroIk').addEventListener('click', () => setProp((L) => { L.off = [0, 0, 0]; L.twist = 0; }));
+$('pSpace').addEventListener('change', (e) => setProp((L) => {   // the pull kept where it is now, said in the other space
+  const Wp = rig.world(C.evaluate(rig, clip, frame, layers(), layers().indexOf(L))), b = rig.bodyRot(Wp);
+  const world = (L.space || 'body') === 'world' ? L.off : Q.rot(b, L.off);
+  L.space = e.target.value; L.off = L.space === 'world' ? world : Q.rot(Q.conj(b), world);
+}));
+let twistHist = false;
+$('pTwist').addEventListener('input', (e) => { const L = curLayer(); if (!L) return; if (!twistHist) { histPush(); twistHist = true; }
+  L.twist = +e.target.value; $('pTwistV').textContent = `${L.twist}°`; show(); });
+$('pTwist').addEventListener('change', () => { twistHist = false; changed(); });
+$('pKeep').addEventListener('change', (e) => setProp((L) => { L.keep = e.target.checked; }));
+$('bDel').addEventListener('click', () => { if (sel.layer) delLayer(sel.layer); });
+
+// ---------------------------------------------------------------- the check: joints and feet, this frame and the whole clip
+function checkNow() {
+  const out = [];
+  for (const j of C.joints(rig, lastW)) {
+    for (const b of j.bad) {
+      const v = b === 'elbow' || b === 'knee' ? j.bend : b === 'twist' ? j.twist : j.swing;
+      out.push(T('af.bad_' + b, limbLabel(j.limb), Math.round(v)));
+    }
+  }
+  const lo = lowestFoot(), depth = floorY - lo;
+  if (isFinite(lo) && depth > 0.006 * H) out.push(T('af.under_floor', num(depth / H * 100, 1)));
+  $('chk').innerHTML = '';
+  if (!out.length) { const d = document.createElement('div'); d.className = 'ok'; d.textContent = '✓ ' + T('af.all_ok'); $('chk').appendChild(d); }
+  for (const s of out) { const d = document.createElement('div'); d.className = 'bad'; d.textContent = '⚠ ' + s; $('chk').appendChild(d); }
+}
+let scanTimer = 0;
+function scanLater() { clearTimeout(scanTimer); scanTimer = setTimeout(scanClip, 220); }
+function scanFrames(ls) {   // per frame: joints out of range, how deep the feet are under the floor
+  const bad = new Array(F), under = new Float32Array(F);
+  for (let f = 0; f < F; f++) {
+    const P = C.applyLayers(rig, C.pose(rig, clip, f), f, ls), W = rig.world(P);
+    bad[f] = C.joints(rig, W).some((j) => j.bad.length);
+    putPose(objOf, P); model.updateMatrixWorld(true);
+    under[f] = Math.max(0, floorY - lowestFoot());
+  }
+  return { bad, under };
+}
+function scanClip() {
+  if (!clip) return;
+  if (!scan.before) scan.before = scanFrames([]);
+  Object.assign(scan, scanFrames(layers()));
+  const cnt = (s) => s.bad.filter(Boolean).length, und = (s) => Array.from(s.under).filter((x) => x > 0.006 * H).length;
+  $('chkClip').textContent = T('af.clip_check', cnt(scan.before), cnt(scan), und(scan.before), und(scan));
+  show();
+}
+$('bNextBad').addEventListener('click', () => {
+  for (let k = 1; k <= F; k++) { const f = (Math.round(frame) + k) % F; if (scan.bad[f] || scan.under[f] > 0.006 * H) { frame = f; playing = false; playUi(); show(); return; } }
+});
+
+// ---------------------------------------------------------------- the timeline
+const tl = $('tl');
+const TLP = { pad: 12, ruler: 20, row: 13, strip: 7 };
+const fx = (f) => TLP.pad + (F > 1 ? f / (F - 1) : 0) * (tl.clientWidth - 2 * TLP.pad);
+const xf = (x) => ((x - TLP.pad) / Math.max(1, tl.clientWidth - 2 * TLP.pad)) * (F - 1);
+function drawTl() {
+  if (!clip) return;
+  const ls = layers(), rows = Math.max(3, ls.length);
+  const h = TLP.ruler + TLP.strip + 6 + rows * TLP.row + 6;
+  tl.style.height = Math.min(h, 220) + 'px';
+  const dpr = devicePixelRatio || 1, W = tl.clientWidth, Hh = tl.clientHeight;
+  if (tl.width !== Math.round(W * dpr) || tl.height !== Math.round(Hh * dpr)) { tl.width = Math.round(W * dpr); tl.height = Math.round(Hh * dpr); }
+  const x = tl.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, Hh);
+  const fg = css('--fg'), mu = css('--muted'), ln = css('--line'), ac = css('--accent');
+  x.font = '10px ui-monospace,Consolas,monospace'; x.textBaseline = 'top';
+  // the play range
+  if ($('cLoop').checked) { x.fillStyle = ac + '22'; x.fillRect(fx(A), 0, fx(B) - fx(A), Hh); }
+  // ruler
+  const px = (W - 2 * TLP.pad) / Math.max(1, F - 1), step = [1, 2, 5, 10, 15, 30, 60].find((s) => s * px >= 34) || 60;
+  x.strokeStyle = ln; x.fillStyle = mu; x.lineWidth = 1;
+  for (let f = 0; f < F; f++) {
+    const big = f % step === 0, xx = Math.round(fx(f)) + .5;
+    if (!big && px < 4) continue;
+    x.beginPath(); x.moveTo(xx, TLP.ruler - (big ? 8 : 4)); x.lineTo(xx, TLP.ruler); x.stroke();
+    if (big) x.fillText(String(f), xx + 2, 1);
+  }
+  x.beginPath(); x.moveTo(TLP.pad, TLP.ruler + .5); x.lineTo(W - TLP.pad, TLP.ruler + .5); x.stroke();
+  // problems: joints (red), feet under the floor (blue) - before (faint) and now
+  const sy = TLP.ruler + 2;
+  for (let f = 0; f < F; f++) {
+    const xx = fx(f) - Math.max(1, px / 2), w = Math.max(2, px);
+    if (scan.before && scan.before.bad[f]) { x.fillStyle = '#e5484d40'; x.fillRect(xx, sy, w, TLP.strip); }
+    if (scan.bad[f]) { x.fillStyle = '#e5484d'; x.fillRect(xx, sy + 2, w, TLP.strip - 4); }
+    if (scan.under[f] > 0.006 * H) { x.fillStyle = '#3fa7d6'; x.fillRect(xx, sy + TLP.strip - 2, w, 2); }
+  }
+  // layers: a trapezoid each (ease in, full, ease out)
+  const top0 = TLP.ruler + TLP.strip + 6;
+  ls.forEach((L, k) => {
+    const y = top0 + k * TLP.row, col = L.color || COLORS[k % COLORS.length], on = L.on !== false;
+    x.globalAlpha = on ? .75 : .22; x.fillStyle = col;
+    x.beginPath(); x.moveTo(fx(L.a - (L.ein || 0)), y + TLP.row - 2); x.lineTo(fx(L.a), y + 1); x.lineTo(fx(L.b), y + 1);
+    x.lineTo(fx(L.b + (L.eout || 0)), y + TLP.row - 2); x.closePath(); x.fill();
+    x.globalAlpha = 1;
+    if (L.id === sel.layer) { x.strokeStyle = fg; x.lineWidth = 1.5; x.stroke();
+      for (const hx of [L.a - (L.ein || 0), L.a, L.b, L.b + (L.eout || 0)]) { x.fillStyle = fg; x.fillRect(fx(hx) - 2, y + TLP.row / 2 - 3, 4, 6); } }
+    if (L.key !== undefined) { x.fillStyle = fg; x.beginPath(); x.arc(fx(L.key), y + TLP.row / 2, 2, 0, 7); x.fill(); }
+  });
+  // the playhead
+  x.strokeStyle = ac; x.lineWidth = 2; x.beginPath(); x.moveTo(fx(frame), 0); x.lineTo(fx(frame), Hh); x.stroke();
+}
+let tlDrag = null;
+tl.addEventListener('pointerdown', (e) => {
+  if (!clip) return;
+  tl.setPointerCapture(e.pointerId);
+  const r = tl.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const top0 = TLP.ruler + TLP.strip + 6, k = Math.floor((my - top0) / TLP.row), ls = layers();
+  if (my >= top0 && k >= 0 && k < ls.length) {
+    const L = ls[k];
+    if (L.id === sel.layer) {
+      const hs = [['ein', L.a - (L.ein || 0)], ['a', L.a], ['b', L.b], ['eout', L.b + (L.eout || 0)]];
+      const near = hs.map(([n, f]) => [n, Math.abs(fx(f) - mx)]).sort((p, q) => p[1] - q[1])[0];
+      if (near[1] < 7) { histPush(); tlDrag = { what: near[0], L, moved: false }; return; }
+    }
+    pickLayer(L.id); return;
+  }
+  playing = false; playUi(); tlDrag = { what: 'scrub' }; frame = Math.max(0, Math.min(F - 1, Math.round(xf(mx)))); show();
+});
+tl.addEventListener('pointermove', (e) => {
+  if (!tlDrag) return;
+  const r = tl.getBoundingClientRect(), f = Math.max(-F, Math.min(2 * F, Math.round(xf(e.clientX - r.left))));
+  if (tlDrag.what === 'scrub') { frame = Math.max(0, Math.min(F - 1, f)); show(); return; }
+  const L = tlDrag.L; tlDrag.moved = true;
+  if (tlDrag.what === 'a') { L.a = Math.max(0, Math.min(L.b, f)); }
+  else if (tlDrag.what === 'b') { L.b = Math.min(F - 1, Math.max(L.a, f)); }
+  else if (tlDrag.what === 'ein') { L.ein = Math.max(0, L.a - f); }
+  else if (tlDrag.what === 'eout') { L.eout = Math.max(0, f - L.b); }
+  propsUi(); show();
+});
+tl.addEventListener('pointerup', () => { if (tlDrag && tlDrag.L) { if (tlDrag.moved) changed(); else histDrop(); layersUi(); } tlDrag = null; });
+
+// ---------------------------------------------------------------- play
+function playUi() { $('bPlay').textContent = playing ? '⏸' : '▶'; $('bPlay').title = T(playing ? 'af.pause' : 'af.play'); }
+const go = (f) => { playing = false; playUi(); frame = Math.max(0, Math.min(F - 1, Math.round(f))); show(); };
+$('bPlay').addEventListener('click', () => { playing = !playing; if (playing && $('cLoop').checked && (frame < A || frame >= B)) frame = A; playUi(); });
+$('bPrev').addEventListener('click', () => go(Math.round(frame) - 1));
+$('bNext').addEventListener('click', () => go(Math.round(frame) + 1));
+$('bStart').addEventListener('click', () => go($('cLoop').checked ? A : 0));
+$('bEnd').addEventListener('click', () => go($('cLoop').checked ? B : F - 1));
+$('iFrame').addEventListener('change', (e) => go(+e.target.value));
+$('bA').addEventListener('click', () => { A = Math.round(frame); if (B <= A) B = F - 1; $('cLoop').checked = true; abUi(); drawTl(); });
+$('bB').addEventListener('click', () => { B = Math.round(frame); if (A >= B) A = 0; $('cLoop').checked = true; abUi(); drawTl(); });
+$('cLoop').addEventListener('change', () => { abUi(); drawTl(); });
+function abUi() { $('bA').textContent = `A ${A}`; $('bB').textContent = `B ${B}`; }
+$('sSpeed').addEventListener('change', (e) => { speed = +e.target.value; });
+$('cGhost').addEventListener('change', show);
+for (const id of ['cFingers', 'cFace', 'cBones']) $(id).addEventListener('change', () => { markVisibility(); show(); });
+let spaceSel = 'local';
+$('gizSpace').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+  spaceSel = b.dataset.s; $('gizSpace').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); selUi(); }));
+$('gizMode').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { gizMode = b.dataset.m; selUi(); show(); }));
+
+// ---------------------------------------------------------------- views
+function frameView(which) {
+  const box = new THREE.Box3();
+  for (const j of rig.joints) box.expandByPoint(new THREE.Vector3(...rig.rest.pos[j]));
+  const c = box.getCenter(new THREE.Vector3()), d = H * 2.3, f = new THREE.Vector3(...rig.fwd);
+  orbit.target.copy(c);
+  if (which === 'side') { const s = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), f).normalize(); camera.position.copy(c).addScaledVector(s, -d); }
+  else if (which === 'top') camera.position.copy(c).add(new THREE.Vector3(0, d, 0)).addScaledVector(f, d * 0.02);
+  else camera.position.copy(c).addScaledVector(f, d).add(new THREE.Vector3(0, H * 0.1, 0));
+  camera.near = H * 0.01; camera.far = H * 60; camera.updateProjectionMatrix();
+  orbit.minDistance = H * 0.3; orbit.maxDistance = H * 10; orbit.update();
+}
+document.querySelectorAll('.views button').forEach((b) => b.addEventListener('click', () => frameView(b.dataset.v)));
+
+// ---------------------------------------------------------------- clips
+function clipOptions() {
+  for (const o of $('sClip').options) {
+    const n = FIX[o.value] ? FIX[o.value].length : 0, baked = BAKED[o.value] && BAKED[o.value] === canon(FIX[o.value]);
+    o.textContent = `${o.value}${n ? `  ✎${n}` : ''}${n && baked ? ' ✓' : ''}`;
+  }
+}
+function setClip(name) {
+  const c = clips.find((x) => x.name === name); if (!c) return;
+  clip = c; F = c.frames; frame = Math.min(frame, F - 1); A = 0; B = F - 1; abUi();
+  $('sClip').value = name;
+  const meta = D.clips.find((x) => x.name === name) || {};
+  $('clipInfo').textContent = T('af.clip_info', F, c.fps, num((F - 1) / c.fps, 2)) + (meta.loop ? ' · ' + T('af.loop') : '');
+  undoStack.length = 0; redoStack.length = 0; histUi();
+  sel = { bone: sel.bone, limb: sel.limb, layer: null };
+  scan = { bad: [], under: [], before: null };
+  selUi(); show(); scanLater(); saveUi();
+  try { parent.postMessage({ type: 'sf3d-animfix-clip', clip: name }, location.origin); } catch (e) { /* (alone) */ }
+}
+$('sClip').addEventListener('change', (e) => setClip(e.target.value));
+
+// ---------------------------------------------------------------- undo / redo (the app's own keys and buttons)
+const typing = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|range|button)$/.test(el.type || ''));
+function undoKeys(run) {
+  addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.code !== 'KeyZ' && e.code !== 'KeyY') || typing(e.target)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); run(e.shiftKey || e.code === 'KeyY');
+  }, true);
+  addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.type === 'sf3d-undo') run(!!e.data.redo); });
+}
+const undoStack = [], redoStack = [];
+const snap = () => JSON.stringify({ layers: layers(), sel: sel.layer });
+let pending = null;
+function histPush() { pending = snap(); undoStack.push(pending); if (undoStack.length > UNDO_MAX) undoStack.shift(); redoStack.length = 0; histUi(); }
+function histDrop() { if (undoStack.length && undoStack[undoStack.length - 1] === pending && pending === snap()) undoStack.pop(); histUi(); }
+function histRevert() {   // a click on the gizmo that moved nothing: no new layer, no range stretched
+  if (!undoStack.length || undoStack[undoStack.length - 1] !== pending) return;
+  const s = JSON.parse(undoStack.pop()); FIX[clip.name] = s.layers; sel.layer = s.sel; layersUi(); propsUi(); histUi();
+}
+function histStep(back) {
+  const from = back ? undoStack : redoStack, to = back ? redoStack : undoStack;
+  if (!from.length) return;
+  to.push(snap());
+  const s = JSON.parse(from.pop());
+  FIX[clip.name] = s.layers; sel.layer = s.sel;
+  changed(true); selUi(); show(); histUi();
+}
+function histUi() { $('bUndo').disabled = !undoStack.length; $('bRedo').disabled = !redoStack.length; }
+undoKeys((r) => histStep(!r));
+$('bUndo').addEventListener('click', () => histStep(true));
+$('bRedo').addEventListener('click', () => histStep(false));
+
+addEventListener('keydown', (e) => {
+  if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { go(Math.round(frame) + (e.code === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1)); e.preventDefault(); }
+  else if (e.code === 'Space') { $('bPlay').click(); e.preventDefault(); }
+  else if (e.code === 'Home') go(0); else if (e.code === 'End') go(F - 1);
+  else if (e.code === 'Delete' && sel.layer) delLayer(sel.layer);
+  else if (e.code === 'Escape') { sel = { bone: -1, limb: null, layer: null }; selUi(); show(); }
+});
+
+// ---------------------------------------------------------------- save / apply / revert
+function changed(fromHist) { layersUi(); propsUi(); saveUi(); scanLater(); if (!fromHist) histUi(); }
+function saveUi() {
+  if (!clip) return;
+  const now = canon(layers()), dirty = Object.keys(FIX).some((k) => canon(FIX[k]) !== SAVED[k]);
+  $('bSave').disabled = !dirty;
+  const baked = BAKED[clip.name] !== null && BAKED[clip.name] === now;
+  $('bRevert').disabled = !layers().length && !BAKED[clip.name];
+  const s = $('status');
+  if (!s.dataset.sticky) s.textContent = dirty ? T('af.unsaved') : baked ? T('af.baked_state') : layers().length ? T('af.saved_not_baked') : '';
+  s.className = 'status';
+}
+function status(text, err) { const s = $('status'); s.textContent = text; s.className = 'status' + (err ? ' err' : ''); s.dataset.sticky = '1'; setTimeout(() => { delete s.dataset.sticky; }, 6000); }
+async function api(path, body) {
+  const r = await fetch(D.api + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: D.id, kind: D.kind, ...body }) });
+  const j = await r.json().catch(() => ({ error: r.statusText }));
+  if (!r.ok || j.error) throw new Error(j.error || j.detail || r.statusText);
+  return j;
+}
+const dirtyClips = () => Object.fromEntries(Object.keys(FIX).filter((k) => canon(FIX[k]) !== SAVED[k]).map((k) => [k, FIX[k]]));
+$('bSave').addEventListener('click', async () => {
+  try { const send = dirtyClips(); await api('/save', { clips: send }); for (const k of Object.keys(send)) SAVED[k] = canon(FIX[k]); status(T('af.saved')); saveUi(); }
+  catch (e) { status(T('af.failed', e.message), true); }
+});
+$('bApply').addEventListener('click', async () => {
+  $('bApply').disabled = true; status(T('af.baking'));
+  try {
+    const send = dirtyClips(); send[clip.name] = FIX[clip.name];
+    const j = await api('/apply', { clips: send });
+    for (const k of Object.keys(send)) SAVED[k] = canon(FIX[k]);
+    for (const [k, v] of Object.entries(j.baked || {})) BAKED[k] = canon(v);
+    const me = (j.clips || []).find((c) => c.name === clip.name);
+    status(me ? T('af.baked', (j.clips || []).length, j.file, me.bad_before, me.bad_after) : T('af.baked_none', j.file || ''));
+    saveUi(); clipOptions();
+  } catch (e) { status(T('af.failed', e.message), true); }
+  $('bApply').disabled = false;
+});
+$('bRevert').addEventListener('click', async () => {
+  if (!confirm(T('af.revert_ask', clip.name))) return;
+  try {
+    const j = await api('/revert', { clip: clip.name });
+    histPush(); FIX[clip.name] = []; SAVED[clip.name] = canon([]); BAKED[clip.name] = null;
+    for (const [k, v] of Object.entries(j.baked || {})) BAKED[k] = canon(v);
+    sel.layer = null; changed(); selUi(); show(); status(T('af.reverted', clip.name));
+  } catch (e) { status(T('af.failed', e.message), true); }
+});
+addEventListener('beforeunload', (e) => { if (Object.keys(dirtyClips()).length) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------------------------------------------------------------- the loop
+orbit.addEventListener('change', () => { if (lastW && clip) placeMarkers(); });   // (the markers keep their size on screen)
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (playing && clip) {
+    const lo = $('cLoop').checked ? A : 0, hi = $('cLoop').checked ? B : F - 1;
+    frame += dt * clip.fps * speed;
+    if (frame > hi) frame = hi > lo ? lo + ((frame - lo) % (hi - lo)) : lo;
+    show();
+  }
+  orbit.update(); renderer.render(scene, camera);
+});
+$('hint').textContent = T('af.hint');
+window.sf3dAnimFix = { get frame() { return frame; }, go, setClip, pickBone: (n) => pickBone(rig.byName.get(n)), pickLimb, layers: () => layers(),
+  rig: () => rig, camera, proxy, tc, editFromProxy, layerForEdit, histPush, changed, show, scanClip, frameView, scan: () => scan,
+  save: () => $('bSave').click(), apply: () => $('bApply').click(), core: C, clip: () => clip, orbit, sel: () => sel, floor: () => floorY,
+  where: (n) => {   // a joint (node name) or a limb's end on the page, in CSS pixels (tests click there)
+    const i = rig.limbs[n] ? rig.limbs[n].end : rig.byName.get(n); if (i === undefined || !lastW) return null;
+    const p = new THREE.Vector3(...lastW.pos[i]).project(camera), r = canvas.getBoundingClientRect();
+    return [r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height];
+  } };
+load().catch((e) => { $('msg').hidden = false; $('msg').textContent = T('af.load_failed', e.message); console.error(e); });
+</script>
+</body>
+</html>

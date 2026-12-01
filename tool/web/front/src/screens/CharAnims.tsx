@@ -1,6 +1,7 @@
 // Character → Animations: watch the character's clips (own procedural ones, Mixamo's), with a weapon in hand and the
 // clip check; make the 12 procedural clips in a chosen manner; carry Mixamo FBX motions onto the skeleton; make a clip
-// of a FreeMoCap recording (an FBX beside them, carried on the same way).
+// of a FreeMoCap recording (an FBX beside them, carried on the same way); edit a clip with fix layers (the clip
+// editor anim_fix_editor.html: the clip itself untouched, the fixed copy baked for the fitting room).
 import { useEffect, useState } from 'react';
 import { Button, Checkbox, Group, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Table, Text, TextInput,
   useMantineColorScheme } from '@mantine/core';
@@ -12,7 +13,7 @@ import { asCharacter, useCurrent } from '../objects';
 import EditorFrame from '../components/EditorFrame';
 import { ZoomImage } from '../components/Zoom';
 
-type Mode = 'watch' | 'procedural' | 'mixamo';
+type Mode = 'watch' | 'procedural' | 'mixamo' | 'fix';
 interface Opts { clips: { id: string; label: string }[]; manners: { id: string; key: string }[]; deaths: { id: string; key: string }[]; weapons: string[]; fbx_dir: string }
 interface ClipFile { path: string; when: number; clips: string[] }
 interface Rec { path: string; name: string; frames: number; seconds: number; fps: number; when: number; single_camera?: boolean }
@@ -46,10 +47,25 @@ export default function CharAnims() {
   const [fStart, setFStart] = useState<number | string>('');
   const [fEnd, setFEnd] = useState<number | string>('');
   const [smooth, setSmooth] = useLocalStorage<number>({ key: 'sf3d.fmc_smooth', defaultValue: 2 });
+  const [playing, setPlaying] = useState<string>('');   // the clip the viewer plays now (its message sf3d-clip)
+  const [fixClip, setFixClip] = useLocalStorage<string>({ key: 'sf3d.fix_clip', defaultValue: '' });
+  const [openClip, setOpenClip] = useState<string | null>(null);   // the clip the editor opens with (its own switches do not reload it)
+  const [fixed, setFixed] = useState<Record<string, { clips: Record<string, { layers: number; baked: boolean }>; file: string | null }>>({});
 
   useEffect(() => { get<Opts>('/api/anim/options').then((o) => { setOpt(o); setFolder((f) => f || o.fbx_dir); setWeapon((w) => w ?? o.weapons[0]); }); }, []);
   useEffect(() => { if (id) get<typeof st>(`/api/anim/state?id=${encodeURIComponent(id)}`).then(setSt).catch(() => setSt(null)); }, [id, finished]);
-  useEffect(() => { setShots([]); setCheck(''); }, [id]);
+  useEffect(() => { setShots([]); setCheck(''); setPlaying(''); }, [id]);
+  useEffect(() => {
+    const h = (e: MessageEvent) => {
+      if (e.origin !== location.origin || !e.data) return;
+      if (e.data.type === 'sf3d-clip' && typeof e.data.id === 'string') setPlaying(e.data.id);
+      if (e.data.type === 'sf3d-animfix-clip' && typeof e.data.clip === 'string') setFixClip(e.data.clip);
+    };
+    addEventListener('message', h);
+    return () => removeEventListener('message', h);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (mode === 'fix' && openClip === null) setOpenClip(fixClip || ''); }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (id) get<typeof fixed>(`/api/animfix/state?id=${encodeURIComponent(id)}`).then(setFixed).catch(() => setFixed({})); }, [id, finished, mode]);
   useEffect(() => onTaskFinished((tk) => {
     if (tk.kind !== 'char' || tk.meta?.char !== id) return;
     if (tk.status === 'error') { notifications.show({ color: 'rust', title: tk.title, message: tk.error || '' }); return; }
@@ -75,20 +91,24 @@ export default function CharAnims() {
   if (!id) return <div className="placeholder"><Text c="ember.3">{t('web.need_character')}</Text></div>;
   if (!opt) return null;
   const has = (k: string) => !!(st && (st as any)[k]);
+  const fixedN = (k: string) => Object.keys(fixed[k]?.clips || {}).length;
   const clips = picked ?? opt.clips.map((c) => c.id);
   const head = (
     <Group className="equip-head" gap="md" wrap="nowrap">
       <SegmentedControl size="xs" value={mode} onChange={(m) => setMode(m as Mode)} data={[
-        { value: 'watch', label: t('web.anim_watch') }, { value: 'procedural', label: t('web.anim_proc') }, { value: 'mixamo', label: t('web.anim_mixamo') }]} />
-      {mode === 'watch' && <>
+        { value: 'watch', label: t('web.anim_watch') }, { value: 'fix', label: t('web.anim_fix') }, { value: 'procedural', label: t('web.anim_proc') }, { value: 'mixamo', label: t('web.anim_mixamo') }]} />
+      {(mode === 'watch' || mode === 'fix') && <>
         <SegmentedControl size="xs" value={kind} onChange={setKind} data={[
           { value: 'anim', label: `${t('web.anim_kind_anim')} (${st?.anim?.clips.length ?? 0})`, disabled: !has('anim') },
           { value: 'fbx', label: `${t('web.anim_kind_fbx')} (${st?.fbx?.clips.length ?? 0})`, disabled: !has('fbx') }]} />
-        <Select size="xs" w={240} data={opt.weapons} value={weapon} onChange={setWeapon} allowDeselect={false} aria-label={t('ui.weapons_in_hand_only_for_viewing')} />
+        {mode === 'watch' && <Select size="xs" w={240} data={opt.weapons} value={weapon} onChange={setWeapon} allowDeselect={false} aria-label={t('ui.weapons_in_hand_only_for_viewing')} />}
+        {mode === 'fix' && fixedN(kind) > 0 && <Text size="xs" c="dimmed">{t('web.af_fixed', fixedN(kind))}</Text>}
         <div style={{ flex: 1 }} />
+        {mode === 'watch' && <Button size="compact-sm" variant="default" disabled={!has(kind)} title={t('web.af_edit_tip')}
+          onClick={() => { if (playing) setFixClip(playing); setOpenClip(playing || fixClip); setMode('fix'); }}>{t('web.af_edit')}</Button>}
         <Button size="compact-sm" variant="default" disabled={!has(kind) || running} onClick={() => post('/api/anim/check', { id, kind })}>{t('cc.button')}</Button>
       </>}
-      {mode !== 'watch' && <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>{t(mode === 'procedural' ? 'ui.a_set_of_ready_clips_for_a_humanoid' : 'ui.animations_from_mixamo_fbx_without')}</Text>}
+      {mode !== 'watch' && mode !== 'fix' && <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>{t(mode === 'procedural' ? 'ui.a_set_of_ready_clips_for_a_humanoid' : 'ui.animations_from_mixamo_fbx_without')}</Text>}
     </Group>
   );
 
@@ -99,6 +119,17 @@ export default function CharAnims() {
         {head}
         {check && <div className="checkbar"><pre>{check}</pre><Button size="compact-xs" variant="subtle" color="gray" onClick={() => setCheck('')}>×</Button></div>}
         {k ? <EditorFrame src={`/editor/clips?id=${encodeURIComponent(id)}&kind=${k}&weapon=${encodeURIComponent(weapon || '')}&theme=${colorScheme}&v=${(st as any)?.[k]?.when ?? 0}`} title={t('cr.anim_tab')} />
+          : <div className="placeholder"><Text c="dimmed">{t('web.anim_none')}</Text></div>}
+      </div>
+    );
+  }
+  if (mode === 'fix') {
+    const k = has(kind) ? kind : has('fbx') ? 'fbx' : has('anim') ? 'anim' : null;
+    return (
+      <div className="equip">
+        {head}
+        {check && <div className="checkbar"><pre>{check}</pre><Button size="compact-xs" variant="subtle" color="gray" onClick={() => setCheck('')}>×</Button></div>}
+        {k && openClip !== null ? <EditorFrame src={`/editor/animfix?id=${encodeURIComponent(id)}&kind=${k}&clip=${encodeURIComponent(openClip ?? '')}&theme=${colorScheme}&v=${(st as any)?.[k]?.when ?? 0}`} title={t('web.anim_fix')} />
           : <div className="placeholder"><Text c="dimmed">{t('web.anim_none')}</Text></div>}
       </div>
     );

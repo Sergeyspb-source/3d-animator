@@ -357,6 +357,22 @@ The same viewer is in «Character → Skeleton → Bones and weights (any skelet
 - **Feet:** such an FBX goes onto the skeleton by the same retarget as Mixamo's, and then its feet are put on the floor as in the own procedural clips (`tool/anim_ground.py`, shared with them): the whole clip is lowered or raised so its standing feet are on the character's floor (the actor has other legs), a standing foot stays in place with its sole flat (two-bone IK of the thigh and the shin), a swinging foot does not go into the floor. Gaps of 1-2 frames of noise do not break a stance.
 - **In the Godot fitting room** all such clips are the block «Own recordings (FreeMoCap)» of any character.
 
+### Editing a clip with fix layers
+
+«Character → Animations → Edit» (or «✎ Edit the clip» in «Watch the clips»: the clip playing opens). Here a clip's flaws are fixed inside the app, no Blender: shoulders shrugged by a Mixamo retarget, twisted hands, an arm through the body, a foot through the floor.
+
+![The clip editor: a clavicle layer, the ghost of the original pose, the timeline with the layer](images/en/anim_fix.jpg)
+
+- **The clip itself is never changed.** The fixes are layers beside it, in `<character>_<fbx|anim>.fix.json`. A layer can be turned off with its tick, deleted, undone (Ctrl+Z).
+- **A bone layer:** click a joint for the turn gizmo (the bone's own axes or the world's; the hips also «Move»). The gizmo's first move makes a layer over the whole clip; its range («From», «To», the ⇤ ⇥ buttons from this frame, «Round this frame») and the ease in / out in frames are set in the panel or by dragging the trapezoid's edges on the timeline. The turn is kept in the bone's own axes and added to the clip with a weight: 1 inside the range, easing to 0 at its edges.
+- **IK of the hands and feet:** the diamonds on the hands and feet. Drag one and the arm or leg is solved by two-bone IK: the elbow or knee stays in its plane, the hand or foot keeps its turn in the world. The pull is «with the body» (it turns with the hips) or «in the world» (the feet's default: lift above the floor). The slider «Elbow/Knee round the axis» swings the joint about the shoulder-to-hand line.
+- **Before / after:** a see-through ghost shows the original pose where a layer acts.
+- **The timeline:** scrub, a frame back / on (←/→, Shift: 10), play (space), repeat A–B, speed ¼–1×. On it: the layers' trapezoids, red marks for frames with joints out of range, blue for a foot under the floor (faint: as it was before the fixes).
+- **The check:** the joints at this frame (the elbow and knee do not bend backwards, the hand is not bent too far nor twisted more than 85°, the foot is not bent too far) and the feet above the floor (by the skin), and below it how many such frames the whole clip had and has. «→ problem» jumps to the next marked frame.
+- **«Apply»** bakes every clip with fixes into `<character>_<fbx|anim>_fix.glb` (the skeleton without a mesh, like the gallery's blocks; the clips under their own names). The bake is the same code as the preview (`tool/anim_fix_core.mjs`, in node), so what is baked is what was seen; the clip's other curves are copied as they are. About a second a clip.
+- **In the Godot fitting room** the baked clips are the block «Fixed clips (Mixamo)» or «(own)».
+- **«Back to the original»** drops every fix of the clip and its baked copy.
+
 ---
 
 ## Requirements

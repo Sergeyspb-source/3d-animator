@@ -808,13 +808,20 @@ def wardrobe(cfg, rigged: Path, face: str = "", open_window: bool = True) -> dic
     note = ""
     for old in ("gallery.glb", "gallery.glb.import"):   # (once imported whole; now a block at a time, outside the project)
         (proj / old).unlink(missing_ok=True)
+    try:   # the clips fixed in the clip editor (anim_fix: <stem>_<kind>_fix.glb), ready blocks of their own
+        import anim_fix
+        fixed = anim_fix.blocks(rigged.parent, stem)
+    except Exception:  # noqa: BLE001
+        fixed = []
     try:   # the animation gallery's blocks (anim_gallery.blocks): sf3d_wardrobe.gd retargets and loads one when picked
         import anim_gallery as AG
         blocks = AG.blocks(cfg, rigged)
-        (proj / "gallery.json").write_text(json.dumps({"blocks": blocks}, ensure_ascii=False, indent=1), encoding="utf-8")
+        (proj / "gallery.json").write_text(json.dumps({"blocks": fixed + blocks}, ensure_ascii=False, indent=1), encoding="utf-8")
         note = _t("lm.gallery_clips", sum(len(b["clips"]) for b in blocks), len(blocks), sum(b["ready"] for b in blocks))
     except Exception as e:   # (no gallery: the fitting room opens with its own clips)
         (proj / "gallery.json").unlink(missing_ok=True)
+        if fixed:
+            (proj / "gallery.json").write_text(json.dumps({"blocks": fixed}, ensure_ascii=False, indent=1), encoding="utf-8")
         note = _t("lm.no_gallery_clips", str(e)[-300:])
     for p in pieces:   # what of the body each one hides: SF3DEquip.wear() reads it beside the piece
         if p.with_suffix(".mask.json").exists():
