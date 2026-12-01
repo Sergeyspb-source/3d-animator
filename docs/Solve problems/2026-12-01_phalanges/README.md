@@ -150,4 +150,4 @@
   (`/api/char/finger_weights`, `/api/char/finger_weights_undo`), `tool/web/front/src/screens/CharMore.tsx`.
 - Стенд: `work/phalanges` (`scripts/pose_and_render.py`, `render_fist.py`, `render_weights.py`, `godot_check.py` с
   `RIG=`, `sheet.py`; тестовое приложение `webtest/server_ph.py`).
-- Коммит: см. `case.json`.
+- Коммит: `03a9e33`.
