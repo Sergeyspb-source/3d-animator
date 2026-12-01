@@ -3024,7 +3024,7 @@
  "ag.lashes_no_eyes": "The character has no eyes built by the landmark rig (eye bones, eyeballs): the brows and the lashes have nothing to go by. Build the skeleton by landmarks with the eyes.",
  "ag.made_refresh": "Update the preview",
  "ag.made_refresh_info": "Make the preview again in Blender by the new parameters (10-90 s). «Generate» makes the piece by them without it too.",
- "ag.made_stale": "Parameters changed - the previous preview is shown",
+ "ag.made_stale": "Parameters changed - press «Update the preview» to see them (built in 1-2 min); the previous one is shown",
  "ag.must_mode": "Moustache:",
  "ag.must_merge": "Into the beard",
  "ag.must_over": "Over the beard (long)",

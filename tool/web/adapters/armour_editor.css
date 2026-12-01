@@ -47,6 +47,12 @@ body[data-step="materials"] #pinchOn, body[data-step="materials"] #pinchClear, b
 body[data-step="check"] .wrap, body[data-step="catalog"] .wrap, body[data-step="release"] .wrap { grid-template-columns:minmax(0,1fr) !important; }
 body[data-step="check"] #rail, body[data-step="catalog"] #rail, body[data-step="release"] #rail { display:none !important; }
 
+/* «Refresh the preview»: shown only while the parameters changed and the Blender-made preview is the old one - the
+   step to take, so the primary colour (it was a grey button lost under the sliders) */
+#remade { background: var(--mantine-color-ember-6, #e8590c) !important; border-color: var(--mantine-color-ember-6, #e8590c) !important;
+  color: #fff !important; font-weight: 600; }
+#remade:hover { background: var(--mantine-color-ember-7, #c2551a) !important; }
+
 /* Looks: the hair, beards, brows and lashes */
 body[data-step="look"] #g_5, body[data-step="look"] #pinchBox, body[data-step="look"] #wornRow, body[data-step="look"] #savedRow,
 body[data-step="look"] #layersRow, body[data-step="look"] #sidesRow,
