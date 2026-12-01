@@ -54,7 +54,10 @@ body[data-step="check"] #rail, body[data-step="catalog"] #rail, body[data-step="
 #remade:hover { background: var(--mantine-color-ember-7, #c2551a) !important; }
 
 /* Looks: the hair, beards, brows and lashes */
-body[data-step="look"] #g_5, body[data-step="look"] #pinchBox, body[data-step="look"] #wornRow, body[data-step="look"] #savedRow,
+body[data-step="look"] #g_5, body[data-step="look"] #pinchBox, body[data-step="look"] #savedRow,
+/* (the worn list in Looks: only the hair things - put on or taken off with a tick, as in the equipment; style_thumbs.js
+   marks them .hairy) */
+body[data-step="look"] #worn > label:not(.hairy),
 body[data-step="look"] #layersRow, body[data-step="look"] #sidesRow,
 /* (Looks: no metal, trims, leather / cloth colours, wear, library or unwrap for hair - only the texture size and the
    variant stay, which lay the strands out) */

@@ -1,5 +1,5 @@
-// A picture on each style's button in the equipment editor (hair, beards, brows: how the style looks before it is put
-// on). The pictures are made once on one head (tool/web/style_thumbs/<style>.webp, the server lists them); a button
+// Looks in the equipment editor. A picture on each style's button (hair, beards, brows: how the style looks before it
+// is put on). The pictures are made once on one head (tool/web/style_thumbs/<style>.webp, the server lists them); a button
 // whose style has none stays as it was. The editor redraws its style row when the piece changes: watched, and the
 // pictures put in again.
 (() => {
@@ -25,6 +25,22 @@
     put();
   };
   watch();
+  // the worn list's hair things marked .hairy (armour_editor.css shows only them in Looks): a row's title is its kind's
+  // label, the same as the hair pieces' buttons
+  const HAIRY = ['hair', 'beard', 'brows', 'lashes'];
+  const mark = () => {
+    const worn = document.getElementById('worn'), pieces = document.getElementById('pieces');
+    if (!worn || !pieces) return;
+    const labels = new Set(HAIRY.map((p) => pieces.querySelector(`button[data-piece="${p}"]`)).filter(Boolean).map((b) => b.textContent.trim()));
+    for (const l of worn.children) l.classList.toggle('hairy', labels.has((l.getAttribute('title') || '').trim()));
+  };
+  const watchWorn = () => {
+    const worn = document.getElementById('worn');
+    if (!worn) { setTimeout(watchWorn, 500); return; }
+    new MutationObserver(mark).observe(worn, { childList: true });
+    mark();
+  };
+  watchWorn();
   const st = document.createElement('style');
   st.textContent = `
 #styleSeg.thumbs { display: flex; flex-wrap: wrap; gap: 4px; }
