@@ -1,8 +1,9 @@
 // Equipment → Workshop, the two other ways to a piece: «A finished piece (GLB)» — the markup editor's armour mode
 // («Броня»: place a GLB piece on the character and put it on), and «Off a dressed model» — a dressed model split into
 // segments, each given a slot, the set carried onto the character's body in parts.
-import { useEffect, useState } from 'react';
-import { Button, FileButton, Group, ScrollArea, Select, Stack, Text, TextInput, useMantineColorScheme } from '@mantine/core';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Button, FileButton, Group, Loader, ScrollArea, SegmentedControl, Select, Stack, Text, TextInput, useMantineColorScheme } from '@mantine/core';
+import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconUpload } from '@tabler/icons-react';
 import { live, onTaskFinished, post, upload, useStore } from '../api';
@@ -23,7 +24,59 @@ export function WearPanel({ ids }: { ids: string[] }) {
 
 interface Seg { name: string; slot: string; title: string }
 
+// «Off a dressed model» splits the model either by Tripo's Smart Segment parts (TripoSegments) or by hand with the knife
+// (KnifePanel: tool/knife_editor.html in a frame — discs through three points, the parts kept by a click, the edge
+// cleaned, the piece put on the current character or kept as a finished piece).
 export function OutfitPanel() {
+  const t = useT();
+  const [way, setWay] = useLocalStorage<'tripo' | 'knife'>({ key: 'sf3d.outfit_way', defaultValue: 'knife' });
+  const pick = (
+    <SegmentedControl size="xs" value={way} onChange={(v) => setWay(v as 'tripo' | 'knife')}
+      data={[{ value: 'knife', label: t('web.knife_knife') }, { value: 'tripo', label: t('web.knife_tripo') }]} />);
+  return way === 'knife' ? <KnifePanel pick={pick} /> : <TripoSegments pick={pick} />;
+}
+
+function KnifePanel({ pick }: { pick: ReactNode }) {
+  const t = useT();
+  const { colorScheme } = useMantineColorScheme();
+  const cur = useCurrent();
+  const id = asCharacter(cur) ? cur.id : '';
+  const [model, setModel] = useLocalStorage<{ name: string; path: string } | null>({ key: 'sf3d.knife_model', defaultValue: null });
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [n, setN] = useState(0);   // (the frame opened anew after a preparation)
+  const prepare = async (m: { name: string; path: string }) => {
+    setReady(false); setBusy(true);
+    try {
+      const r = await post<{ ready?: boolean; task?: { id: string } }>('/api/knife/prepare', { model: m.path });
+      if (r.ready) { setReady(true); setBusy(false); setN((x) => x + 1); }
+    } catch (e) { setBusy(false); notifications.show({ color: 'rust', message: String(e) }); }
+  };
+  useEffect(() => onTaskFinished((tk) => {
+    if (tk.meta?.what !== 'knife_prep') return;
+    setBusy(false);
+    if (tk.status === 'done') { setReady(true); setN((x) => x + 1); }
+    if (tk.status === 'error') notifications.show({ color: 'rust', title: tk.title, message: tk.error || '' });
+  }), []);
+  useEffect(() => { if (model) prepare(model); }, [model?.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  const src = model ? `/editor/knife?model=${encodeURIComponent(model.path)}&id=${encodeURIComponent(id)}&theme=${colorScheme}&n=${n}` : '';
+  return (
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <Group gap="sm" p="xs" wrap="nowrap" style={{ borderBottom: '1px solid var(--line, #333a42)' }}>
+        {pick}
+        <FileButton accept=".glb" onChange={async (f) => { if (!f) return; const [u] = await upload([f]); setModel(u); }}>
+          {(b) => <Button {...b} size="xs" variant="default" leftSection={<IconUpload size={14} />}>{model ? model.name : t('web.knife_upload')}</Button>}
+        </FileButton>
+        {busy && <Group gap={6} wrap="nowrap"><Loader size="xs" /><Text size="xs" c="dimmed">{t('web.knife_preparing')}</Text></Group>}
+        {!id && <Text size="xs" c="ember.3">{t('web.need_character')}</Text>}
+      </Group>
+      {model && ready ? <EditorFrame src={src} title={t('web.knife_knife')} />
+        : <div className="placeholder"><Text size="sm" c="dimmed" maw={560} ta="center">{t('web.knife_note')}</Text></div>}
+    </div>
+  );
+}
+
+function TripoSegments({ pick }: { pick: ReactNode }) {
   const t = useT();
   const cur = useCurrent();
   const id = asCharacter(cur) ? cur.id : undefined;
@@ -52,6 +105,7 @@ export function OutfitPanel() {
       </ScrollArea>
       <ScrollArea className="panel"><Stack gap="sm" p="sm">
         <div className="panel-title">{t('web.eq_outfit')}</div>
+        {pick}
         <FileButton accept=".glb" onChange={async (f) => { if (!f) return; const [u] = await upload([f]); setModel(u); setScan(null); setResult([]); doScan(u); }}>
           {(b) => <Button {...b} variant="default" leftSection={<IconUpload size={16} />} loading={busyScan}>{model ? model.name : t('ui.glb_of_the_dressed_model_with')}</Button>}
         </FileButton>

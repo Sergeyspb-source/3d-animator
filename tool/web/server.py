@@ -674,6 +674,10 @@ async def outfit_run(req: Request):
     return _char_task("web.task_outfit", v, CH.outfit_task(v, model, p.get("set_name") or "", p.get("names") or [], p.get("slots") or []), "outfit")
 
 
+import knife_api as KA  # noqa: E402  (the knife: a piece cut out of a dressed model, /editor/knife and /api/knife/*)
+KA.mount(app, tasks, Task, _allowed, _char)
+
+
 @app.get("/editor/bones")
 def editor_bones(id: str):
     v = _char(id)

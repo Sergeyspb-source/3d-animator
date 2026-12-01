@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>{{knife.title}}</title>
+<style>
+  :root { --bg:#1d2126; --panel:#22272d; --stage:#2c333c; --fg:#dde1e5; --muted:#8e98a3; --line:#333a42; --accent:#e0782e;
+    --accent-fg:#1a0e06; --warn:#c9651f; --ok:#5fb98a; --bad:#d4543a; --ui:"Golos Text","Segoe UI",system-ui,sans-serif; color-scheme:dark; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px/1.4 var(--ui); overflow:hidden; }
+  #app { display:grid; grid-template-columns:46px 1fr 300px; grid-template-rows:1fr auto; height:100%; }
+  #tools { grid-column:1; grid-row:1/3; background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; gap:4px; padding:6px 4px; }
+  #tools button { width:38px; height:38px; font-size:17px; padding:0; }
+  #tools .sep { height:1px; background:var(--line); margin:4px 2px; }
+  #stage { grid-column:2; grid-row:1; position:relative; background:var(--stage); min-width:0; min-height:0; }
+  #cv { width:100%; height:100%; display:block; touch-action:none; }
+  #side { grid-column:3; grid-row:1/3; background:var(--panel); border-left:1px solid var(--line); overflow:auto; padding:10px; display:flex; flex-direction:column; gap:12px; }
+  #bar { grid-column:2; grid-row:2; background:var(--panel); border-top:1px solid var(--line); padding:6px 10px; color:var(--muted); min-height:30px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  button { background:var(--stage); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:5px 10px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.4; cursor:default; }
+  button.on { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }
+  button.main { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); font-weight:600; }
+  .grp { font-weight:600; margin-bottom:6px; display:flex; align-items:center; gap:6px; }
+  .grp .grow { flex:1; }
+  .note { color:var(--muted); font-size:12px; }
+  .warn { color:var(--warn); font-size:12px; }
+  .bad { color:var(--bad); }
+  .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:4px 0; }
+  label.chk { display:flex; gap:6px; align-items:center; margin:3px 0; cursor:pointer; }
+  select, input[type=text], input[type=number] { background:var(--stage); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:4px 6px; font:inherit; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .knife { border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:6px 0; }
+  .knife.sel { border-color:var(--accent); }
+  .knife .hd { display:flex; align-items:center; gap:6px; }
+  .knife .sw { width:12px; height:12px; border-radius:50%; flex:none; }
+  .knife .hd b { flex:1; }
+  .knife button { padding:2px 7px; }
+  #report { white-space:pre-wrap; font-size:12px; color:var(--muted); }
+  #log { white-space:pre-wrap; font-size:12px; max-height:180px; overflow:auto; }
+  .hint { position:absolute; left:10px; top:10px; background:rgba(20,24,28,.75); color:#dde1e5; padding:6px 10px; border-radius:6px; font-size:12px; pointer-events:none; max-width:60%; }
+  #busy { position:absolute; right:10px; top:10px; background:var(--accent); color:var(--accent-fg); padding:5px 10px; border-radius:6px; font-weight:600; display:none; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:4px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; flex:1; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="tools">
+    <button id="mMove" title="{{knife.mode_move}}">✥</button>
+    <button id="mKnife" title="{{knife.mode_knife}}">✂</button>
+    <button id="mKeep" title="{{knife.mode_keep}}">✔</button>
+    <div class="sep"></div>
+    <button id="mDel" title="{{knife.brush_del}}">⌫</button>
+    <button id="mRestore" title="{{knife.brush_restore}}">↺</button>
+    <button id="mFill" title="{{knife.brush_fill}}">◍</button>
+    <button id="mFlat" title="{{knife.brush_flat}}">▭</button>
+    <div class="sep"></div>
+    <button id="undo" title="{{ui.undo_tip}}" disabled>↶</button>
+    <button id="redo" title="{{ui.redo_tip}}" disabled>↷</button>
+    <div class="sep"></div>
+    <button id="vFront" title="{{knife.view_front}}">⬚</button>
+  </div>
+  <div id="stage"><canvas id="cv"></canvas><div class="hint" id="hint"></div><div id="busy"></div></div>
+  <div id="side">
+    <div>
+      <div class="grp">{{knife.knives}}<span class="grow"></span><button id="addKnife" title="{{knife.mode_knife}}">+ {{knife.knife}}</button></div>
+      <div class="note">{{knife.knives_note}}</div>
+      <div id="knives"></div>
+      <div id="sepNote" class="note"></div>
+    </div>
+    <div id="brushBox">
+      <div class="grp">{{knife.brush}}</div>
+      <div class="row"><span class="note">{{knife.brush_size}}</span><input type="range" id="bSize" min="0.5" max="12" step="0.5" value="3"></div>
+      <div class="note">{{knife.brush_note}}</div>
+    </div>
+    <div>
+      <div class="grp">{{knife.cleaning}}</div>
+      <label class="chk"><input type="checkbox" id="cIslands" checked> {{knife.c_islands}}</label>
+      <label class="chk"><input type="checkbox" id="cSpikes" checked> {{knife.c_spikes}}</label>
+      <label class="chk"><input type="checkbox" id="cStraight" checked> {{knife.c_straight}}</label>
+      <label class="chk"><input type="checkbox" id="cSmooth" checked> {{knife.c_smooth}}</label>
+      <label class="chk"><input type="checkbox" id="cHoles" checked> {{knife.c_holes}}</label>
+      <div class="row"><button id="doCut" class="main">{{knife.cut}}</button><button id="showWhole" disabled>{{knife.show_model}}</button></div>
+      <div id="report"></div>
+    </div>
+    <div>
+      <div class="grp">{{knife.piece}}</div>
+      <div class="row"><span class="note">{{knife.kind}}</span><select id="kind"></select></div>
+      <div class="row" id="sideRow"><span class="note">{{knife.side}}</span>
+        <div class="seg"><button id="sL">{{knife.side_l}}</button><button id="sR">{{knife.side_r}}</button></div>
+        <label class="chk"><input type="checkbox" id="mirror" checked> {{knife.mirror}}</label></div>
+      <div class="row"><span class="note">{{knife.name}}</span><input type="text" id="item" style="flex:1"></div>
+      <div class="row"><span class="note">{{knife.under}}</span><select id="under" multiple size="3" style="flex:1"></select></div>
+      <div class="row"><button id="doFit" class="main" disabled>{{knife.fit}}</button><button id="doQa" disabled>{{knife.qa}}</button></div>
+      <div class="row"><button id="doReady" disabled title="{{knife.ready_tip}}">{{knife.ready}}</button></div>
+      <div class="note" id="charNote"></div>
+      <div id="log"></div>
+    </div>
+  </div>
+  <div id="bar"></div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+               "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.6/build/index.module.js" } }
+</script>
+<script type="module">
+// The knife (Equipment → Workshop → «Off a dressed model» → «Cut with the knife»): a dressed, generated model (one shell)
+// cut into pieces by discs. Three points make a knife: the plane through them and the circle through them (a translucent
+// disc); it cuts only inside the disc and a margin round it. Connected parts between the knives are the segments,
+// coloured here as the knives move (on the light copy: the same rule as blender_knife.py's exact cut); a click keeps a
+// part. The brush takes triangles away or gives them back, fills holes, pulls an edge onto a plane. «Cut» runs the exact
+// cut and the cleaning in Blender; then the piece goes onto the character or is kept as a finished piece (GLB).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
+
+const D = /*KNIFE_DATA*/{};
+const $ = (id) => document.getElementById(id);
+const V3 = THREE.Vector3;
+const UNDO_MAX = 100;
+const COLORS = [0xe0782e, 0x4aa3df, 0xb36bd6, 0x5fb98a, 0xd4b13a, 0xd4543a, 0x3ac2c2, 0xc2a07a];
+const H = D.height || 1;
+
+// ------------------------------------------------------------------------------------------------ the scene
+const cv = $('cv');
+const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--stage').trim() || '#2c333c');
+const camera = new THREE.PerspectiveCamera(35, 1, H * 0.005, H * 50);
+const controls = new OrbitControls(camera, cv);
+controls.enableDamping = false;
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(1, 2, 3); scene.add(sun);
+const sun2 = new THREE.DirectionalLight(0xffffff, .7); sun2.position.set(-2, 1, -2); scene.add(sun2);
+function resize() {
+  const r = cv.parentElement.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / Math.max(1, r.height); camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+
+// ------------------------------------------------------------------------------------------------ texts
+const TX = {
+  hint_move: '{{js:knife.hint_move}}', hint_knife: '{{js:knife.hint_knife}}', hint_keep: '{{js:knife.hint_keep}}',
+  hint_brush: '{{js:knife.hint_brush}}', joint: '{{js:knife.joint_warn}}', open_ring: '{{js:knife.open_ring}}',
+  parts: '{{js:knife.parts}}', kept: '{{js:knife.kept}}', no_keep: '{{js:knife.no_keep}}', cutting: '{{js:knife.cutting}}',
+  fitting: '{{js:knife.fitting}}', checking: '{{js:knife.checking}}', failed: '{{js:knife.failed}}', perp: '{{js:knife.perp}}',
+  margin: '{{js:knife.margin}}', del: '{{js:knife.delete}}', report: '{{js:knife.report}}', no_char: '{{js:knife.no_char}}',
+  char: '{{js:knife.char}}', saved: '{{js:knife.saved_ready}}', fitted: '{{js:knife.fitted}}', show_model: '{{js:knife.show_model}}',
+  show_piece: '{{js:knife.show_piece}}', stale: '{{js:knife.stale}}', qa_done: '{{js:knife.qa_done}}',
+  J: { ForeArm: '{{js:knife.j_elbow}}', Hand: '{{js:knife.j_wrist}}', Arm: '{{js:knife.j_shoulder}}', Leg: '{{js:knife.j_knee}}',
+       Foot: '{{js:knife.j_ankle}}', UpLeg: '{{js:knife.j_hip}}', Neck: '{{js:knife.j_neck}}', Head: '{{js:knife.j_head}}', Spine: '{{js:knife.j_waist}}' },
+};
+const fmt = (s, ...a) => s.replace(/\{(\d*)\}/g, (m, i) => { const v = a[i === '' ? fmt.k++ : +i]; return v === undefined ? m : v; });
+const f = (s, ...a) => { fmt.k = 0; return fmt(s, ...a); };
+
+// ------------------------------------------------------------------------------------------------ the model
+let model, meshes = [], triOff = [];
+let T = 0, P, C, NB, CENT;   // triangles: corners (9 floats), welded corner ids, neighbours (3 per triangle, -1 none), centroids
+const tint = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false,
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+tint.renderOrder = 2;
+const cutLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true }));
+cutLines.renderOrder = 3;
+const knifeGroup = new THREE.Group(), editGroup = new THREE.Group();
+scene.add(tint, cutLines, knifeGroup, editGroup);
+let segView = null;   // the exact cut, after «Cut»
+
+async function loadModel() {
+  const gltf = await new GLTFLoader().loadAsync(D.preview);
+  model = gltf.scene; scene.add(model);
+  model.updateMatrixWorld(true);
+  model.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  for (const m of meshes) { m.geometry.computeBoundsTree(); }   // (first: the tree reorders the index)
+  let n = 0;
+  for (const m of meshes) { triOff.push(n); n += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; }
+  T = n; P = new Float32Array(T * 9); CENT = new Float32Array(T * 3);
+  const v = new V3();
+  let t = 0;
+  for (const m of meshes) {
+    const pos = m.geometry.attributes.position, idx = m.geometry.index;
+    const cnt = idx ? idx.count : pos.count;
+    for (let i = 0; i < cnt; i++) {
+      v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(m.matrixWorld);
+      P[t * 9 + (i % 3) * 3] = v.x; P[t * 9 + (i % 3) * 3 + 1] = v.y; P[t * 9 + (i % 3) * 3 + 2] = v.z;
+      if (i % 3 === 2) t++;
+    }
+  }
+  // corners welded by position (a glTF splits every UV seam: the seams would part the model), neighbours by edges
+  C = new Uint32Array(T * 3);
+  const q = 1e5 / H, ids = new Map();
+  for (let i = 0; i < T * 3; i++) {
+    const k = Math.round(P[i * 3] * q) + ',' + Math.round(P[i * 3 + 1] * q) + ',' + Math.round(P[i * 3 + 2] * q);
+    let id = ids.get(k); if (id === undefined) { id = ids.size; ids.set(k, id); }
+    C[i] = id;
+  }
+  const NV = ids.size, edges = new Map();
+  NB = new Int32Array(T * 3).fill(-1);
+  for (let t2 = 0; t2 < T; t2++) {
+    for (let e = 0; e < 3; e++) {
+      const a = C[t2 * 3 + e], b = C[t2 * 3 + (e + 1) % 3];
+      if (a === b) continue;
+      const key = a < b ? a * NV + b : b * NV + a;
+      const o = edges.get(key);
+      if (o === undefined) edges.set(key, t2 * 3 + e);
+      else if (o >= 0) { NB[t2 * 3 + e] = (o / 3) | 0; NB[o] = t2; edges.set(key, -1 - t2); }
+    }
+  }
+  for (let t2 = 0; t2 < T; t2++) for (let k = 0; k < 3; k++) CENT[t2 * 3 + k] = (P[t2 * 9 + k] + P[t2 * 9 + 3 + k] + P[t2 * 9 + 6 + k]) / 3;
+  const g = tint.geometry;
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(T * 12), 4));
+  // the camera: the whole model from the front
+  const box = new THREE.Box3().setFromObject(model);
+  const c = box.getCenter(new V3()), sz = box.getSize(new V3()).length();
+  controls.target.copy(c); camera.position.copy(c).add(new V3(0, sz * .05, sz * 1.6)); controls.update();
+}
+
+// ------------------------------------------------------------------------------------------------ knives
+let knives = [], keep = [], edits = [], selKnife = -1;   // knife: {p: [[x,y,z] x3], margin, perp}; keep: [{p}]; edits: [{c, r, mode}]
+const BONES = (D.joints || []).filter((j) => !/thumb|index|middle|ring|pinky|eye|jaw|lip|toe_end|head_end|ear/i.test(j.name));
+const JN = (n) => n.split(':').pop();
+function nearestBone(m) {
+  let best = null, bd = 1e9;
+  for (const j of BONES) {
+    const a = new V3(...j.head), b = new V3(...j.tail), ab = b.clone().sub(a), L2 = ab.lengthSq();
+    if (L2 < 1e-10) continue;
+    const t = Math.max(0, Math.min(1, m.clone().sub(a).dot(ab) / L2)), d = a.clone().addScaledVector(ab, t).distanceTo(m);
+    if (d < bd) { bd = d; best = { j, dir: ab.normalize() }; }
+  }
+  return best;
+}
+function circle(a, b, c) {   // knife_geo.circle: the centre, normal and radius of the circle through three points
+  const ab = b.clone().sub(a), ac = c.clone().sub(a), n = ab.clone().cross(ac), nn = n.lengthSq();
+  if (nn < 1e-18) return null;
+  const cen = a.clone().add(n.clone().cross(ab).multiplyScalar(ac.lengthSq()).add(ac.clone().cross(n).multiplyScalar(ab.lengthSq())).divideScalar(2 * nn));
+  return { c: cen, n: n.normalize(), r: a.distanceTo(cen) };
+}
+function knifeGeom(k) {   // knife_geo.knife (glTF axes here, the same circle)
+  let [a, b, c] = k.p.map((p) => new V3(...p));
+  if (k.perp) {   // square to the nearest bone: the plane through the points' middle, the circle centred on the bone's line
+    const m = a.clone().add(b).add(c).divideScalar(3), nb = nearestBone(m);   // out to the farthest point (three clicks on
+    if (nb) {                                                                 // the near side of a limb cut all round it)
+      const n = nb.dir.clone(), A = new V3(...nb.j.head), cen = A.clone().addScaledVector(n, m.clone().sub(A).dot(n));
+      const pts = [a, b, c].map((p) => p.clone().addScaledVector(n, -p.clone().sub(m).dot(n)));
+      const r = Math.max(...pts.map((p) => p.distanceTo(cen)));
+      return { c: cen, n, r, R: r * (1 + (k.margin ?? .08)), pts, disc: true };
+    }
+  }
+  const g = circle(a, b, c);
+  if (!g) return null;
+  g.R = g.r * (1 + (k.margin ?? .08));
+  g.pts = [a, b, c];
+  return g;
+}
+const inDisc = (g, x, y, z, slack = 0) => {
+  const dx = x - g.c.x, dy = y - g.c.y, dz = z - g.c.z, d = dx * g.n.x + dy * g.n.y + dz * g.n.z;
+  const px = dx - g.n.x * d, py = dy - g.n.y * d, pz = dz - g.n.z * d;
+  return px * px + py * py + pz * pz <= (g.R + slack) * (g.R + slack);
+};
+
+// ------------------------------------------------------------------------------------------------ the parts
+let comp, wall, kept, warnings = [];
+let parts = 0;
+function analyze() {
+  if (!T) return;
+  const G = knives.map(knifeGeom);
+  wall = new Uint8Array(T);
+  const segs = [], cols = [];
+  const eps = 1e-6 * H, lift = 6e-4 * H, tmp = new V3();
+  G.forEach((g, ki) => {
+    if (!g) return;
+    const col = new THREE.Color(COLORS[ki % COLORS.length]);
+    const R2 = (g.R + 8e-3 * H) ** 2;
+    for (let t = 0; t < T; t++) {
+      const cx = CENT[t * 3] - g.c.x, cy = CENT[t * 3 + 1] - g.c.y, cz = CENT[t * 3 + 2] - g.c.z;
+      if (cx * cx + cy * cy + cz * cz > R2 * 4) continue;   // (far from the disc)
+      const o = t * 9;
+      const d = [0, 1, 2].map((i) => (P[o + i * 3] - g.c.x) * g.n.x + (P[o + i * 3 + 1] - g.c.y) * g.n.y + (P[o + i * 3 + 2] - g.c.z) * g.n.z);
+      if (Math.min(...d) > eps || Math.max(...d) < -eps) continue;
+      const hits = [];
+      for (let e = 0; e < 3; e++) {
+        const i = e, j = (e + 1) % 3, d0 = d[i], d1 = d[j];
+        if ((d0 > eps && d1 < -eps) || (d0 < -eps && d1 > eps)) {
+          const s = d0 / (d0 - d1);
+          hits.push([P[o + i * 3] + (P[o + j * 3] - P[o + i * 3]) * s, P[o + i * 3 + 1] + (P[o + j * 3 + 1] - P[o + i * 3 + 1]) * s,
+            P[o + i * 3 + 2] + (P[o + j * 3 + 2] - P[o + i * 3 + 2]) * s]);
+        } else if (Math.abs(d0) <= eps) hits.push([P[o + i * 3], P[o + i * 3 + 1], P[o + i * 3 + 2]]);
+      }
+      if (!hits.some((h) => inDisc(g, h[0], h[1], h[2]))) continue;
+      wall[t] = ki + 1;
+      if (hits.length >= 2) {   // the cut's line on this triangle, a hair off the surface
+        tmp.set(P[o + 3] - P[o], P[o + 4] - P[o + 1], P[o + 5] - P[o + 2]).cross(new V3(P[o + 6] - P[o], P[o + 7] - P[o + 1], P[o + 8] - P[o + 2])).normalize().multiplyScalar(lift);
+        for (const h of hits.slice(0, 2)) { segs.push(h[0] + tmp.x, h[1] + tmp.y, h[2] + tmp.z); cols.push(col.r, col.g, col.b); }
+      }
+    }
+  });
+  cutLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(segs, 3));
+  cutLines.geometry.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  // the brush: taken away / given back (by the triangles' middles, as blender_knife.py)
+  const del = new Uint8Array(T), force = new Uint8Array(T);
+  for (const e of edits) {
+    if (e.mode !== 'del' && e.mode !== 'keep') continue;
+    const r2 = e.r * e.r;
+    for (let t = 0; t < T; t++) {
+      const dx = CENT[t * 3] - e.c[0], dy = CENT[t * 3 + 1] - e.c[1], dz = CENT[t * 3 + 2] - e.c[2];
+      if (dx * dx + dy * dy + dz * dz <= r2) { if (e.mode === 'del') { del[t] = 1; force[t] = 0; } else { force[t] = 1; del[t] = 0; } }
+    }
+  }
+  // connected parts, the knives' triangles as walls
+  comp = new Int32Array(T).fill(-1);
+  const sizes = [];
+  const stack = new Int32Array(T);
+  for (let s = 0; s < T; s++) {
+    if (comp[s] >= 0 || wall[s]) continue;
+    const id = sizes.length; let n = 0, top = 0;
+    comp[s] = id; stack[top++] = s;
+    while (top) {
+      const t = stack[--top]; n++;
+      for (let e = 0; e < 3; e++) { const u = NB[t * 3 + e]; if (u >= 0 && comp[u] < 0 && !wall[u]) { comp[u] = id; stack[top++] = u; } }
+    }
+    sizes.push(n);
+  }
+  parts = sizes.filter((n) => n > 30).length;
+  // the kept parts: under the keep points (a wall triangle hit: its neighbour's part)
+  const keptIds = new Set();
+  for (const k of keep) {
+    let t = k.t ?? nearestTri(k.p);
+    if (t < 0) continue;
+    if (wall[t]) { for (let e = 0; e < 3; e++) { const u = NB[t * 3 + e]; if (u >= 0 && !wall[u]) { t = u; break; } } }
+    if (comp[t] >= 0) keptIds.add(comp[t]);
+  }
+  kept = new Uint8Array(T);
+  let nk = 0;
+  for (let t = 0; t < T; t++) {
+    let on = comp[t] >= 0 && keptIds.has(comp[t]);
+    if (!on && wall[t]) for (let e = 0; e < 3; e++) { const u = NB[t * 3 + e]; if (u >= 0 && comp[u] >= 0 && keptIds.has(comp[u])) on = true; }
+    if (force[t]) on = true;
+    if (del[t]) on = false;
+    kept[t] = on ? 1 : 0; nk += kept[t];
+  }
+  // colours: the kept part green, the others a faint hue each, the knives' triangles in their colours, taken away dark
+  const col = tint.geometry.attributes.color.array, c = new THREE.Color();
+  for (let t = 0; t < T; t++) {
+    let r, g, b, a;
+    if (del[t]) { r = g = b = .05; a = .8; }
+    else if (wall[t]) { c.setHex(COLORS[(wall[t] - 1) % COLORS.length]); r = c.r; g = c.g; b = c.b; a = .85; }
+    else if (kept[t]) { r = .35; g = .85; b = .5; a = .42; }
+    else if (comp[t] >= 0 && keep.length) { c.setHSL(((comp[t] * 0.618) % 1), .5, .5); r = c.r; g = c.g; b = c.b; a = .12; }
+    else if (comp[t] >= 0) { c.setHSL(((comp[t] * 0.618) % 1), .55, .5); r = c.r; g = c.g; b = c.b; a = sizes[comp[t]] > 30 ? .3 : 0; }
+    else { r = g = b = 0; a = 0; }
+    for (let i = 0; i < 3; i++) col.set([r, g, b, a], t * 12 + i * 4);
+  }
+  tint.geometry.attributes.color.needsUpdate = true;
+  // the warnings: a knife through a joint, a ring not closed (the kept part is nearly all the model)
+  warnings = G.map((g) => {
+    if (!g) return '';
+    const w = [];
+    for (const j of D.joints || []) {
+      const nm = JN(j.name).replace(/^(Left|Right)/, '');
+      const lab = TX.J[nm];
+      if (!lab) continue;
+      const h = new V3(...j.head), d = h.clone().sub(g.c).dot(g.n);
+      if (Math.abs(d) < .35 * g.r && inDisc(g, h.x, h.y, h.z, .05 * g.r)) w.push(lab + (/^Left/.test(JN(j.name)) ? ' L' : /^Right/.test(JN(j.name)) ? ' R' : ''));
+    }
+    return w.length ? f(TX.joint, [...new Set(w)].join(', ')) : '';
+  });
+  const share = nk / T;
+  $('sepNote').innerHTML = (keep.length ? f(TX.kept, nk, (share * 100).toFixed(1)) : TX.no_keep) + ' · ' + f(TX.parts, parts)
+    + (keep.length && share > .85 && knives.length ? '<br><span class="warn">' + TX.open_ring + '</span>' : '');
+  drawKnives(G);
+  listKnives();
+  updateButtons();
+}
+let analyzeQueued = false;
+const reanalyze = () => { if (analyzeQueued) return; analyzeQueued = true; requestAnimationFrame(() => { analyzeQueued = false; analyze(); }); };
+
+function nearestTri(p) {
+  let best = -1, bd = 1e18;
+  for (let t = 0; t < T; t++) {
+    const dx = CENT[t * 3] - p[0], dy = CENT[t * 3 + 1] - p[1], dz = CENT[t * 3 + 2] - p[2], d = dx * dx + dy * dy + dz * dz;
+    if (d < bd) { bd = d; best = t; }
+  }
+  return best;
+}
+
+// discs, rings, handles
+const handleGeo = new THREE.SphereGeometry(1, 16, 12);
+let handles = [];
+function drawKnives(G) {
+  for (const o of [...knifeGroup.children]) { knifeGroup.remove(o); if (o.geometry && o.geometry !== handleGeo) o.geometry.dispose(); }
+  handles = [];
+  const hs = .007 * H;
+  G.forEach((g, ki) => {
+    const color = COLORS[ki % COLORS.length], sel = ki === selKnife;
+    if (g) {
+      const q = new THREE.Quaternion().setFromUnitVectors(new V3(0, 0, 1), g.n);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(g.R, 72), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: sel ? .28 : .16,
+        side: THREE.DoubleSide, depthWrite: false }));
+      disc.position.copy(g.c); disc.quaternion.copy(q); disc.renderOrder = 4; knifeGroup.add(disc);
+      for (const [rad, op] of [[g.r, .95], [g.R, .45]]) {
+        const pts = []; for (let i = 0; i <= 96; i++) { const a = i / 96 * Math.PI * 2; pts.push(new V3(Math.cos(a) * rad, Math.sin(a) * rad, 0)); }
+        const ring = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity: op }));
+        ring.position.copy(g.c); ring.quaternion.copy(q); ring.renderOrder = 5; knifeGroup.add(ring);
+      }
+    }
+    knives[ki].p.forEach((p, i) => {
+      const h = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: .95 }));
+      h.position.set(...p); h.scale.setScalar(hs * (sel ? 1.25 : 1)); h.renderOrder = 10; h.userData = { k: ki, i };
+      knifeGroup.add(h); handles.push(h);
+      if (g && knives[ki].perp) {   // where the point really is on the plane square to the bone
+        const ghost = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .5, depthTest: false }));
+        ghost.position.copy(g.pts[i]); ghost.scale.setScalar(hs * .6); ghost.renderOrder = 9; knifeGroup.add(ghost);
+      }
+    });
+  });
+  for (const p of pending) {
+    const h = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
+    h.position.set(...p); h.scale.setScalar(hs); h.renderOrder = 10; knifeGroup.add(h);
+  }
+}
+function drawEdits() {
+  for (const o of [...editGroup.children]) editGroup.remove(o);
+  const MC = { del: 0x111111, keep: 0x5fb98a, fill: 0x4aa3df, flat: 0xd4b13a };
+  for (const e of edits) {
+    const m = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ color: MC[e.mode], transparent: true, opacity: .22, depthWrite: false }));
+    m.position.set(...e.c); m.scale.setScalar(e.r); m.renderOrder = 6; editGroup.add(m);
+  }
+}
+
+function listKnives() {
+  const box = $('knives');
+  box.innerHTML = '';
+  knives.forEach((k, ki) => {
+    const d = document.createElement('div');
+    d.className = 'knife' + (ki === selKnife ? ' sel' : '');
+    d.innerHTML = `<div class="hd"><span class="sw" style="background:#${COLORS[ki % COLORS.length].toString(16).padStart(6, '0')}"></span>
+      <b>{{js:knife.knife}} ${ki + 1}</b><button data-a="del" title="${TX.del}">✕</button></div>
+      <label class="chk"><input type="checkbox" data-a="perp" ${k.perp ? 'checked' : ''}> ${TX.perp}</label>
+      <div class="row"><span class="note">${TX.margin}</span><input type="range" data-a="margin" min="0" max="0.5" step="0.01" value="${k.margin ?? .08}"></div>
+      ${warnings[ki] ? `<div class="warn">${warnings[ki]}</div>` : ''}`;
+    d.onclick = (e) => { if (e.target.dataset.a) return; selKnife = ki; analyze(); };
+    d.querySelector('[data-a=del]').onclick = () => { const b = snap(); knives.splice(ki, 1); selKnife = -1; commit(b); analyze(); };
+    d.querySelector('[data-a=perp]').onchange = (e) => { const b = snap(); k.perp = e.target.checked; commit(b); analyze(); };
+    const mg = d.querySelector('[data-a=margin]');
+    let mb = null;
+    mg.onpointerdown = () => { mb = snap(); };
+    mg.oninput = () => { k.margin = +mg.value; reanalyze(); };
+    mg.onchange = () => { commit(mb || snap()); mb = null; };
+    box.appendChild(d);
+  });
+}
+
+// ------------------------------------------------------------------------------------------------ undo / redo
+const typing = (el) => el && (el.isContentEditable || /^(input|textarea|select)$/i.test(el.tagName)) && !/^(checkbox|radio|range|button)$/i.test(el.type || '');
+function undoKeys(run) {
+  addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.code !== 'KeyZ' && e.code !== 'KeyY') || typing(e.target)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); run(e.shiftKey || e.code === 'KeyY');
+  }, true);
+  addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.type === 'sf3d-undo') run(!!e.data.redo); });
+}
+const hist = [], redo = [];
+const snap = () => JSON.stringify({ knives, keep: keep.map((k) => ({ p: k.p })), edits });
+function restore(s) { const o = JSON.parse(s); knives = o.knives; keep = o.keep; edits = o.edits; selKnife = -1; drawEdits(); analyze(); saveState(); }
+const histUi = () => { $('undo').disabled = !hist.length; $('redo').disabled = !redo.length; };
+function commit(before) { if (before === snap()) return; hist.push(before); if (hist.length > UNDO_MAX) hist.shift(); redo.length = 0; histUi(); saveState(); markStale(); }
+function step(back) { const from = back ? hist : redo, to = back ? redo : hist; if (drag || stroke || !from.length) return; to.push(snap()); restore(from.pop()); histUi(); markStale(); }
+$('undo').onclick = () => step(true);
+$('redo').onclick = () => step(false);
+undoKeys((r) => step(!r));
+
+// ------------------------------------------------------------------------------------------------ modes and the mouse
+let mode = 'move', pending = [], drag = null, stroke = null, down = null;
+const MODES = { mMove: 'move', mKnife: 'knife', mKeep: 'keep', mDel: 'del', mRestore: 'keep_b', mFill: 'fill', mFlat: 'flat' };
+function setMode(m) {
+  mode = m; pending = [];
+  for (const [id, v] of Object.entries(MODES)) $(id).classList.toggle('on', v === m);
+  $('hint').textContent = m === 'move' ? TX.hint_move : m === 'knife' ? TX.hint_knife : m === 'keep' ? TX.hint_keep : TX.hint_brush;
+  analyze();
+}
+for (const [id, v] of Object.entries(MODES)) $(id).onclick = () => setMode(v);
+$('addKnife').onclick = () => setMode('knife');
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+function pick(e, objs) {
+  const r = cv.getBoundingClientRect();
+  mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  return ray.intersectObjects(objs, false)[0] || null;
+}
+const surface = () => (segView && segView.visible && !model.visible ? segMeshes : meshes);
+const triOf = (hit) => { const mi = meshes.indexOf(hit.object); return mi < 0 ? -1 : triOff[mi] + hit.faceIndex; };
+const brushR = () => +$('bSize').value / 100 * H;
+
+cv.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  down = { x: e.clientX, y: e.clientY };
+  if (mode === 'move' || mode === 'knife') {
+    const h = pick(e, handles);
+    if (h) { drag = { ...h.object.userData, before: snap() }; selKnife = drag.k; controls.enabled = false; cv.setPointerCapture(e.pointerId); return; }
+  }
+  if (['del', 'keep_b', 'fill', 'flat'].includes(mode)) {
+    const hit = pick(e, surface());
+    if (hit) { stroke = { before: snap(), last: hit.point.clone() }; addEdit(hit.point); controls.enabled = false; cv.setPointerCapture(e.pointerId); }
+  }
+});
+cv.addEventListener('pointermove', (e) => {
+  if (drag) {
+    const hit = pick(e, meshes);
+    if (hit) { knives[drag.k].p[drag.i] = hit.point.toArray(); reanalyze(); markStale(); }
+  } else if (stroke) {
+    const hit = pick(e, surface());
+    if (hit && hit.point.distanceTo(stroke.last) > brushR() * .5) { stroke.last.copy(hit.point); addEdit(hit.point); }
+  }
+});
+cv.addEventListener('pointerup', (e) => {
+  if (drag) { commit(drag.before); drag = null; controls.enabled = true; analyze(); return; }
+  if (stroke) { commit(stroke.before); stroke = null; controls.enabled = true; analyze(); return; }
+  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;   // (a drag turned the view)
+  const hit = pick(e, meshes);
+  if (!hit) return;
+  if (mode === 'knife') {
+    pending.push(hit.point.toArray());
+    if (pending.length === 3) {
+      const b = snap();
+      knives.push({ p: pending, margin: .08, perp: false }); selKnife = knives.length - 1; pending = [];
+      commit(b);
+    }
+    analyze();
+  } else if (mode === 'keep') {
+    const t = triOf(hit);
+    if (t < 0) return;
+    let id = comp[t];
+    if (wall[t]) for (let e2 = 0; e2 < 3; e2++) { const u = NB[t * 3 + e2]; if (u >= 0 && !wall[u]) { id = comp[u]; break; } }
+    const b = snap();
+    const had = keep.filter((k) => { const tk = k.t ?? nearestTri(k.p); return comp[tk] === id; });
+    if (had.length) keep = keep.filter((k) => !had.includes(k)); else keep.push({ p: hit.point.toArray(), t });
+    commit(b); analyze();
+  }
+});
+function addEdit(p) {
+  edits.push({ c: p.toArray().map((x) => +x.toFixed(5)), r: +brushR().toFixed(5), mode: mode === 'keep_b' ? 'keep' : mode });
+  drawEdits(); reanalyze(); markStale();
+}
+$('vFront').onclick = () => {
+  const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new V3()), sz = box.getSize(new V3()).length();
+  controls.target.copy(c); camera.position.copy(c).add(new V3(0, sz * .05, sz * 1.6)); controls.update();
+};
+
+// ------------------------------------------------------------------------------------------------ the server
+const busy = (text) => { $('busy').style.display = text ? 'block' : 'none'; $('busy').textContent = text || ''; };
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.text()).slice(0, 400));
+  return r.json();
+}
+async function waitTask(task, text) {
+  busy(text);
+  try {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 900));
+      const t = await (await fetch('/api/tasks/' + task.id)).json();
+      if (t.status === 'done') return t.result;
+      if (t.status === 'error' || t.status === 'cancelled') throw new Error(t.error || t.status);
+      if (t.last) $('bar').textContent = t.last;
+    }
+  } finally { busy(''); }
+}
+const cleanOpts = () => ({ islands: $('cIslands').checked ? .02 : 0, spikes: $('cSpikes').checked, fans: $('cSpikes').checked,
+  straighten: $('cStraight').checked, smooth: $('cSmooth').checked ? 1 : 0, holes: $('cHoles').checked ? .08 : 0 });
+let lastCut = null, stale = true;
+function markStale() { stale = true; updateButtons(); }
+function updateButtons() {
+  $('doCut').disabled = !keep.length;
+  const ok = lastCut && !stale;
+  $('doFit').disabled = !ok || !D.rigged;
+  $('doReady').disabled = !ok || !D.rigged;
+  $('doQa').disabled = !lastFit;
+  $('showWhole').disabled = !segView;
+  if (lastCut && stale) $('report').innerHTML = '<span class="warn">' + TX.stale + '</span>';
+}
+$('doCut').onclick = async () => {
+  try {
+    const r = await post('/api/knife/cut', { model: D.model, knives: knives.map((k) => { const g = k.perp ? knifeGeom(k) : null;
+      return { p: k.p, margin: k.margin ?? .08, disc: g && g.disc ? { c: g.c.toArray(), n: g.n.toArray(), r: g.r } : undefined }; }),
+      keep: keep.map((k) => k.p), edits, clean: cleanOpts() });
+    const res = await waitTask(r.task, TX.cutting);
+    lastCut = res; stale = false;
+    await showCut(res);
+    const rp = res.report || {}, rm = rp.removed || {};
+    $('report').textContent = f(TX.report, rp.faces, rm.spikes || 0, rm.fans || 0, rm.islands || 0, rp.filled || 0, (rp.loops || []).length,
+      (rp.loops || []).filter((l) => l.knife).length);
+  } catch (err) { $('report').innerHTML = '<span class="bad">' + TX.failed + ' ' + err.message + '</span>'; }
+  updateButtons();
+};
+let segMeshes = [];
+async function showCut(res) {
+  if (segView) { scene.remove(segView); segView = null; segMeshes = []; }
+  const gltf = await new GLTFLoader().loadAsync('/file=' + res.preview + '?v=' + res.stamp);
+  segView = new THREE.Group(); segView.add(gltf.scene);
+  gltf.scene.traverse((o) => { if (o.isMesh) { o.material.side = THREE.DoubleSide; o.geometry.computeBoundsTree(); segMeshes.push(o); } });
+  const e = res.edges || [];
+  const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(e, 3)),
+    new THREE.LineBasicMaterial({ color: 0xff3b1f, depthTest: false, transparent: true, opacity: .9 }));
+  lines.renderOrder = 8; segView.add(lines);
+  scene.add(segView);
+  showPiece(true);
+}
+function showPiece(on) {
+  if (!segView) return;
+  segView.visible = on; model.visible = !on; tint.visible = !on; cutLines.visible = !on;
+  $('showWhole').textContent = on ? TX.show_model : TX.show_piece;
+}
+$('showWhole').onclick = () => showPiece(!(segView && segView.visible));
+
+// the piece
+const KINDS = D.kinds || [];
+for (const [k, label, sided] of KINDS) { const o = document.createElement('option'); o.value = k; o.textContent = label; o.dataset.sided = sided ? '1' : ''; $('kind').appendChild(o); }
+for (const it of D.pieces || []) { const o = document.createElement('option'); o.value = it; o.textContent = it; $('under').appendChild(o); }
+let side = 'L', lastFit = null;
+const sided = () => $('kind').selectedOptions[0]?.dataset.sided === '1';
+function sideUi() { $('sL').classList.toggle('on', side === 'L'); $('sR').classList.toggle('on', side === 'R'); $('sideRow').style.display = sided() ? '' : 'none'; }
+$('sL').onclick = () => { side = 'L'; sideUi(); saveState(); };
+$('sR').onclick = () => { side = 'R'; sideUi(); saveState(); };
+$('kind').onchange = () => { sideUi(); if (!$('item').dataset.touched) $('item').value = $('kind').value + '_' + (D.name || 'cut'); saveState(); };
+$('item').oninput = () => { $('item').dataset.touched = '1'; };
+$('charNote').textContent = D.rigged ? f(TX.char, D.char || '') : TX.no_char;
+const pieceReq = () => ({ model: D.model, id: D.char, kind: $('kind').value, side, mirror: $('mirror').checked && sided(), item: $('item').value,
+  under: [...$('under').selectedOptions].map((o) => o.value), knives, keep: keep.map((k) => k.p), edits, clean: cleanOpts() });
+const log = (s) => { $('log').textContent = s; };
+$('doFit').onclick = async () => {
+  try {
+    const r = await post('/api/knife/fit', pieceReq());
+    const res = await waitTask(r.task, TX.fitting);
+    lastFit = res; log(f(TX.fitted, res.item) + '\n' + (res.log || ''));
+  } catch (err) { log(TX.failed + ' ' + err.message); }
+  updateButtons();
+};
+$('doReady').onclick = async () => {
+  try { const res = await post('/api/knife/ready', pieceReq()); log(f(TX.saved, res.item)); } catch (err) { log(TX.failed + ' ' + err.message); }
+};
+$('doQa').onclick = async () => {
+  try {
+    const r = await post('/api/knife/qa', { id: D.char, item: lastFit.item, kind: $('kind').value });
+    const res = await waitTask(r.task, TX.checking);
+    log(TX.qa_done + '\n' + (res.log || ''));
+  } catch (err) { log(TX.failed + ' ' + err.message); }
+};
+
+// the state, kept beside the model's work folder (the page opens as it was left)
+let saveTimer = 0;
+function saveState() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => post('/api/knife/state', { model: D.model, state: { knives, keep: keep.map((k) => ({ p: k.p })), edits, kind: $('kind').value,
+    side, item: $('item').value, mirror: $('mirror').checked } }).catch(() => {}), 600);
+}
+$('mirror').onchange = saveState;
+
+// ------------------------------------------------------------------------------------------------ start
+resize();
+await loadModel();
+const st = D.state || {};
+knives = st.knives || []; keep = st.keep || []; edits = st.edits || [];
+if (st.kind) $('kind').value = st.kind;
+side = st.side || 'L';
+if (st.mirror === false) $('mirror').checked = false;
+$('item').value = st.item || ($('kind').value + '_' + (D.name || 'cut'));
+if (st.item) $('item').dataset.touched = '1';
+sideUi(); drawEdits(); setMode('move'); histUi();
+if (D.cut && D.cut.preview) { lastCut = D.cut; stale = false; await showCut(D.cut); showPiece(false); }
+updateButtons();
+$('bar').textContent = f('{{js:knife.loaded}}', T, (D.joints || []).length);
+const hp = new V3();
+renderer.setAnimationLoop(() => {
+  controls.update();
+  for (const o of knifeGroup.children) {   // the handles: the same size on the screen at any zoom
+    if (o.geometry !== handleGeo) continue;
+    const k = o.userData.k !== undefined ? (o.userData.k === selKnife ? 1.25 : 1) : .6;
+    o.scale.setScalar(camera.position.distanceTo(o.getWorldPosition(hp)) * .0085 * k);
+  }
+  renderer.render(scene, camera);
+});
+window.sf3dKnife = { get knives() { return knives; }, get keep() { return keep; }, get edits() { return edits; }, analyze, camera, controls, scene,
+  setMode, info: () => ({ T, parts, kept: kept ? kept.reduce((a, b) => a + b, 0) : 0, warnings }) };
+</script>
+</body>
+</html>
