@@ -19,8 +19,9 @@ from pages import inject
 HERE = Path(__file__).resolve().parent
 ADAPTER_CSS = HERE / "adapters" / "armour_editor.css"
 ADAPTER_JS = HERE / "adapters" / "armour_editor.js"
+THUMBS_JS = HERE / "adapters" / "style_thumbs.js"   # (a picture on each hair / beard style's button)
 HEAVY = {None: "web.eq_generate", "generate": "web.eq_generate", "made_preview": "web.eq_preview", "qa": "web.eq_qa",
-         "contour_learn": "web.eq_learn"}
+         "fix": "web.eq_fix", "contour_learn": "web.eq_learn"}
 _quick = ThreadPoolExecutor(max_workers=1, thread_name_prefix="equip-quick")
 
 
@@ -32,7 +33,7 @@ def _ag():
 def page(rigged: str) -> str:
     cfg = T.load_config()
     r = Path(rigged)
-    return inject(_ag().editor_page(r, Path(cfg["export_dir"]) / "decals"), css=[ADAPTER_CSS], js=[ADAPTER_JS])
+    return inject(_ag().editor_page(r, Path(cfg["export_dir"]) / "decals"), css=[ADAPTER_CSS], js=[ADAPTER_JS, THUMBS_JS])
 
 
 def _shots(shots) -> list:

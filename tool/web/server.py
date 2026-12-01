@@ -715,6 +715,8 @@ async def outfit_run(req: Request):
 
 import knife_api as KA  # noqa: E402  (the knife: a piece cut out of a dressed model, /editor/knife and /api/knife/*)
 KA.mount(app, tasks, Task, _allowed, _char)
+import animfix_api as AFA  # noqa: E402  (the clip editor: fix layers over a clip, /editor/animfix and /api/animfix/*)
+AFA.mount(app, _allowed, _char)
 
 
 @app.get("/editor/bones")
@@ -1073,6 +1075,42 @@ def settings_get():
 @app.post("/api/settings")
 async def settings_save(req: Request):
     return TA.save_settings(await req.json(), TEST_BENCH)
+
+
+# ------------------------------------------------------------------ the styles' pictures (hair, beards: on their buttons)
+STYLE_THUMBS = HERE / "style_thumbs"
+
+
+@app.get("/api/style_thumbs")
+def style_thumbs():
+    return sorted(p.stem for p in STYLE_THUMBS.glob("*.webp"))
+
+
+@app.get("/style-thumbs/{name}")
+def style_thumb(name: str):
+    p = STYLE_THUMBS / name
+    if not (name.endswith(".webp") and p.parent == STYLE_THUMBS and p.is_file()):
+        raise HTTPException(404, "no such picture")
+    return FileResponse(p, media_type="image/webp", headers={"Cache-Control": "max-age=3600"})
+
+
+@app.post("/api/dev/style_thumb")
+async def style_thumb_save(req: Request):
+    """A style's picture made on the test bench (the editor's own render, cropped to the head) - nowhere else."""
+    if not TEST_BENCH:
+        raise HTTPException(403, "test bench only")
+    import base64
+    import io
+    import re
+    from PIL import Image
+    p = await req.json()
+    key = str(p.get("key") or "")
+    if not re.fullmatch(r"[a-z0-9_]{1,60}", key):
+        raise HTTPException(400, "bad key")
+    im = Image.open(io.BytesIO(base64.b64decode(str(p.get("png") or "").split(",")[-1]))).convert("RGB")
+    STYLE_THUMBS.mkdir(exist_ok=True)
+    im.resize((96, 96), Image.LANCZOS).save(STYLE_THUMBS / f"{key}.webp", quality=82)
+    return {"ok": True}
 
 
 @app.get("/api/settings/openrouter_models")
