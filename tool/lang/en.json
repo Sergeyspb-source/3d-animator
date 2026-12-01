@@ -3018,7 +3018,7 @@
  "ag.brow_vol_info": "How much wider or narrower the brows are than the style's (their nodes stay: the width round the brow's middle).",
  "ag.lash_len": "Lash length",
  "ag.lash_len_info": "How much longer or shorter the lashes are than the style's.",
- "ag.contour_brows_info": "Nodes on the skin - each brow's outline: its head (top and bottom), its arch (top and bottom), its tail. Drag them; the pair on the other side follows («Symmetric»). Then «Update the preview».",
+ "ag.contour_brows_info": "Points on the skin - each brow's arc along its middle: its head, one between, its arch, one between, its tail. The tail can go on down the brow ridge to the temple. The width along the arc is the style's and the «Brow width» slider's. Drag them; the pair on the other side follows («Symmetric»). Then «Update the preview».",
  "ag.contour_learn_brows_info": "This style's brows, as their nodes are now, become its default on any character: each node kept in the eye's measures (from the eyeball's centre, in its radii). File: export/brows_template.json; brows fitted by hand keep their own nodes.",
  "ag.contour_learnt_brows": "The «{0}» brows are remembered: on any character they are put the same way.",
  "ag.lashes_no_eyes": "The character has no eyes built by the landmark rig (eye bones, eyeballs): the brows and the lashes have nothing to go by. Build the skeleton by landmarks with the eyes.",

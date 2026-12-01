@@ -3520,6 +3520,11 @@ BROWS = {   # the outline's nodes in the eye's measures - X: out from the ball's
     "bushy": dict(nodes=dict(head_top=(-1.6, 2.2), arch_top=(.55, 2.72), tail=(2.05, 1.66), arch_bot=(.5, 1.6), head_bot=(-1.55, 1.24)),
                   n=1900, hl=.5, fill=.36, gap=.12, wild=1.)}
 BROW_LOOP = ["head_top", "arch_top", "tail", "arch_bot", "head_bot"]
+# the brow's arc by hand: nodes on its middle line, head to tail (its head, one between, its arch, one between, its tail -
+# the tail can go on down the brow ridge to the temple); its width along it the outline's (the style's, the default
+# fitted by hand, or an outline the user moved before these nodes: read as before)
+BROW_ARC = ["brow_head", "brow_in", "brow_arch", "brow_out", "brow_tail"]
+LINES_OUT = []   # (open lines through nodes, for the editor: the brows' arcs)
 BROWS_TPL_FILE = HERE / "brows_template.json"
 
 
@@ -3575,7 +3580,7 @@ def learn_brows(st, path):
     acc = {}
     for key, p in NODES_IN.items():
         k, sd = key[:-2], key[-1:]
-        fr = brow_frame(sd) if key[-2:] in ("_L", "_R") and k in BROW_LOOP else None
+        fr = brow_frame(sd) if key[-2:] in ("_L", "_R") and (k in BROW_LOOP or k in BROW_ARC) else None
         if fr is None:
             continue
         c, r, s_ = fr
@@ -3583,7 +3588,8 @@ def learn_brows(st, path):
     rec = {k: ["e", round(sum(a for a, _ in v) / len(v), 4), round(sum(b for _, b in v) / len(v), 4)] for k, v in sorted(acc.items())}
     if not rec:
         fail(_t("ag.contour_learn_none"))
-    tp["brows_" + st] = rec
+    old = tp.get("brows_" + st)   # (an outline learnt before stays with the arc: the brow's width along it)
+    tp["brows_" + st] = {**(old if isinstance(old, dict) else {}), **rec}
     write_template(pth, tp)
     print("tmpl learnt brows", st, len(rec), flush=True)
 
@@ -3598,6 +3604,18 @@ def frac_line(pts, n):   # (n points along a line, evenly by its length)
         while i < len(arc) - 2 and arc[i + 1] < t:
             i += 1
         out.append(pts[i].lerp(pts[i + 1], (t - arc[i]) / max(arc[i + 1] - arc[i], 1e-9)))
+    return out
+
+
+def catmull_open3(P, n):   # (an open curve through the points, its ends going on along their last segments)
+    P = [2 * P[0] - P[1]] + list(P) + [2 * P[-1] - P[-2]]
+    out = []
+    for i in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[i - 1], P[i], P[i + 1], P[i + 2]
+        for k in range(n):
+            t = k / n; t2 = t * t; t3 = t2 * t
+            out.append(.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (3 * p1 - p0 - 3 * p2 + p3) * t3))
+    out.append(P[-2].copy())
     return out
 
 
@@ -3654,22 +3672,35 @@ def build_brows(st):
         for part, ks in (("head", ("head_top", "head_bot")), ("arch", ("arch_top", "arch_bot")), ("tail", ("tail",))):
             X_ = sum(N_[k][0] for k in ks) / len(ks)
             lift.update({k: .7 * min(.8, max(-.4, ridge_dz(sd, X_, sum(N_[k][1] for k in ks) / len(ks)))) for k in ks})
-        for k, (X_, Z_) in N_.items():
+        for k, (X_, Z_) in N_.items():   # (the outline: the brow's width along it; its middle line where no arc is given)
             key = f"{k}_{sd}"
             nd[k] = given[key] if key in given else brow_node(sd, X_, Z_ + lift[k])
-            NODES_OUT[key] = nd[k]
-        sides.append((sd, nd))
+        # its arc: the user's nodes; an outline the user moved before (no arc yet) as it was; else the default's arc
+        mine = [f"{k}_{sd}" in NODES_IN for k in BROW_ARC]
+        src = NODES_IN if any(mine) else {} if any(f"{k}_{sd}" in NODES_IN for k in BROW_LOOP) else given
+        sides.append((sd, nd, {k: src[f"{k}_{sd}"] for k in BROW_ARC if f"{k}_{sd}" in src}))
     if not sides:
         fail(_t("ag.lashes_no_eyes"))
-    LOOPS_OUT[:] = [[f"{k}_{sd}" for k in BROW_LOOP] for sd, _ in sides]
+    LOOPS_OUT[:] = []
+    LINES_OUT[:] = [[f"{k}_{sd}" for k in BROW_ARC] for sd, _, _ in sides]
     TW, M, NV = 1024, 56, 11   # (fine: on a bumpy brow ridge a coarse band went under the skin between its vertices)
     bands = []
-    for sd, nd in sides:
+    for sd, nd, arc_given in sides:
         r = eye_ball(sd)[1]
-        ring = [outer_pt(p)[0] for p in catmull_closed3([nd[k] for k in BROW_LOOP], 12)]   # (as the editor draws it)
+        ring = [outer_pt(p)[0] for p in catmull_closed3([nd[k] for k in BROW_LOOP], 12)]
         upper, lower = frac_line(ring[0:25], M), frac_line(ring[24:49][::-1], M)   # (head_top -> tail; head_bot -> tail)
-        spine = [(a + b) / 2 for a, b in zip(upper, lower)]
-        hw = [(a - b).length / 2 * vol for a, b in zip(upper, lower)]
+        spine0 = [(a + b) / 2 for a, b in zip(upper, lower)]
+        # the arc's nodes not given: on the outline's middle line (its head, its arch, its tail, half way between)
+        am = (outer_pt(nd["arch_top"])[0] + outer_pt(nd["arch_bot"])[0]) / 2
+        ia = min(range(1, M - 1), key=lambda i: (spine0[i] - am).length)
+        at = {"brow_head": 0, "brow_in": ia // 2, "brow_arch": ia, "brow_out": (ia + M - 1) // 2, "brow_tail": M - 1}
+        arc_p = []
+        for k in BROW_ARC:
+            p = arc_given[k] if k in arc_given else outer_pt(spine0[at[k]])[0]
+            NODES_OUT[f"{k}_{sd}"] = p
+            arc_p.append(p)
+        spine = frac_line([outer_pt(p)[0] for p in catmull_open3(arc_p, 12)], M)   # (as the editor draws it)
+        hw = [(a - b).length / 2 * vol for a, b in zip(upper, lower)]   # (the width at the same share of its length)
         Ls = sum((b - a).length for a, b in zip(spine, spine[1:]))
         t0, t1 = (spine[0] - spine[1]).normalized(), (spine[-1] - spine[-2]).normalized()
         line = ([outer_pt(spine[0] + t0 * (.12 * Ls * k / 4))[0] for k in range(4, 0, -1)] + spine
@@ -3686,7 +3717,7 @@ def build_brows(st):
             b_ = n_.cross(t_).normalized()
             frames.append(b_ if b_.z >= 0 else -b_)
         THs = int(min(512, max(64, math.ceil(TW * 2 * Hb / arc[-1] / 8) * 8)))
-        bands.append(dict(sd=sd, r=r, ring=ring, line=line, hw=hw, arc=arc, Hb=Hb, frames=frames, THs=THs, nk=len(line)))
+        bands.append(dict(sd=sd, r=r, line=line, hw=hw, arc=arc, Hb=Hb, frames=frames, THs=THs, nk=len(line)))
     THa = sum(b["THs"] for b in bands)
     img = np.zeros((THa, TW, 4), np.float32)
     verts, faces, uvs = [], [], []
@@ -3706,14 +3737,15 @@ def build_brows(st):
             for j in range(NV - 1):
                 a = base + k * NV + j
                 faces.append((a, a + NV, a + NV + 1, a + 1))
-        # the outline in its band's pixels: along (by the nearest point of its line), across (off it: the band's up)
-
-        def to_px(p):
-            k = min(range(len(line)), key=lambda i: (line[i] - p).length)
-            return (U[k] * TW, ((p - line[k]).dot(fr[k]) * vol / Hb + 1) / 2 * THs)
-        poly = [to_px(p) for p in b["ring"]]
-        D = blur(poly_mask(TW, THs, poly).astype(np.float32), 2)
+        # the brow in its band's pixels: its middle line along the band's middle, its width each way (its head rounded)
         yc = THs / 2
+        ks = range(4, len(line) - 4)   # (past the margins)
+        up_ = [(U[k] * TW, yc * (1 + b["hw"][k] / Hb)) for k in ks]
+        lo_ = [(U[k] * TW, yc * (1 - b["hw"][k] / Hb)) for k in ks]
+        h0, x0 = b["hw"][4], U[4] * TW
+        cap = [(x0 - .5 * h0 * TW / arc[-1] * math.sin(a), yc * (1 - h0 / Hb * math.cos(a))) for a in np.linspace(0, math.pi, 9)[1:-1]]
+        poly = up_ + lo_[::-1] + cap
+        D = blur(poly_mask(TW, THs, poly).astype(np.float32), 2)
         kh, kt = 4, len(line) - 5   # (the brow's own head and tail: past the margins)
 
         def hw_px(x):
@@ -4046,7 +4078,8 @@ if NODES_OUT:   # (the outline's nodes, for the editor: shown on the skin, moved
     Path(job["out"]).with_suffix(".nodes.json").write_text(json.dumps(
         {"nodes": {k: b2gl(v) for k, v in NODES_OUT.items()}, "loop": LOOP, "mid": round(O.x if not FM else FM.get("mouth_c", O).x, 5),
          "loops": [lp for lp in (LOOPS_OUT or (list(LOOP), ["must_L", "must_top_L", "must_ct", "must_top_R", "must_R", "must_lo_R", "must_bot_R", "must_cb", "must_bot_L", "must_lo_L"]))
-                   if len(lp) > 2 and all(k in NODES_OUT for k in lp)]}), encoding="utf-8")
+                   if len(lp) > 2 and all(k in NODES_OUT for k in lp)],
+         "lines": [ln for ln in LINES_OUT if len(ln) > 1 and all(k in NODES_OUT for k in ln)]}), encoding="utf-8")
 _vc = {"export_vertex_color": "ACTIVE"} if "export_vertex_color" in bpy.ops.export_scene.gltf.get_rna_type().properties.keys() else {"export_colors": True}
 bpy.ops.export_scene.gltf(filepath=job["out"], export_format="GLB", use_selection=True, export_skins=True,
                           export_animations=False, export_influence_nb=4, export_morph=True, export_morph_normal=False,

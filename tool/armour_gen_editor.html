@@ -8906,12 +8906,19 @@ function contourDraw(fresh) {
     const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([...pts, pts[0]]), new THREE.LineBasicMaterial({ color: loop[0].startsWith('must') ? 0x30c060 : 0xff6a1e, depthTest: false, transparent: true, opacity: .7 }));
     ln.renderOrder = 999; g.add(ln);
   }
+  for (const lp of CONTOUR.def.lines || []) {   // (a brow's arc: an open line through its nodes, head to tail)
+    const line = lp.filter((k) => N[k]); if (line.length < 2) continue;
+    const P = line.map((k) => N[k]), ext = [P[0].clone().multiplyScalar(2).sub(P[1]), ...P, P[P.length - 1].clone().multiplyScalar(2).sub(P[P.length - 2])];
+    const pts = catmull3(ext, 16).slice(16, 16 * P.length + 1).map(onSkin);   // (the closed curve's spans between the real nodes)
+    const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xff6a1e, depthTest: false, transparent: true, opacity: .7 }));
+    ln.renderOrder = 999; g.add(ln);
+  }
   CONTOUR.hid = {};
   for (const [k, p] of Object.entries(N)) {   // (one behind the head from here: faint, not taken - turn the view to it)
     const d = p.clone().sub(camera.position), L = d.length(), h = cast(camera.position, d.normalize(), L);
     const hid = CONTOUR.hid[k] = !!h && h.distance < L - .01 * HEIGHT;
     const m = new THREE.Mesh(C_SPHERE, new THREE.MeshBasicMaterial({ color: k === 'tip' ? 0x2a9df4 : k.startsWith('must') ? 0x30c060 : 0xffd23a, depthTest: false, transparent: true, opacity: hid ? .25 : 1 }));
-    m.position.copy(p); m.userData.px = k === CONTOUR.drag ? 7 : k.startsWith('must') && !/^must_(lo_)?[LR]$/.test(k) ? 4 : 5;   // (its radius on the screen, whatever the zoom)
+    m.position.copy(p); m.userData.px = k === CONTOUR.drag ? 7 : (k.startsWith('must') && !/^must_(lo_)?[LR]$/.test(k)) || /^brow_(in|out)_/.test(k) ? 4 : 5;   // (its radius on the screen, whatever the zoom; the ones between smaller)
     m.renderOrder = 1000; g.add(m);
   }
 }
@@ -8950,7 +8957,8 @@ function contourDrop() {
   if (!CONTOUR.drag) return;
   CONTOUR.drag = null; controls.enabled = true;
   const key = S.piece + '_nodes', st = S.p[S.piece];
-  S.p[key] = { ...(S.p[key] || {}), [st]: Object.fromEntries(Object.entries(CONTOUR.nodes).map(([k, v]) => [k, [+v.x.toFixed(5), +v.y.toFixed(5), +v.z.toFixed(5)]])) };
+  const kept = S.piece === 'brows' ? contourUser() || {} : {};   // (a brow outline moved before the arc's nodes: its width, kept)
+  S.p[key] = { ...(S.p[key] || {}), [st]: { ...kept, ...Object.fromEntries(Object.entries(CONTOUR.nodes).map(([k, v]) => [k, [+v.x.toFixed(5), +v.y.toFixed(5), +v.z.toFixed(5)]])) } };
   contourDraw(false); changed('contour');
 }
 cnv.addEventListener('pointerup', contourDrop);
