@@ -906,7 +906,10 @@ function refreshList() {
         b.onclick = () => { faceMode.cur = k; refreshAll(); };
         list.appendChild(b);
       }
-      const no = document.createElement('button'); no.textContent = '{{js:ed.cancel}}'; no.onclick = () => { faceMode = null; refreshAll(); };
+      // (the face as it was before «Разметить лицо», out of the mouth oval: its gizmo left on the cleared face caught
+      // every click and the view no longer turned)
+      const no = document.createElement('button'); no.textContent = '{{js:ed.cancel}}';
+      no.onclick = () => { if (faceMode.prev) S.face = JSON.parse(faceMode.prev); faceMode = null; ovalExit(); refreshAll(); sync(); };
       list.appendChild(no);
       return;
     }
@@ -1040,6 +1043,10 @@ function pushUndo() { undoStack.push(snap()); if (undoStack.length > UNDO_MAX) u
 function stepBack(from, to) {   // undo: from the undo stack, the state now onto the redo one (redo: the other way)
   if (!from.length) return; to.push(snap()); Object.assign(S, JSON.parse(from.pop()));
   if (selected && S.phase !== 'edit') select(null); else if (selected) attach();
+  if (ovalMode) {   // (the mouth oval's handle may be gone with the step: its gizmo with it)
+    if (S.phase !== 'edit') ovalExit();
+    else { if (ovalMode.sel && !handlePos(ovalMode.sel)) ovalSelect(null); else if (ovalMode.sel) ovalHelper.position.copy(V(handlePos(ovalMode.sel))); drawOval(); }
+  }
   applyYaw(); refreshAll(); sync();
 }
 const undo = () => stepBack(undoStack, redoStack), redo = () => stepBack(redoStack, undoStack);
@@ -1338,8 +1345,25 @@ function hairlineY(x, c, ipd) {
   found.sort((a, b) => a - b);
   return found[1];
 }
+// the nose's base over the middle of the mouth (its y), or null: up from the slit along the skin - each step the layer
+// nearest the one below - to where it turns forward. Under a nose hanging right over a short upper lip
+// (hero_goblin_undercloth: 4 mm of lip, then the nose's underside) the first hit from the front is the nose itself
+function noseBaseY(F) {
+  const c = V(F.mouth_c), w = Math.abs(F.mouth_corner_L[0] - cx) * 2; let z = c.z;
+  for (let yy = c.y + .02 * w; yy <= c.y + .6 * w; yy += .02 * w) {
+    const zz = skinNear(c.x, yy, z);
+    if (zz - z > .1 * w) return yy - .02 * w;   // (a step of .02 w: the skin coming forward five times as fast)
+    z = zz;
+  }
+  return null;
+}
 function ovalInit() {
   const F = S.face;
+  // a lip edge or the limit left on an overhanging nose (well in front of the slit, above the nose's base): set again
+  const nb = F.mouth_c && F.mouth_corner_L ? noseBaseY(F) : null;
+  if (nb !== null) {
+    for (const k of ['lip_top', 'mouth_limit_top']) if (F[k] && F[k][1] > nb && F[k][2] > F.mouth_c[2] + .4 * Math.abs(F.mouth_corner_L[0] - cx)) delete F[k];
+  }
   if (!F.face_top && F.eye_L) {   // at the hairline found in the texture; else 0.62 ipd above the eyes (face_topo.py)
     const { c, ipd } = eyeMid(), x = FSYM() ? cx : c.x;
     const y = hairlineY(x, c, ipd) ?? c.y + .62 * ipd;
@@ -1356,13 +1380,17 @@ function ovalInit() {
   const c = V(F.mouth_c), cl = V(F.mouth_corner_L), w = Math.abs(cl.x - cx) * 2;
   if (!F.mouth_mid_L) { const x = (c.x + cl.x) / 2, y = (c.y + cl.y) / 2 + .02 * w; F.mouth_mid_L = [x, y, skinZ(x, y, c.z)]; }
   if (!F.mouth_mid_R || FSYM()) F.mouth_mid_R = arr(mirror(V(F.mouth_mid_L)));
-  if (!F.lip_top) { const y = c.y + .16 * w; F.lip_top = [c.x, y, skinZ(c.x, y, c.z)]; }
+  if (!F.lip_top) {   // (below the nose's base: on a short lip the usual height was on the nose)
+    const y = nb !== null ? Math.min(c.y + .16 * w, c.y + .7 * (nb - c.y)) : c.y + .16 * w;
+    F.lip_top = [c.x, y, skinNear(c.x, y, c.z)];
+  }
   if (!F.lip_bot) { const y = c.y - .2 * w; F.lip_bot = [c.x, y, skinZ(c.x, y, c.z)]; }
   if (!F.mouth_limit_top) {   // under the nose: going up from the lip edge, the skin jumps forward at the nose base
     const t = V(F.lip_top), z0 = t.z, hu = t.y - c.y, top = t.y + hu * (OVAL_RINGS[OVAL_RINGS.length - 1].h - 1);
     let y = top;
     for (let yy = t.y; yy <= top; yy += hu * .1) if (skinZ(cx, yy, z0) > z0 + .3 * w) { y = yy - hu * .25; break; }
-    F.mouth_limit_top = [cx, y, skinZ(cx, y, z0)];
+    if (nb !== null) y = Math.min(y, Math.max(t.y + .15 * hu, nb));   // (on the lip under the nose, not on it)
+    F.mouth_limit_top = [cx, y, skinNear(cx, y, z0)];
   }
   openCheck(F);
 }
@@ -1422,6 +1450,7 @@ function drawOval() {
 function ovalPick(e) {
   const rc = canvas.getBoundingClientRect(); let best = null, bd = 16;
   for (const k of ovalHandles()) {
+    if (!handlePos(k)) continue;
     const q = V(handlePos(k)).project(camera), sx = rc.left + (q.x + 1) / 2 * rc.width, sy = rc.top + (1 - q.y) / 2 * rc.height;
     const d = Math.hypot(sx - e.clientX, sy - e.clientY); if (d < bd) { bd = d; best = k; }
   }
@@ -1557,12 +1586,18 @@ const tcO = new TransformControls(camera, canvas);
 tcO.setSpace('world'); tcO.setSize(.55); tcO.showZ = false; scene.add(tcO);
 tcO.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value; });
 tcO.addEventListener('mouseDown', () => { if (ovalMode && ovalMode.sel) { pushUndo(); ovalMode.drag = ovalMode.sel; } });
-tcO.addEventListener('objectChange', () => { if (ovalMode && ovalMode.drag) ovalApply(ovalMode.drag, ovalHelper.position.clone()); });
-tcO.addEventListener('mouseUp', () => {
-  if (!ovalMode) return;
+tcO.addEventListener('objectChange', () => { if (ovalMode && ovalMode.drag && handlePos(ovalMode.drag)) ovalApply(ovalMode.drag, ovalHelper.position.clone()); });
+tcO.addEventListener('mouseUp', () => {   // (nothing here may throw: the gizmo ends its drag only after it - it stayed
+  if (!ovalMode) return;                   // dragging and the view stayed locked)
   ovalMode.drag = null; drawOval(); sync();
-  if (ovalMode.sel) ovalHelper.position.copy(V(handlePos(ovalMode.sel)));   // snapped onto the skin
+  if (ovalMode.sel && handlePos(ovalMode.sel)) ovalHelper.position.copy(V(handlePos(ovalMode.sel)));   // snapped onto the skin
 });
+// out of the mouth oval: the gizmo off, a drag it was in ended, the view free to turn again
+function ovalExit() {
+  if (!ovalMode) return;
+  if (tcO.dragging) tcO.dragging = false;
+  tcO.detach(); ovalMode = null; orbit.enabled = true; drawOval();
+}
 function ovalSelect(k) {
   ovalMode.sel = k;
   tcO.showZ = !!(k && (k.startsWith('eyeball') || k === 'teeth'));   // an eyeball and the teeth move in depth too
@@ -1579,15 +1614,23 @@ function ovalApply(k, w) {
     for (const id of ['eye_' + sd, 'eye_end_' + sd]) setPos(id, V(S.pos[id]).add(d));
     drawOval(); return;
   }
+  if (!F[k] || (!k.startsWith('eye_') && k !== 'face_top' && !OVAL_KEYS.every((kk) => F[kk]))) return;   // (a face cleared under it)
+  // (the lip's skin: a lip edge set on an overhanging nose before is not the depth to follow - the lip is never more
+  // than a fifth of the mouth's width in front of the slit, the nose is)
+  const lipZ = () => Math.min(F.lip_top[2], F.mouth_c[2] + .2 * Math.abs(F.mouth_corner_L[0] - F.mouth_corner_R[0]));
   const ref = (key) => (key.startsWith('eye_') ? (F['eye_' + key.slice(-1)] || F[key])[2]
-    : key === 'mouth_limit_top' || key === 'mouth_open_top' ? F.lip_top[2] : key === 'mouth_open_bot' ? F.lip_bot[2]
+    : key === 'mouth_limit_top' || key === 'mouth_open_top' ? lipZ() : key === 'mouth_open_bot' ? F.lip_bot[2]
     : key === 'face_top' ? F.face_top[2]
     : F.mouth_c[2]);   // the limit follows the lip skin, not the nose
   const put = (key, x, y) => { F[key] = [x, y, skinNear(x, y, ref(key))]; };
   if (k === 'mouth_c') {   // the centre moves the whole oval
     const dx = w.x - F.mouth_c[0], dy = w.y - F.mouth_c[1];
     for (const kk of OVAL_KEYS.concat(OPEN_KEYS())) put(kk, F[kk][0] + (FSYM() ? 0 : dx), F[kk][1] + dy);
-  } else if (k === 'mouth_limit_top') put(k, FSYM() ? cx : w.x, Math.max(w.y, F.lip_top[1] + .002 * H));
+  } else if (k === 'mouth_limit_top') {   // above the lip edge - by a little of the lip's height: under a nose right over
+    // a short lip (4 mm, hero_goblin_undercloth) 0.002 of the model's height was the whole gap, the point stayed on the nose
+    const hu = Math.max(0, F.lip_top[1] - F.mouth_c[1]);
+    put(k, FSYM() ? cx : w.x, Math.max(w.y, F.lip_top[1] + Math.min(.002 * H, .15 * hu)));
+  }
   else if (k === 'lip_top' || k === 'lip_bot') put(k, FSYM() ? cx : w.x, w.y);
   else if (k === 'mouth_open_top' || k === 'mouth_open_bot') {   // between the slit line and the outer lip edge
     const P = ovalParams(F), x = FSYM() ? cx : w.x, l = P.L(x);
@@ -1651,7 +1694,7 @@ function teethScale(f) {   // the rows wider or narrower; their front stays wher
 $('teethNarrow').onclick = () => teethScale(1 / 1.05); $('teethWide').onclick = () => teethScale(1.05);
 $('ovalBtn').onclick = () => {
   if (S.phase !== 'edit') return;
-  if (ovalMode) { tcO.detach(); ovalMode = null; drawOval(); refreshAll(); sync(); return; }
+  if (ovalMode) { ovalExit(); refreshAll(); sync(); return; }
   pushUndo(); ovalAutoOpen = false; ovalInit(); ovalMode = { drag: null, sel: null }; select(null); faceView(); drawOval(); refreshAll();
   if (ovalAutoOpen) $('hint').textContent = '{{js:ed.the_mouth_on_the_model_is_slightly_2}}';
 };
@@ -1844,17 +1887,18 @@ $('faceAuto').onclick = () => {
   if (!FSYM()) {   // the other side mirrored; the user moves it where the model is not symmetric
     for (const k of Object.keys(F)) if (k.endsWith('_L')) { const p = mirror(V(F[k])); put(k.slice(0, -1) + 'R', [p.x, p.y]); }
   }
+  ovalExit();   // (a new face: the oval made again for it - its lip edges and limit too)
   S.face = F; deriveFace(); faceMode = null; refreshAll(); sync();
   if (!ovalMode) $('ovalBtn').click();
   $('hint').hidden = false; $('hint').textContent = '{{js:ed.face_points_found_automatically}}';
 };
 $('faceStart').onclick = () => {
   if (S.phase !== 'edit') return;
-  S.face = {}; faceMode = { cur: 'eye_L', eyes: $('faceEyes').checked }; select(null); faceView();
+  ovalExit(); faceMode = { cur: 'eye_L', eyes: $('faceEyes').checked, prev: JSON.stringify(S.face) }; S.face = {}; select(null); faceView();
 };
 $('faceClear').onclick = () => {
   pushUndo(); for (const k of ['jaw', 'jaw_end', 'eye_L', 'eye_R', 'eye_end_L', 'eye_end_R']) delete S.pos[k];
-  S.face = {}; select(null); refreshAll(); sync();
+  ovalExit(); S.face = {}; select(null); refreshAll(); sync();
 };
 let fingerMode = null;   // { side, cur }
 function handView(side) {
@@ -2456,7 +2500,7 @@ $('rebuild').onclick = () => {
 };
 $('reset').onclick = () => {
   if (!confirm('{{js:ed.delete_the_whole_markup_and_start}}')) return;
-  pushUndo(); S.phase = 'place'; S.marks = {}; S.pos = {}; S.rot = {}; S.fmarks = {}; S.face = {}; fingerMode = null; faceMode = null; select(null); current = nextMark().id; showGuide(true); setView('front'); sync();
+  pushUndo(); S.phase = 'place'; S.marks = {}; S.pos = {}; S.rot = {}; S.fmarks = {}; S.face = {}; fingerMode = null; faceMode = null; ovalExit(); select(null); current = nextMark().id; showGuide(true); setView('front'); sync();
 };
 const turn = (d) => {
   if (S.phase === 'edit' && !confirm('{{js:ed.turning_the_model_resets_the_markup}}')) return;
