@@ -12,3 +12,10 @@
 :root[data-sf3d] body { padding:0; font-variant-numeric:tabular-nums; }
 :root[data-sf3d] button { border-radius:4px; }
 :root[data-sf3d] .grp { font:600 13px var(--ui); letter-spacing:0; text-transform:none; color:var(--fg); }
+
+/* the lamp (forge.js): light on / off, bottom left of the editor */
+.sf3d-lamp { position: fixed; left: 10px; bottom: 10px; z-index: 50; width: 30px; height: 30px; display: grid; place-items: center;
+  border-radius: 6px; border: 1px solid var(--seam, #3a4048); background: color-mix(in srgb, var(--rail, #1d2126) 85%, transparent);
+  color: var(--tin, #c9cdd2); cursor: pointer; padding: 0; }
+.sf3d-lamp:hover { border-color: var(--mantine-color-ember-7, #c2551a); }
+.sf3d-lamp.off { color: #ff8a3d; border-color: #c2551a; }

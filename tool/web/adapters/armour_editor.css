@@ -50,5 +50,8 @@ body[data-step="check"] #rail, body[data-step="catalog"] #rail, body[data-step="
 /* Looks: the hair, beards, brows and lashes */
 body[data-step="look"] #g_5, body[data-step="look"] #pinchBox, body[data-step="look"] #wornRow, body[data-step="look"] #savedRow,
 body[data-step="look"] #layersRow, body[data-step="look"] #sidesRow,
+/* (Looks: no metal, trims, leather / cloth colours, wear, library or unwrap for hair - only the texture size and the
+   variant stay, which lay the strands out) */
+body[data-step="look"] #g_4 > *:not(:has(#i_seed)),
 body[data-step="look"] #pieces .pgrp:not([data-block="hair"]),
 body[data-step="look"] #pieces button:not([data-piece="hair"]):not([data-piece="beard"]):not([data-piece="brows"]):not([data-piece="lashes"]) { display:none !important; }
