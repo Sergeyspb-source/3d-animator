@@ -742,7 +742,9 @@ async def face_mocap(req: Request):
     v = _char(p.get("id") or "")
     video = str(_allowed(p.get("video") or ""))
     return _char_task("web.task_mocap", v, FC.mocap_task(v, video, (p.get("name") or "").strip(), bool(p.get("sound", True)),
-                                                         float(p.get("strength") or 1.0), float(p.get("rest") or 1.0)), "mocap")
+                                                         float(p.get("strength") or 1.0), float(p.get("rest") or 1.0),
+                                                         bool(p.get("lipsync")), (p.get("text") or "").strip(),
+                                                         p.get("lang") or "ru"), "mocap")
 
 
 @app.post("/api/face/godot")

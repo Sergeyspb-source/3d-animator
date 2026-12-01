@@ -480,7 +480,12 @@ The tab shows the source video under the panel and «Open in Godot» (the fittin
 `D:\conda\envs\sf3d\python.exe -I tool\face_mocap.py <video> <character>_landmarks_rigged.glb --name <clip> [--rest 1] [--strength 1]`
 (or `--camera 0 --seconds 15`). In Godot copy `face_curves_bones.gd` beside the player too: it turns the head, neck and
 eyes by the angle curves on top of the body's animation. For speech lines the mouth is cleaner from the lip sync; the
-video is for acting — brows, blinks, smiles, the head and the gaze. Write-up: `docs/Solve problems/2026-12-01_face-from-video`.
+video is for acting — brows, blinks, smiles, the head and the gaze. The «Mouth from the lip sync» tick
+(`--mouth-lipsync [--text …] [--lang …]`) puts both in one clip: the video's sound goes through our lip sync, the mouth
+comes from it, everything else from the video; a smile and the mouth's stretch from both. While a voice is heard but the
+filmed lips do not move (someone speaking off screen), the mouth stays the video's. Needs the sound; Whisper takes the GPU
+(about 1 GB), 18 s of video take about 37 s. Write-ups: `docs/Solve problems/2026-12-01_face-from-video`,
+`docs/Solve problems/2026-12-01_face-mix-lipsync`.
 
 ### 5. Hunyuan3D-2 environment (`hunyuan`): multi-view models and texturing
 

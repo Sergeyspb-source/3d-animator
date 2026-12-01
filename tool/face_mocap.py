@@ -17,6 +17,13 @@ the face tab's viewer, godot/face_curves_player.gd, the fitting room and sf3d_fa
 
 python face_mocap.py <video> <model.glb | out folder> [--name stem] [--rest 1.0] [--strength 1.0] [--fps 30] [--nosound]
 python face_mocap.py --camera 0 --seconds 15 <model.glb | out folder> [...]   (the video is saved next to the clip)
+python face_mocap.py <video> <model.glb> --mouth-lipsync [--text "..."] [--lang ru]   (the mouth from our lip sync)
+
+Mixed clip (--mouth-lipsync, 2026-12-01): the lip sync of the video's own sound (lipsync_link: Whisper + phonemes, the
+exact text if given) draws the mouth - crisper than a filmed mouth (MediaPipe misses o/u, a small soft mouth hardly
+opens) - and the recording keeps everything else: brows, lids, blinks, cheeks, nose, the head and the gaze; a smile,
+a frown, a stretch from both (1 - (1-a)(1-b)). Where a voice is heard but the filmed lips do not move (someone else
+speaking off screen), the mouth stays the recording's: the lip sync's mouth is let in only while both move.
 """
 from __future__ import annotations
 
@@ -355,9 +362,13 @@ def detect(cfg: dict, video: Path | None, raw_out: Path, camera: int | None = No
 
 
 def make_clip(video: Path | None, target: Path, cfg: dict, name: str = "", sound: bool = True, strength: float = 1.0,
-              rest_s: float = 1.0, fps: float = 30.0, camera: int | None = None, seconds: float = 15.0):
+              rest_s: float = 1.0, fps: float = 30.0, camera: int | None = None, seconds: float = 15.0,
+              lipsync: bool = False, text: str = "", lang: str = "ru"):
     """Generator of log lines; the last item is {clip, audio, keys, qa}. `target`: the rigged model (its folder gets
-    the clip, its shape keys pick the curves) or a folder (every ARKit name kept)."""
+    the clip, its shape keys pick the curves) or a folder (every ARKit name kept). lipsync: the mouth from our lip
+    sync of the video's sound (`text` = the exact line, empty = as Whisper hears it; needs the model and a sound)."""
+    if lipsync and Path(target).suffix.lower() != ".glb":
+        raise RuntimeError(_t("mocap.mix_needs_model"))
     target = Path(target)
     keys = shape_keys(target) if target.suffix.lower() == ".glb" else None
     if keys is not None and not [k for k in keys if not k.endswith("_arc")]:
@@ -385,17 +396,93 @@ def make_clip(video: Path | None, target: Path, cfg: dict, name: str = "", sound
         audio = out_dir / f"{stem}.wav"
     clip["mocap"]["sound"] = src
     dst = out_dir / f"{stem}.face.json"
-    dst.write_text(json.dumps(clip, ensure_ascii=False, separators=(",", ":")), encoding="utf-8", newline="\n")
     qa = clip["qa"]
     used = [k for k in clip["curves"] if k not in ANGLES]
     yield _t("mocap.clip_done", clip["frames"], clip["fps"], len(used), qa["blinks"], qa["head_max_deg"],
              qa["jitter_raw"], qa["jitter"], _t("mocap.sound_" + src))
+    if lipsync:
+        if src != "video":
+            raise RuntimeError(_t("mocap.mix_needs_sound"))
+        (work / "mocap.face.json").write_text(json.dumps(clip, ensure_ascii=False, separators=(",", ":")),
+                                              encoding="utf-8", newline="\n")   # (the recording alone, for comparing)
+        import lipsync_link as LL
+        voice = work / f"{stem}.wav"   # the lip sync's half stays in the work folder (no extra line beside the model)
+        r = subprocess.run([ffmpeg(cfg), "-v", "error", "-y", "-i", str(audio), "-ac", "1", "-ar", "16000", str(voice)],
+                           capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr[-800:])
+        ls_clip = None
+        for step in LL.make_clip(voice, text, lang, target, cfg, out_dir=work):
+            if isinstance(step, dict):
+                ls_clip = json.loads(Path(step["clip"]).read_text(encoding="utf-8"))
+            else:
+                yield step
+        clip = mix(clip, ls_clip)
+        mx = clip["mix"]
+        yield _t("mocap.mix_done", round(100 * mx["mouth_from_lipsync"]), round(100 * mx["voice_without_lips"]))
+    dst.write_text(json.dumps(clip, ensure_ascii=False, separators=(",", ":")), encoding="utf-8", newline="\n")
     yield {"clip": str(dst), "audio": str(audio), "keys": used, "qa": qa}
 
 
 def source_of(cfg: dict, stem: str) -> Path | None:
     """The video a face clip was made from (kept in work_dir/face_mocap/<stem>/source.*), None for other clips."""
     return next(iter(sorted((Path(cfg["work_dir"]) / "face_mocap" / stem).glob("source.*"))), None)
+
+
+# ------------------------------------------------------------------ mouth from the lip sync, the rest from the video
+MOUTH = ("jawOpen", "mouthFunnel", "mouthPucker", "mouthPress", "mouthLowerDown", "mouthUpperUp", "mouthClose",
+         "mouthRoll", "mouthShrug")   # articulation: the lip sync's (while the filmed person speaks)
+SHARED = ("mouthSmile", "mouthStretch", "mouthFrown", "mouthDimple")   # both: articulation and emotion
+VOICE_ON = 0.06        # the lip sync's jawOpen over this somewhere within +-WINDOW s = a voice is heard
+OWN_ON = 0.05          # the recording's jawOpen over this within +-WINDOW s = the filmed lips move
+WINDOW = 0.3           # s
+RAMP = 0.12            # s: the mouth's source changes over this much
+
+
+def _grid(c: dict, k: str, t: np.ndarray, hold: bool = False) -> np.ndarray:
+    """Curve k of clip c at the times t (audio seconds); outside the clip 0 (no lip sync before the voice), or its
+    end values held (`hold`: the recording, a fraction of a frame short of the video's end)."""
+    if k not in c["curves"]:
+        return np.zeros_like(t)
+    tt = np.arange(c["frames"]) / c["fps"] - c.get("lead_in", 0.0)
+    v = np.asarray(c["curves"][k], float)
+    return np.interp(t, tt, v) if hold else np.interp(t, tt, v, left=0.0, right=0.0)
+
+
+def mix(mc: dict, ls: dict, fps: float = 60.0) -> dict:
+    """A recording's clip `mc` and the lip sync `ls` of its sound (both on the same model's keys) -> one clip on the
+    recording's time base (audio 0 .. the video's end) at `fps`: the mouth from the lip sync while the filmed lips move
+    and a voice is heard, else the recording's; smile / frown / stretch from both; the rest from the recording."""
+    from scipy.ndimage import maximum_filter1d, uniform_filter1d
+    dur = float(mc["duration"])
+    n = max(2, int(round(dur * fps)))
+    t = np.arange(n) / fps
+    w = max(1, int(round(2 * WINDOW * fps)) + 1)
+    voice = maximum_filter1d(_grid(ls, "jawOpen", t), w) > VOICE_ON
+    own = maximum_filter1d(_grid(mc, "jawOpen", t, True), w) > OWN_ON
+    r = max(1, int(round(RAMP * fps)))
+    gate = np.clip(uniform_filter1d((voice & own).astype(float), r), 0, 1)
+    out = {}
+    for k in mc["curves"]:
+        m = _grid(mc, k, t, True)
+        base = _base(k)
+        if k in ANGLES or not base.startswith(MOUTH + SHARED):
+            out[k] = m
+        elif base.startswith(MOUTH):
+            out[k] = gate * _grid(ls, k, t) + (1 - gate) * m
+        else:
+            out[k] = 1 - (1 - m) * (1 - gate * _grid(ls, k, t))
+    for k in ls["curves"]:   # (a mouth key only the lip sync made)
+        if k not in out and _base(k).startswith(MOUTH):
+            out[k] = gate * _grid(ls, k, t)
+    clip = {**mc, "fps": fps, "frames": n, "lead_in": 0.0, "tail": 0.0,
+            "source": "SF3D face_mocap: mouth from lipsync_link, the rest from MediaPipe",
+            "curves": {k: [round(float(x), 3 if k not in ANGLES else 2) for x in v] for k, v in out.items()}}
+    lq = ls.get("qa", {})
+    clip["mix"] = {"lipsync_qa": {k: lq[k] for k in ("ok", "pp_closures", "max_jaw") if k in lq},
+                   "mouth_from_lipsync": round(float(gate.mean()), 3),
+                   "voice_without_lips": round(float((voice & ~own).mean()), 3)}
+    return clip
 
 
 def _config() -> dict:
@@ -414,11 +501,14 @@ if __name__ == "__main__":
     ap.add_argument("--strength", type=float, default=1.0)
     ap.add_argument("--fps", type=float, default=30.0)
     ap.add_argument("--nosound", action="store_true")
+    ap.add_argument("--mouth-lipsync", action="store_true", help="the mouth from our lip sync of the video's sound")
+    ap.add_argument("--text", default="", help="the exact line for the lip sync (empty: as Whisper hears it)")
+    ap.add_argument("--lang", default="ru")
     a = ap.parse_args()
     if a.camera is None and not a.video:
         ap.error("a video or --camera")
     cfg = _config()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     for step in make_clip(Path(a.video) if a.video else None, Path(a.target), cfg, a.name, not a.nosound, a.strength,
-                          a.rest, a.fps, a.camera, a.seconds):
+                          a.rest, a.fps, a.camera, a.seconds, a.mouth_lipsync, a.text, a.lang):
         print(step if not isinstance(step, dict) else json.dumps(step, ensure_ascii=False))

@@ -81,8 +81,9 @@ def reduce_curves(d: dict, keys: list[str]) -> dict:
             "qa": {k: d["qa"][k] for k in ("ok", "pp_ok", "pp_closures", "max_jaw", "chatter") if k in d.get("qa", {})}}
 
 
-def make_clip(audio: Path, text: str, lang: str, model_glb: Path, cfg: dict):
-    """Generator of log lines; the last item is a dict {clip, audio, keys, qa}."""
+def make_clip(audio: Path, text: str, lang: str, model_glb: Path, cfg: dict, out_dir: Path | None = None):
+    """Generator of log lines; the last item is a dict {clip, audio, keys, qa}. out_dir: where the clip and the audio
+    copy go (default: beside the model; face_mocap's mixed clips keep their lip-sync half in its work folder)."""
     tr, ls = tools(cfg)
     for f in (tr, ls):
         if not f.exists():
@@ -91,7 +92,7 @@ def make_clip(audio: Path, text: str, lang: str, model_glb: Path, cfg: dict):
     keys = shape_keys(model_glb)
     if not keys:
         raise RuntimeError(_t("lip.the_model_has_no_shape_keys_build"))
-    out_dir = Path(model_glb).parent
+    out_dir = Path(out_dir) if out_dir else Path(model_glb).parent
     stem = Path(audio).stem
     work = Path(cfg["work_dir"]) / "lipsync" / stem
     work.mkdir(parents=True, exist_ok=True)

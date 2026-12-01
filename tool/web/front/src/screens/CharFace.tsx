@@ -168,6 +168,8 @@ export default function CharFace({ go, bridges }: { go: (r: Route) => void; brid
   const [msound, setMsound] = useLocalStorage({ key: 'sf3d.mocap_sound', defaultValue: true });
   const [mstrength, setMstrength] = useLocalStorage({ key: 'sf3d.mocap_strength', defaultValue: 1 });
   const [mrest, setMrest] = useLocalStorage({ key: 'sf3d.mocap_rest', defaultValue: 1 });
+  const [mlip, setMlip] = useLocalStorage({ key: 'sf3d.mocap_lipsync', defaultValue: false });
+  const [mtext, setMtext] = useState('');
   const [recOpen, setRecOpen] = useState(false);
   const takeVideo = async (f: File) => { const [u] = await upload([f]); setVideo(u); setMname(f.name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '_')); };
   const running = useStore(live, (s) => Object.values(s.tasks).some((x) => x.kind === 'char' && x.meta?.char === id && (x.status === 'running' || x.status === 'queued')));
@@ -249,8 +251,20 @@ export default function CharFace({ go, bridges }: { go: (r: Route) => void; brid
             <Sl label={t('web.face_mocap_strength')} value={mstrength} min={0.5} max={2} step={0.05} onChange={setMstrength} />
             <NumberInput size="xs" label={t('web.face_mocap_rest')} value={mrest} min={0.2} max={3} step={0.1} decimalScale={1}
               onChange={(x) => setMrest(Number(x) || 1)} />
+            <Checkbox size="xs" label={t('web.face_mocap_lipsync')} checked={mlip} disabled={!msound} data-testid="mocap-lipsync"
+              onChange={(e) => setMlip(e.currentTarget.checked)} />
+            {mlip && msound && <>
+              <div className="field-note">{t('web.face_mocap_lipsync_note')}</div>
+              <Textarea size="sm" label={t('lm.the_exact_text_of_the_line_empty_as')} value={mtext} onChange={(e) => setMtext(e.currentTarget.value)}
+                autosize minRows={2} />
+              <div>
+                <Text size="xs" mb={4}>{t('face.tongue')}</Text>
+                <SegmentedControl size="xs" value={lang} onChange={setLang} data={['ru', 'en']} />
+              </div>
+            </>}
             <Button disabled={!video || !st?.speech_model || running} data-testid="mocap-make"
-              onClick={() => post('/api/face/mocap', { id, video: video!.path, name: mname, sound: msound, strength: mstrength, rest: mrest })}>
+              onClick={() => post('/api/face/mocap', { id, video: video!.path, name: mname, sound: msound, strength: mstrength, rest: mrest,
+                lipsync: mlip && msound, text: mtext, lang })}>
               {t('web.face_mocap_make')}</Button>
             {shown && st?.videos?.[shown] && <>
               <Text size="xs" c="dimmed" mt="xs">{t('web.face_mocap_source')} · {shown}</Text>

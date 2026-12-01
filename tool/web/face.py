@@ -167,13 +167,16 @@ def _speech_model(value: str) -> Path:
     return rigged
 
 
-def mocap_task(value: str, video: str, name: str, sound: bool, strength: float, rest: float):
-    """A video (a file, or the camera recorded in the page) -> <stem>.face.json + its sound beside the model."""
+def mocap_task(value: str, video: str, name: str, sound: bool, strength: float, rest: float, lipsync: bool = False,
+               text: str = "", lang: str = "ru"):
+    """A video (a file, or the camera recorded in the page) -> <stem>.face.json + its sound beside the model; lipsync:
+    the mouth from our lip sync of the video's sound, the rest from the video (face_mocap.mix)."""
     def run(task):
         import face_mocap as FM
         rigged = _speech_model(value)
         lines, res = [], None
-        for step in FM.make_clip(Path(video), rigged, T.load_config(), name, sound, strength, rest):
+        for step in FM.make_clip(Path(video), rigged, T.load_config(), name, sound, strength, rest,
+                                 lipsync=lipsync, text=text, lang=lang):
             if isinstance(step, dict):
                 res = {"clip": Path(step["clip"]).name[:-len(".face.json")], "qa": step["qa"]}
                 task.result = res
