@@ -92,8 +92,15 @@ def frame(d, x):
 def import_fbx(path):
     before = set(bpy.context.scene.objects)
     bpy.ops.import_scene.fbx(filepath=str(path))
+    # the importer sets the scene to the file's frame rate and keys one frame per file frame: the rate kept on the
+    # skeleton (the clip is sampled by it) and the scene put back to FPS - the GLB is written at the scene's rate, so a
+    # 24 fps recording among Mixamo's 30 fps clips played 1.25 times too fast (or all of them too slow)
+    sc = bpy.context.scene.render
+    rate = sc.fps / sc.fps_base
+    sc.fps, sc.fps_base = FPS, 1.0
     new = [o for o in bpy.context.scene.objects if o not in before]
     arm = next(o for o in new if o.type == "ARMATURE")
+    arm["sf3d_fps"] = rate
     for o in new:
         if o.type != "ARMATURE":
             bpy.data.objects.remove(o)
@@ -225,7 +232,7 @@ for stem, spec in CLIPS.items():
     act = bpy.data.actions.new(spec["name"])
     ad = gob.animation_data_create()
     ad.action = act
-    speed = float(spec.get("speed", 1.0))
+    speed = float(spec.get("speed", 1.0)) * float(af.get("sf3d_fps", FPS)) / FPS   # (source frames per frame here)
     n = max(2, int(round((f1 - f0 + 1) / speed)))
     if spec.get("loop") and n > 8:
         n -= 1                 # a loop starts again at its first pose: drop the duplicate closing frame
@@ -280,6 +287,14 @@ for stem, spec in CLIPS.items():
                 tw_g = frame(d_now, x_tgt) @ frame(d_g_rest, x_g_rest).inverted()
             else:
                 tw_g = tw                                             # leaf bones: the plain rotation change
+                pn = b.parent.name if b.parent else None
+                if nm.endswith("Hand") and sn in names_f and pn in tot and src_of(pn) in names_f:
+                    # a hand without fingers in the source (a mocap hand its tracker never saw): its turn against the
+                    # forearm, as the source's - the plain world turn, put on a hand whose forearm was aimed from another
+                    # rest (the source's T-pose, the character's arms down), bent the wrist by the rests' difference
+                    pp = af.pose.bones[src_of(pn)]
+                    tw_p = S @ ((Wf @ pp.matrix.to_3x3().normalized()) @ rest_f[src_of(pn)].inverted()) @ S
+                    tw_g = (Wg @ tot[pn] @ Wg.inverted()) @ tw_p.inverted() @ tw
             tot[nm] = Wg.inverted() @ tw_g @ Wg                       # in the target's armature axes
             par = b.parent
             rp = tot[par.name] if par else Matrix.Identity(3)

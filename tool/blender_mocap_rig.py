@@ -125,9 +125,11 @@ def joints(b, h):
             hp = {k: v + off for k, v in hp.items()}
             knuck = hp["index_mcp"] - hp["pinky_mcp"]
             hand_end = hp["middle_mcp"]
-        else:
+        else:   # a hand the hands' tracker never saw: the body's three hand points are too rough to aim it (a bow in
+            # the hand moved them: the archers' wrists came out bent 50-90 deg) - the hand goes on along the forearm,
+            # turned with it, so the character's hand keeps its own rest relation to its forearm
             knuck = b["index_" + s] - b["pinky_" + s]
-            hand_end = (b["index_" + s] + b["pinky_" + s]) / 2
+            hand_end = wr + unit(fa, Vector((1, 0, 0))) * max(.05, ((b["index_" + s] + b["pinky_" + s]) / 2 - wr).length)
         J[S + "ForeArm"] = (el, wr)
         X[S + "ForeArm"] = knuck
         J[S + "Hand"] = (wr, hand_end)
