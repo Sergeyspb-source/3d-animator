@@ -664,6 +664,19 @@ async def char_fist_undo(req: Request):
     return {"ok": CH.fist_undo(_char(p.get("id") or ""))}
 
 
+@app.post("/api/char/finger_weights")
+async def char_finger_weights(req: Request):
+    p = await req.json()
+    v = _char(p.get("id") or "")
+    return _char_task("web.task_fingers", v, CH.finger_weights_task(v), "fingers")
+
+
+@app.post("/api/char/finger_weights_undo")
+async def char_finger_weights_undo(req: Request):
+    p = await req.json()
+    return CH.finger_weights_undo(_char(p.get("id") or ""))
+
+
 @app.get("/editor/wear")
 def editor_wear(id: str):
     v = _char(id)

@@ -248,6 +248,19 @@ TEXTS = {
     "web.fistcap_running": ("Ищу кисть на {} файлах…", "Finding the hand on {} files…"),
     "web.fistcap_done": ("Кулак записан: кадров взято {} из {}, в {}. Нажмите «Кулак» в позе.",
                          "The fist is written: {} of {} frames taken, into {}. Press «Fist» in the pose."),
+    "web.task_fingers": ("Пальцы по фалангам", "Fingers by phalanx"),
+    "web.fw_title": ("Пальцы по фалангам", "Fingers by phalanx"),
+    "web.fw_note": ("Веса Blender размазывают каждую фалангу по соседним, и палец гнётся дугой, как шланг. Здесь кожа "
+                    "каждой фаланги ложится на свою кость, у сустава остаётся узкая полоса перехода; ладонь и остальное "
+                    "тело не трогаются. Подходит и ручному скелету, и UniRig; прежняя модель сохраняется в папку "
+                    "<имя>_backup. Ручной скелет делает это сам при сборке.",
+                    "Blender's weights spread each phalanx over its neighbours, and a finger bends in an arc like a "
+                    "hose. Here each phalanx's skin goes onto its own bone, with a narrow band at the joint; the palm "
+                    "and the rest of the body are left as they are. Works on the markup's skeleton and on UniRig's; "
+                    "the model as it was is kept in the <name>_backup folder. The markup's skeleton does this itself "
+                    "when it is built."),
+    "web.fw_go": ("Перевесить пальцы", "Reweight the fingers"),
+    "web.fw_undo": ("Вернуть прежние веса", "Put the old weights back"),
     "web.fmc_recording": ("Запись", "Recording"),
     "web.fmc_none": ("Обработанных записей не найдено", "No processed recordings found"),
     "web.fmc_pick": ("Выберите запись", "Pick a recording"),

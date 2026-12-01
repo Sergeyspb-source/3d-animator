@@ -61,6 +61,9 @@
     padding:3px 8px; border-radius:6px; pointer-events:none; }
   .hint { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); max-width:92%; background:var(--accent); color:var(--accent-fg);
     padding:6px 12px; border-radius:8px; font-weight:600; pointer-events:none; text-align:center; }
+  .phsec { inset:auto; left:10px; bottom:10px; width:200px; height:220px; background:color-mix(in srgb,var(--panel) 88%,transparent);
+    border:1px solid var(--line); border-radius:8px; pointer-events:none; }
+  .phbox { display:grid; gap:4px; margin-top:6px; } .phbox label { display:grid; gap:2px; font-size:12px; } .phbox input[type=range] { width:100%; }
   .msg { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); padding:16px; text-align:center; }
   [hidden] { display:none !important; }
   .rail { display:flex; flex-direction:column; gap:8px; min-height:0; overflow:auto; }
@@ -250,6 +253,7 @@
         <kbd>G</kbd> {{ed.move_2}} <kbd>R</kbd> {{ed.rotate_2}} <kbd>Ctrl+Z</kbd> {{ed.undo}} <kbd>Ctrl+Shift+Z</kbd> {{ed.redo_kbd}} <kbd>Esc</kbd> {{ed.deselect}}</div>
     </div>
     <div class="hint" id="hint" hidden></div>
+    <canvas class="phsec" id="phSec" width="200" height="220" hidden></canvas>
     <div class="msg" id="msg">{{ed.loading_the_model}}</div>
     <button class="saybig" id="sayBig" hidden>{{ed.line}}</button>
     <div class="posenote" id="poseNote" hidden></div>
@@ -326,6 +330,16 @@
         <button id="fStart" title="{{ed.the_camera_moves_to_the_hand_click}}">{{ed.mark_the_fingers}}</button>
         <button id="fClear">{{ed.remove}}</button>
         <label class="chk" title="{{ed.two_clicks_per_finger_the_tip_and}}"><input type="checkbox" id="fBase"> {{ed.and_the_bases}}</label>
+      </div>
+      <div class="row">
+        <button id="fPhal" title="{{ed.ph_title}}">{{ed.ph_mode}}</button>
+        <label class="chk" title="{{ed.ph_auto_title}}"><input type="checkbox" id="phAuto" checked> {{ed.ph_auto}}</label>
+      </div>
+      <div id="phBox" class="phbox" hidden>
+        <div class="small" id="phInfo">{{ed.ph_hint}}</div>
+        <label title="{{ed.ph_slider_title}}">{{ed.ph_hand}} <input type="range" id="phHand" min="-0.15" max="0.15" step="0.01" value="0"></label>
+        <label title="{{ed.ph_slider_title}}"><span id="phFingerName">{{ed.ph_finger}}</span> <input type="range" id="phFinger" min="-0.15" max="0.15" step="0.01" value="0" disabled></label>
+        <div class="row"><button id="phAll" title="{{ed.ph_all_title}}">{{ed.ph_all}}</button></div>
       </div>
       <div class="sub">{{ed.face}}</div>
       <div class="row">
@@ -538,7 +552,7 @@ let bbox = new THREE.Box3(), H = 1, cx = 0;
 let worldVerts = new Float32Array(0);
 
 const S = {   // editor state (serialised)
-  phase: 'place', yaw: 0, sym: true, face_sym: true, marks: {}, pos: {}, rot: {}, bend: {}, twist: {}, fist: {}, fistPose: {}, fmarks: {}, face: {},
+  phase: 'place', yaw: 0, sym: true, face_sym: true, marks: {}, pos: {}, rot: {}, bend: {}, twist: {}, fist: {}, fistPose: {}, fmarks: {}, face: {}, phal: {},
 };
 let current = null;       // landmark being placed
 let selected = null;      // joint selected in edit phase
@@ -911,7 +925,7 @@ function refreshList() {
         no.onclick = () => { S.fmarks[id] = null; if (fingerMode.base) S.fmarks[id + '_base'] = null; nextFinger(); };
         row.append(b, no); list.appendChild(row);
       }
-      const done = document.createElement('button'); done.textContent = '{{js:ed.cancel}}'; done.onclick = () => { fingerMode = null; refreshAll(); };
+      const done = document.createElement('button'); done.textContent = '{{js:ed.cancel}}'; done.onclick = () => { fingerMode = null; phClear(); phDrop(); refreshAll(); };
       list.appendChild(done);
       return;
     }
@@ -931,6 +945,8 @@ function refreshHint() {
     h.hidden = false; h.textContent = '{{js:ed.click_a_point_and_drag_its_arrows}}';
   } else if (faceMode && faceMode.cur) {
     h.hidden = false; h.textContent = '{{js:ed.click}}' + FACE_MARKS[faceMode.cur];
+  } else if (phalMode) {
+    h.hidden = false; h.textContent = phalMode.msg || '{{js:ed.ph_hint}}';
   } else if (fingerMode && fingerMode.cur) {
     const f = fingerMode.cur.split('_')[0], what = fingerMode.cur.endsWith('_base') ? '{{js:ed.the_base_knuckle}}' : '{{js:ed.the_tip}}';
     h.hidden = false; h.textContent = `{{raw:ed.click_of_the_hand}}`;
@@ -977,6 +993,7 @@ function refreshAll() {
   $('seamBtn').hidden = !ovalMode; $('seamBtn').classList.toggle('on', SEAM.on);
   $('faceClear').hidden = !S.pos.jaw;
   $('fClear').hidden = !Object.keys(S.pos).some((k) => FINGER_RE.test(k));
+  $('phBox').hidden = !phalMode; $('fPhal').classList.toggle('on', !!phalMode);
   const w = (S.phase === 'edit' ? bendWarnings() : []).concat(markupMismatch ? [{ text: markupMismatch }] : []);
   $('warn').innerHTML = w.length ? w.map((x) => '⚠ ' + x.text).join('<br>') : (S.phase === 'edit' ? '{{js:ed.joint_bends_are_normal}}' : '');
   $('sym').checked = S.sym; $('faceSym').checked = S.face_sym !== false; $('faceSym').disabled = !S.sym; $('xray').classList.toggle('on', xray);
@@ -1115,7 +1132,7 @@ function sync() {
       $('hint').hidden = false; $('hint').textContent = '{{js:ed.eye_rim_fixed}}'; refreshAll(); }
     const out = { version: 1, source: DATA.source, yaw: S.yaw, sym: S.sym, face_sym: S.face_sym !== false, height: +H.toFixed(4), center_x: +cx.toFixed(5),
                   marks: S.marks, joints: S.pos, rot: S.rot, bend: S.bend, twist: S.twist, fist: S.fist, fistPose: S.fistPose, parents: Object.fromEntries(live().map((j) => [j.id, j.parent])),
-                  ends: live().filter((j) => j.end).map((j) => j.id), fmarks: S.fmarks, face: S.face };
+                  ends: live().filter((j) => j.end).map((j) => j.id), fmarks: S.fmarks, face: S.face, phal: S.phal || {} };
     const text = JSON.stringify(out);
     try {
       const ta = window.parent.document.querySelector('#' + DATA.target + ' textarea');
@@ -1857,8 +1874,9 @@ function nextFinger() {
   const s = fingerMode.side, left = fingerKeys(s).find((k) => S.fmarks[k] === undefined);
   if (left) { fingerMode.cur = left; refreshAll(); return; }
   pushUndo(); deriveFingers(s);
+  phClear();
   if (!S.sym && s === 'L' && FINGERS.some((f) => S.fmarks[`${f}_R`] === undefined)) { const b = fingerMode.base; fingerMode = null; startFingers('R'); fingerMode.base = b; return; }
-  fingerMode = null; refreshAll(); sync();
+  fingerMode = null; phDrop(); refreshAll(); sync();
 }
 // depth along the view ray: middle of the first body part the ray goes through
 function hitAlongView(n) {
@@ -1938,28 +1956,38 @@ function along(pts, u) {   // point at arc-length fraction u of a polyline
   const s0 = i ? L[i - 1] : 0, seg = (L[i] - s0) || 1;
   return pts[i].clone().lerp(pts[i + 1], (want - s0) / seg);
 }
+// one finger's joints from its tip T (and its base, when clicked) along the fitted centreline, at the human lengths of
+// its phalanges (1 : 0.65 : 0.45; the thumb's two 1 : 0.8)
+function fingerChain(s, f, T, bm, W, target) {
+  const at = (a, b, u) => a.clone().lerp(b, u);
+  const K0 = bm ? V(bm) : at(W, T, f === 'thumb' ? .5 : .47);
+  const tr = traceFinger(target, T, K0, !!bm);
+  let K = K0;
+  if (!bm && tr.web) {   // the knuckle sits a bit deeper than the web between the fingers
+    const vis = along([...tr.pts].reverse(), 0).distanceTo(T);
+    K = tr.web.clone().addScaledVector(tr.dir, (f === 'thumb' ? .1 : .3) * Math.max(vis, T.distanceTo(tr.web)));
+  }
+  const curve = [K, ...(tr.web ? [tr.web] : []), ...tr.pts.slice(1).reverse(), T];
+  const p = PH_PROP[f === 'thumb' ? 'thumb' : 'other'], sum = p.reduce((a, b) => a + b, 0);
+  return f === 'thumb' ? [W.clone().lerp(K, .4), K, along(curve, p[0] / sum), T]
+                       : [K, along(curve, p[0] / sum), along(curve, (p[0] + p[1]) / sum), T];
+}
 // joints along the fitted centreline with human proportions; the right hand mirrors the left when symmetric
 function deriveFingers(s) {
   const W = V(S.pos['hand_' + s]);
   for (const k of Object.keys(S.pos)) if (FINGER_RE.test(k) && k.endsWith('_' + s)) delete S.pos[k];
   const tips = FINGERS.map((f) => S.fmarks[`${f}_${s}`]).filter(Boolean).map(V);
   const target = tips.length ? handTarget(s, Math.max(...tips.map((t) => t.distanceTo(W))) * 1.4) : null;
+  if (target) target.geometry.computeBoundsTree();
   for (const f of FINGERS) {
     const t = S.fmarks[`${f}_${s}`]; if (!t) continue;
-    const T = V(t), bm = S.fmarks[`${f}_${s}_base`], at = (a, b, u) => a.clone().lerp(b, u);
-    const K0 = bm ? V(bm) : at(W, T, f === 'thumb' ? .5 : .47);
-    const tr = traceFinger(target, T, K0, !!bm);
-    let K = K0;
-    if (!bm && tr.web) {   // the knuckle sits a bit deeper than the web between the fingers
-      const vis = along([...tr.pts].reverse(), 0).distanceTo(T);
-      K = tr.web.clone().addScaledVector(tr.dir, (f === 'thumb' ? .1 : .3) * Math.max(vis, T.distanceTo(tr.web)));
-    } else if (!bm && tr.pts.length > 2) K = K0;
-    const curve = [K, ...(tr.web ? [tr.web] : []), ...tr.pts.slice(1).reverse(), T];
-    const pts = f === 'thumb' ? [W.clone().lerp(K, .4), K, along(curve, .55), T]
-                              : [K, along(curve, .5), along(curve, .78), T];
-    pts.forEach((v, i) => { S.pos[`${f}${i + 1}_${s}`] = arr(v); });
+    fingerChain(s, f, V(t), S.fmarks[`${f}_${s}_base`], W, target).forEach((v, i) => { S.pos[`${f}${i + 1}_${s}`] = arr(v); });
   }
-  if (target) target.geometry.dispose();
+  if (target && $('phAuto').checked) for (const f of FINGERS) {   // «Фаланги»: the joints nearer the finger's back
+    const pr = phPropose(s, f, null, target);
+    if (pr) pr.ids.forEach((id, k) => { S.pos[id] = arr(pr.pos[k]); });
+  }
+  if (target) { target.geometry.disposeBoundsTree(); target.geometry.dispose(); }
   if (S.pos['middle1_' + s]) S.pos['hand_end_' + s] = S.pos['middle1_' + s];
   if (S.sym && s === 'L') {
     for (const k of Object.keys(S.pos)) if (FINGER_RE.test(k) && k.endsWith('_R')) delete S.pos[k];
@@ -1967,8 +1995,360 @@ function deriveFingers(s) {
     for (const k of Object.keys(S.fmarks)) if (k.includes('_L')) { const r = k.replace('_L', '_R'); S.fmarks[r] = S.fmarks[k] ? arr(mirror(V(S.fmarks[k]))) : S.fmarks[k]; }
   }
 }
+// ---- «Фаланги» (phalanges): a finger bends at joints that sit nearer its back than its middle - a joint's centre lies
+// about a third of the finger's thickness under the back's skin (the middle joint 0.4): on the palm side are the
+// tendons and the pads. Across the finger the joints stay centred; along the back - palm line they go to that depth.
+// Hovering a finger shows where its joints go (spheres as thick as the finger there, the phalanges as capsules
+// between them), a click puts them there; a joint drags only along its finger (its depth follows), pulled lightly to
+// the human lengths 1 : 0.65 : 0.45. The joint under the mouse shows the finger's cross-section with the bone's point
+// in it; the sliders move a finger's (or the whole hand's) joints toward the back or the palm. A joint outside the
+// finger or on its palm half turns red; a knuckle where the finger is already free of its neighbours (at the web) is
+// told to go deeper, toward the wrist - a knuckle lies under the bump of the back, level with the palm's crease.
+const PH_SHARE = { other: [.33, .40, .36], thumb: [null, .35, .38] };   // knuckle, middle, end joint (the thumb's root, in the thenar, kept)
+const PH_PROP = { other: [1, .65, .45], thumb: [1, .8] };               // phalanx lengths from the knuckle to the tip
+const PH_NEXT = { index: ['middle'], middle: ['index', 'ring'], ring: ['middle', 'pinky'], pinky: ['ring'] };
+let phalMode = null;   // { side, hover: proposal, joint: hovered joint id, drag, finger: [side, finger], xray0 }
+const phTargets = {};
+function phTarget(s) {   // the hand's triangles (with a ray tree), kept while the mode is on
+  if (phTargets[s]) return phTargets[s];
+  const W = V(S.pos['hand_' + s]), E = V(S.pos['hand_end_' + s] || S.pos['middle1_' + s]);
+  const m = handTarget(s, Math.max(W.distanceTo(E) * 4, H * .02)); m.geometry.computeBoundsTree();
+  return (phTargets[s] = m);
+}
+function phDrop() { for (const s of Object.keys(phTargets)) { phTargets[s].geometry.disposeBoundsTree(); phTargets[s].geometry.dispose(); delete phTargets[s]; } }
+function phFrame(s) {   // {across: little finger -> index, palm: where the palm faces} (the fingertips while they are being clicked)
+  const g = posGetter, W = g('hand_' + s); if (!W) return null;
+  const fm = (f) => (S.fmarks && S.fmarks[`${f}_${s}`] ? V(S.fmarks[`${f}_${s}`]) : null);
+  const I = g('index1_' + s) || fm('index'), Pk = g('pinky1_' + s) || g('ring1_' + s) || fm('pinky') || fm('ring');
+  const E = g('middle1_' + s) || g('hand_end_' + s);
+  if (!I || !Pk || !E) return { across: null, palm: palmNormal(s) };
+  const across = I.clone().sub(Pk).normalize(), al = E.clone().sub(W).normalize();
+  const palm = across.clone().cross(al).multiplyScalar(s === 'L' ? -1 : 1);
+  return palm.lengthSq() > 1e-10 ? { across, palm: palm.normalize() } : { across, palm: palmNormal(s) };
+}
+function phBack(s, f, d) {   // from the finger's palm side to its back (its nail), square to its bone d; the thumb's back faces aside
+  const F = phFrame(s); if (!F) return null;
+  const b = f === 'thumb' && F.across ? F.across.clone().multiplyScalar(.8).addScaledVector(F.palm, -.6) : F.palm.clone().negate();
+  b.addScaledVector(d, -b.dot(d));
+  return b.lengthSq() > 1e-10 ? b.normalize() : null;
+}
+function phHits(target, o, dir, maxR) {   // the skin's crossings along a ray, nearest first
+  fray.set(o, dir); fray.far = maxR; const out = [];
+  for (const h of fray.intersectObject(target, false))
+    if (h.distance > 1e-7 * H && (!out.length || h.distance - out[out.length - 1] > 1e-5 * H)) out.push(h.distance);
+  return out;
+}
+function phSpan(target, p, b, maxR) {   // the finger along b through p: lo (palm skin) .. hi (back skin), signed from p
+  const up = phHits(target, p, b, maxR), dn = phHits(target, p, b.clone().negate(), maxR);
+  if (up.length % 2 === 1 && dn.length) return { lo: -dn[0], hi: up[0], inside: true };
+  if (up.length >= 2 && (!dn.length || up[0] <= dn[0])) return { lo: up[0], hi: up[1], inside: false };   // outside: the nearest
+  if (dn.length >= 2) return { lo: -dn[1], hi: -dn[0], inside: false };                                  // finger beside it
+  return null;
+}
+const phKey = (key) => (S.sym ? key.replace(/_R$/, '_L') : key);
+const phOff = (key) => (S.phal && S.phal[phKey(key)]) || 0;
+function phShare(s, f, k) {   // the depth wanted for joint k (0 knuckle .. 2 end joint), share of the thickness from the back
+  const base = PH_SHARE[f === 'thumb' ? 'thumb' : 'other'][k]; if (base == null) return null;
+  return Math.min(.6, Math.max(.12, base + phOff('hand_' + s) + phOff(`${f}_${s}`)));
+}
+const phDir = (P, k) => P[Math.min(k + 1, 3)].clone().sub(P[Math.max(k - 1, 0)]).normalize();   // along the finger at joint k
+const phLen = (P) => P[0].distanceTo(P[1]) + P[1].distanceTo(P[2]) + P[2].distanceTo(P[3]);
+// where a finger's joints go: each moved along its back - palm line to its depth; the tip as far as the end joint (the
+// last phalanx keeps its way). P: the joints to start from (default: the markup's)
+function phPropose(s, f, P, target) {
+  const ids = [1, 2, 3, 4].map((k) => `${f}${k}_${s}`);
+  P = P || ids.map((id) => (S.pos[id] ? V(S.pos[id]) : null)); if (P.some((p) => !p)) return null;
+  target = target || phTarget(s);
+  const maxR = phLen(P) * .7, out = P.map((p) => p.clone());
+  let shift = new V3();
+  for (let k = 0; k < 3; k++) {
+    const share = phShare(s, f, k), b = share == null ? null : phBack(s, f, phDir(P, k));
+    const sp = b ? phSpan(target, P[k], b, maxR) : null;
+    if (!sp) continue;
+    const t = sp.hi - share * (sp.hi - sp.lo);
+    out[k] = P[k].clone().addScaledVector(b, t); shift = b.clone().multiplyScalar(t);
+  }
+  out[3] = P[3].clone().add(shift);
+  return { s, f, ids, pos: out };
+}
+// how the joints sit: depth from the back now, the thickness there, and what is wrong (out of the finger, on the palm
+// half, a knuckle out at the web)
+function phCheck(s, f, P, target) {
+  target = target || phTarget(s); const maxR = phLen(P) * .7, res = [];
+  for (let k = 0; k < 4; k++) {
+    const b = phBack(s, f, k < 3 ? phDir(P, k) : P[3].clone().sub(P[2]).normalize());
+    const sp = b ? phSpan(target, P[k], b, maxR) : null;
+    const thick = sp ? sp.hi - sp.lo : 0;
+    if (k === 3) { res.push({ thick, bad: null }); continue; }
+    if (!sp || !sp.inside) { res.push({ thick, bad: 'out', now: null }); continue; }
+    const now = sp.hi / thick;
+    let bad = now > .5 && !(f === 'thumb' && k === 0) ? 'palm' : null;
+    if (!bad && k === 0 && PH_NEXT[f] && phWeb(s, f, P, b, target)) bad = 'web';
+    res.push({ thick, now, bad });
+  }
+  return res;
+}
+function phWeb(s, f, P, b, target) {   // the skin ends half way to a neighbour's knuckle: a gap, the finger is free there
+  const d = phDir(P, 0);
+  for (const g of PH_NEXT[f]) {
+    const N = posGetter(`${g}1_${s}`); if (!N) continue;
+    const dir = N.clone().sub(P[0]); dir.addScaledVector(d, -dir.dot(d)); dir.addScaledVector(b, -dir.dot(b));
+    const dist = dir.length(); if (dist < 1e-9) continue;
+    const h = phHits(target, P[0], dir.normalize(), dist * 1.2);
+    if (h.length && h[0] < dist * .5) return true;
+  }
+  return false;
+}
+function phRadii(chk) {   // the spheres: as thick as the finger there (the knuckle's no more than the next joint's, a bit over)
+  const r = chk.map((c) => Math.max(c.thick, 0) * .42);
+  const ref = r[1] || r[2] || H * .005;
+  r[0] = Math.min(r[0] || ref, ref * 1.25); r[1] = r[1] || ref; r[2] = r[2] || ref * .85; r[3] = Math.min(r[3] || r[2], r[2]) * .7;
+  return r;
+}
+const phGroup = new THREE.Group(); scene.add(phGroup);
+const phMat = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false, depthWrite: false });
+const PHM = { ok: phMat(0x3fbf6a, .38), bad: phMat(0xe5484d, .55), web: phMat(0xff9f1a, .55), cap: phMat(0x35c2e8, .17), cur: phMat(0xffd31a, .6), mark: phMat(0xffffff, .9) };
+function phClear() { for (const c of [...phGroup.children]) { phGroup.remove(c); if (c.geometry !== sphereGeo) c.geometry.dispose(); } }
+function phDrawChain(P, chk, cur) {   // the joints as spheres, the phalanges as capsules between them
+  const r = phRadii(chk);
+  P.forEach((p, k) => {
+    const m = new THREE.Mesh(sphereGeo, k === cur ? PHM.cur : chk[k].bad === 'web' ? PHM.web : chk[k].bad ? PHM.bad : PHM.ok);
+    m.scale.setScalar(r[k]); m.position.copy(p); m.renderOrder = 1000; phGroup.add(m);
+  });
+  for (let k = 0; k < 3; k++) {
+    const a = P[k], b = P[k + 1], len = a.distanceTo(b); if (len < 1e-9) continue;
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(r[k + 1] * .7, r[k] * .7, len, 18, 1, true), PHM.cap);
+    c.position.copy(a).lerp(b, .5); c.quaternion.setFromUnitVectors(new V3(0, 1, 0), b.clone().sub(a).normalize());
+    c.renderOrder = 999; phGroup.add(c);
+  }
+}
+function phMarks(s, f, P) {   // the human lengths' places for the middle and end joints, as dots on the finger
+  const p = PH_PROP[f === 'thumb' ? 'thumb' : 'other'], sum = p.reduce((a, b) => a + b, 0), out = [];
+  const pts = f === 'thumb' ? P.slice(1) : P;
+  const at = (u) => along(pts, u);
+  if (f === 'thumb') out.push({ k: 2, p: at(p[0] / sum) });
+  else out.push({ k: 1, p: at(p[0] / sum) }, { k: 2, p: at((p[0] + p[1]) / sum) });
+  return out;
+}
+const PH_WHY = { out: '{{js:ed.ph_out}}', palm: '{{js:ed.ph_palm}}', web: '{{js:ed.ph_web}}' };
+const phName = (f) => `${FN[f]}${f === 'pinky' ? '' : '{{js:ed.finger}}'}`;
+const phFmt = (x) => (x == null ? '—' : x.toFixed(2));
+function phSay(pr, chkNow, chkNew) {   // the panel's line for the finger under the mouse
+  const k0 = pr.f === 'thumb' ? 1 : 0, now = chkNow.slice(k0, 3).map((c) => phFmt(c.now)).join(' / ');
+  const want = [0, 1, 2].slice(k0).map((k) => phFmt(phShare(pr.s, pr.f, k))).join(' / ');
+  const why = [...new Set(chkNew.map((c) => c.bad).filter(Boolean))].map((b) => PH_WHY[b]);
+  $('phInfo').textContent = '{{js:ed.ph_info}}'.replace('{0}', phName(pr.f)).replace('{1}', now).replace('{2}', want) + (why.length ? ' ⚠ ' + why.join('; ') : '');
+}
+function phSection(s, f, P, k, chk) {   // the finger's cross-section through joint k, its back up, the bone's point in it
+  const cv = $('phSec'), g = cv.getContext('2d'), W = cv.width, Hc = cv.height;
+  const b = phBack(s, f, phDir(P, Math.min(k, 2))); if (!b || k === 3) { cv.hidden = true; return; }
+  const d = phDir(P, k), x = d.clone().cross(b).normalize(), target = phTarget(s), maxR = phLen(P) * .7;
+  const sb = phSpan(target, P[k], b, maxR), sx = phSpan(target, P[k], x, maxR);
+  if (!sb) { cv.hidden = true; return; }
+  const c = P[k].clone().addScaledVector(b, (sb.hi + sb.lo) / 2).addScaledVector(x, sx ? (sx.hi + sx.lo) / 2 : 0);
+  const ring = [];
+  for (let i = 0; i < 48; i++) {
+    const a = i / 48 * 2 * Math.PI, dir = b.clone().multiplyScalar(Math.cos(a)).addScaledVector(x, Math.sin(a));
+    const h = phHits(target, c, dir, maxR); if (h.length) ring.push([Math.sin(a) * h[0], Math.cos(a) * h[0]]);
+  }
+  const rel = P[k].clone().sub(c), pu = rel.dot(x), pv = rel.dot(b);
+  const R = Math.max(...ring.map(([u, v]) => Math.hypot(u, v)), Math.hypot(pu, pv), 1e-9), sc = (W / 2 - 34) / R;
+  const X = (u) => W / 2 + u * sc, Y = (v) => Hc / 2 - 4 - v * sc;
+  g.clearRect(0, 0, W, Hc); g.lineWidth = 1.5;
+  g.fillStyle = 'rgba(63,143,230,.22)'; g.strokeStyle = 'rgba(160,200,240,.9)';
+  g.beginPath(); ring.forEach(([u, v], i) => (i ? g.lineTo(X(u), Y(v)) : g.moveTo(X(u), Y(v)))); g.closePath(); g.fill(); g.stroke();
+  const share = phShare(s, f, Math.min(k, 2)), half = (sb.hi - sb.lo) / 2;
+  if (share != null) {   // the depth wanted
+    const v = half - share * 2 * half; g.setLineDash([4, 3]); g.strokeStyle = 'rgba(63,191,106,.9)';
+    g.beginPath(); g.moveTo(6, Y(v)); g.lineTo(W - 6, Y(v)); g.stroke(); g.setLineDash([]);
+  }
+  const bad = chk[k] && chk[k].bad;
+  g.fillStyle = bad === 'web' ? '#ff9f1a' : bad ? '#e5484d' : '#ffd31a';
+  g.beginPath(); g.arc(X(pu), Y(pv), 5, 0, 2 * Math.PI); g.fill();
+  g.fillStyle = 'rgba(230,230,230,.85)'; g.font = '11px sans-serif'; g.textAlign = 'center';
+  g.fillText('{{js:ed.ph_back}} ↑', W / 2, 13); g.fillText('{{js:ed.ph_palm_side}} ↓', W / 2, Hc - 22);
+  const metres = H > .3 && H < 3, th = sb.hi - sb.lo;
+  g.fillText('{{js:ed.ph_sec}}'.replace('{0}', phFmt(chk[k] && chk[k].now)).replace('{1}', metres ? (th * 1000).toFixed(1) + ' {{js:ed.ph_mm}}' : th.toPrecision(3)), W / 2, Hc - 5);
+  cv.hidden = false;
+}
+function phNdc(ev) { const rc = canvas.getBoundingClientRect(); return new THREE.Vector2(((ev.clientX - rc.left) / rc.width) * 2 - 1, -((ev.clientY - rc.top) / rc.height) * 2 + 1); }
+function phFingers() {   // [side, finger, joints] of every finger in the markup (only the left with symmetry)
+  const out = [];
+  for (const s of SIDES) for (const f of FINGERS) {
+    const P = [1, 2, 3, 4].map((k) => (S.pos[`${f}${k}_${s}`] ? V(S.pos[`${f}${k}_${s}`]) : null));
+    if (!P.some((p) => !p)) out.push([s, f, P]);
+  }
+  return out;
+}
+function phPickJoint(ev) {   // the finger joint within reach of the mouse on the screen (the nearest to the eye: fingers
+  const rc = canvas.getBoundingClientRect(); let best = null, bz = Infinity;   // overlap seen from the side)
+  for (const [s, f, P] of phFingers()) P.forEach((p, k) => {
+    const q = p.clone().project(camera), x = (q.x + 1) / 2 * rc.width + rc.left, y = (1 - q.y) / 2 * rc.height + rc.top;
+    if (Math.hypot(ev.clientX - x, ev.clientY - y) < 11 && q.z < bz) { bz = q.z; best = { s, f, k, id: `${f}${k + 1}_${s}`, P }; }
+  });
+  return best;
+}
+function phPickFinger(n) {   // the finger under the mouse: the skin hit, then the nearest finger's bones
+  ray.setFromCamera(n, camera);
+  const h = ray.intersectObjects(meshes, false)[0]; if (!h) return null;
+  let best = null, bd = Infinity;
+  for (const [s, f, P] of phFingers()) {
+    for (let k = 0; k < 3; k++) {
+      const seg = new THREE.Line3(P[k], P[k + 1]), q = seg.closestPointToPoint(h.point, true, new V3()), d = q.distanceTo(h.point);
+      if (d < bd) { bd = d; best = { s, f, P, k: h.point.distanceTo(P[k]) < h.point.distanceTo(P[k + 1]) ? k : k + 1 }; }
+    }
+  }
+  return best && bd < phLen(best.P) * .3 ? best : null;
+}
+function phShow(s, f, P, cur, sectionK) {   // a finger's proposal drawn, its line in the panel, the section at a joint
+  const pr = phPropose(s, f, P); if (!pr) return null;
+  const chkNew = phCheck(s, f, pr.pos), chkNow = phCheck(s, f, P);
+  phClear(); phDrawChain(pr.pos, chkNew, cur);
+  phSay(pr, chkNow, chkNew);
+  if (sectionK != null) phSection(s, f, P, sectionK, chkNow);
+  return pr;
+}
+function phMove(ev) {
+  if (fingerMode) { phGhostTip(phNdc(ev)); return; }
+  if (!phalMode) return;
+  if (phalMode.drag) { phDragTo(phNdc(ev)); return; }
+  const j = phPickJoint(ev);
+  phalMode.joint = j;
+  if (j) {
+    phalMode.hover = phShow(j.s, j.f, j.P, j.k, Math.min(j.k, 2)); phalMode.finger = [j.s, j.f];
+    canvas.style.cursor = 'grab';
+  } else {
+    canvas.style.cursor = '';
+    const fp = phPickFinger(phNdc(ev));
+    if (!fp) { phalMode.hover = null; phClear(); $('phSec').hidden = true; return; }
+    phalMode.hover = phShow(fp.s, fp.f, fp.P, null, Math.min(fp.k, 2)); phalMode.finger = [fp.s, fp.f];
+  }
+  phUi();
+}
+function phGhostTip(n) {   // clicking the fingertips: where this finger's joints would go if the tip were here
+  if (!fingerMode || !fingerMode.cur || fingerMode.cur.endsWith('_base')) return;
+  phClear();
+  const T = hitAlongView(n); if (!T) return;
+  const s = fingerMode.side, f = fingerMode.cur.split('_')[0], W = V(S.pos['hand_' + s]);
+  const target = phTarget(s);
+  let P = fingerChain(s, f, T, S.fmarks[`${f}_${s}_base`], W, target);
+  if ($('phAuto').checked) P = phPropose(s, f, P, target).pos;
+  phDrawChain(P, phCheck(s, f, P, target), null);
+}
+function phClick() {   // a click on a finger puts its joints where the spheres show
+  const pr = phalMode && phalMode.hover; if (!pr || phalMode.joint) return;
+  pushUndo(); pr.ids.forEach((id, k) => setPos(id, pr.pos[k]));
+  $('hint').hidden = false; phalMode.msg = '{{js:ed.ph_accepted}}'.replace('{0}', phName(pr.f));
+  phalMode.hover = phShow(pr.s, pr.f, pr.ids.map((id) => V(S.pos[id])), null, 1);
+  draw(); refreshHint(); sync();
+}
+function phDragTo(n) {   // the joint along its finger only (between its neighbours), its depth put again; pulled to the human lengths
+  const D = phalMode.drag, P = D.P, k = D.k, s = D.s, f = D.f;
+  ray.setFromCamera(n, camera);
+  const W = V(S.pos['hand_' + s]);
+  const prev = k === 0 ? W : P[k - 1], next = k === 3 ? P[3].clone().add(P[3].clone().sub(P[2]).multiplyScalar(.4)) : P[k + 1];
+  const a = prev.clone().lerp(P[k], .12), c = P[k].clone().lerp(next, .88);
+  let best = null, bd = Infinity;
+  for (const [u, v] of [[a, P[k]], [P[k], c]]) {
+    const q = new V3(), dd = ray.ray.distanceSqToSegment(u, v, null, q); if (dd < bd) { bd = dd; best = q; }
+  }
+  const len = phLen(P);
+  const mk = phMarks(s, f, P).find((m) => m.k === k);
+  phalMode.snapped = !!(mk && best.distanceTo(mk.p) < len * .045);
+  if (phalMode.snapped) best = mk.p.clone();
+  const share = phShare(s, f, Math.min(k, 2)), b = phBack(s, f, next.clone().sub(prev).normalize());
+  let p = best;
+  if (k < 3 && share != null && b) {
+    const sp = phSpan(phTarget(s), best, b, len * .7);
+    if (sp) p = best.clone().addScaledVector(b, sp.hi - share * (sp.hi - sp.lo));
+  }
+  moveJoint(D.id, p);
+  const Pn = [1, 2, 3, 4].map((kk) => V(S.pos[`${f}${kk}_${s}`]));
+  draw();
+  const chk = phCheck(s, f, Pn);
+  phClear(); phDrawChain(Pn, chk, k);
+  for (const m of phMarks(s, f, D.P)) {   // the human lengths' places
+    const o = new THREE.Mesh(sphereGeo, PHM.mark); o.scale.setScalar(phRadii(chk)[2] * .22); o.position.copy(m.p); o.renderOrder = 1001; phGroup.add(o);
+  }
+  phSection(s, f, Pn, k, chk);
+  phSay({ s, f }, chk, chk);
+}
+canvas.addEventListener('pointerdown', (e) => {   // a finger joint grabbed in «Фаланги»: it moves along its finger
+  if (!phalMode || poseOn || e.button !== 0 || !phalMode.joint) return;
+  e.stopImmediatePropagation(); orbit.enabled = false; canvas.setPointerCapture(e.pointerId);
+  const j = phalMode.joint;
+  phalMode.drag = { ...j, start: snap() }; canvas.style.cursor = 'grabbing';
+}, true);
+addEventListener('pointerup', () => {
+  if (!phalMode || !phalMode.drag) return;
+  const D = phalMode.drag; phalMode.drag = null; orbit.enabled = true; canvas.style.cursor = '';
+  if (snap() !== D.start) { undoStack.push(D.start); if (undoStack.length > UNDO_MAX) undoStack.shift(); redoStack.length = 0; }
+  refreshAll(); sync();
+});
+let phPending = null;
+canvas.addEventListener('pointermove', (e) => {
+  if (poseOn || !(phalMode || fingerMode)) return;
+  if (phPending) { phPending = e; return; }
+  phPending = e;
+  requestAnimationFrame(() => { const ev = phPending; phPending = null; phMove(ev); });
+});
+function phUi() {   // the panel's sliders: the hand's and the finger's under the mouse
+  if (!phalMode) return;
+  const s = phalMode.finger ? phalMode.finger[0] : phalMode.side || 'L';
+  $('phHand').value = phOff('hand_' + s);
+  const f = phalMode.finger && phalMode.finger[1];
+  $('phFinger').disabled = !f; $('phFinger').value = f ? phOff(`${f}_${s}`) : 0;
+  $('phFingerName').textContent = f ? '{{js:ed.ph_finger_named}}'.replace('{0}', phName(f)) : '{{js:ed.ph_finger}}';
+}
+function phView(s) {   // the hand from the index finger's side, its back up: a joint's depth shows in the picture's height
+  const F = phFrame(s), W = V(S.pos['hand_' + s]); if (!F || !F.across) { handView(s); return; }
+  const tips = FINGERS.map((f) => S.pos[`${f}4_${s}`]).filter(Boolean).map(V);
+  const far = tips.reduce((a, t) => (t.distanceTo(W) > a.distanceTo(W) ? t : a), V(S.pos['hand_end_' + s] || S.pos['hand_' + s]));
+  const c = W.clone().lerp(far, .5), len = W.distanceTo(far) * .85;
+  camera.position.copy(c).addScaledVector(F.across, H * 4); camera.up.copy(F.palm).negate();
+  orbit.target.copy(c); camera.lookAt(c); camera.zoom = (H * 1.2) / len;
+  camera.updateProjectionMatrix(); orbit.update(); view = 'free'; refreshAll();
+}
+function phApply(s, f) { const pr = phPropose(s, f); if (pr) pr.ids.forEach((id, k) => setPos(id, pr.pos[k])); }
+function phExit() {
+  if (!phalMode) return;
+  const x0 = phalMode.xray0; phalMode = null; phClear(); phDrop(); $('phSec').hidden = true; canvas.style.cursor = '';
+  if (!x0) setXray(false); refreshAll();
+}
+$('fPhal').onclick = () => {
+  if (phalMode) { phExit(); return; }
+  if (S.phase !== 'edit' || !phFingers().length) { $('hint').hidden = false; $('hint').textContent = '{{js:ed.ph_none}}'; return; }
+  const s = selected && selected.endsWith('_R') && !S.sym ? 'R' : 'L';
+  select(null); phalMode = { side: s, xray0: xray, finger: null };
+  if (!xray) setXray(true);
+  phView(s); refreshAll(); phUi();
+};
+let phPull = false;
+for (const id of ['phHand', 'phFinger']) {
+  $(id).addEventListener('input', () => {
+    if (!phalMode) return;
+    const s = phalMode.finger ? phalMode.finger[0] : phalMode.side || 'L', f = phalMode.finger && phalMode.finger[1];
+    const key = id === 'phHand' ? 'hand_' + s : f ? `${f}_${s}` : null; if (!key) return;
+    if (!phPull) { pushUndo(); phPull = true; }
+    S.phal = { ...(S.phal || {}), [phKey(key)]: +$(id).value };
+    for (const g of id === 'phHand' ? FINGERS : [f]) phApply(s, g);
+    draw();
+    if (f) phalMode.hover = phShow(s, f, [1, 2, 3, 4].map((k) => V(S.pos[`${f}${k}_${s}`])), null, 1);
+  });
+  $(id).addEventListener('change', () => { phPull = false; refreshAll(); sync(); });
+}
+$('phAll').onclick = () => {
+  if (!phalMode) return;
+  pushUndo(); for (const s of S.sym ? ['L'] : SIDES) for (const f of FINGERS) phApply(s, f);
+  phalMode.msg = '{{js:ed.ph_all_done}}'; phClear(); draw(); refreshAll(); sync();
+};
+window.sf3dPhal = {   // (for the tests: where a joint is on the screen, the markup's joints and depths)
+  at(id) { const q = V(S.pos[id]).project(camera), rc = canvas.getBoundingClientRect(); return [(q.x + 1) / 2 * rc.width + rc.left, (1 - q.y) / 2 * rc.height + rc.top]; },
+  state() { return { pos: S.pos, phal: S.phal, mode: !!phalMode }; },
+  check(s, f) { const P = [1, 2, 3, 4].map((k) => V(S.pos[`${f}${k}_${s}`])); return phCheck(s, f, P).map((c) => ({ now: c.now, bad: c.bad, thick: c.thick })); },
+};
 $('fStart').onclick = () => {
-  S.fmarks = {};
+  phExit(); S.fmarks = {};
   startFingers('L');
 };
 $('fClear').onclick = () => {
@@ -2016,6 +2396,7 @@ canvas.addEventListener('pointerup', (e) => {
   down = null; const rc = canvas.getBoundingClientRect();
   ndc.set(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
   if (fingerMode) { placeFinger(ndc.clone()); return; }
+  if (phalMode) { phClick(); return; }
   if (faceMode) { placeFace(ndc.clone()); return; }
   if (ovalMode) return;
   if (S.phase === 'place') {
@@ -2043,7 +2424,7 @@ addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.code === 'KeyY')) return;   // (undoKeys: undoRun)
   else if (k === 'g' || k === 'п') { tc.setMode('translate'); refreshFields(); }
   else if (k === 'r' || k === 'к') { tc.setMode('rotate'); refreshFields(); }
-  else if (e.key === 'Escape') { if (ovalMode) $('ovalBtn').onclick(); else select(null); }
+  else if (e.key === 'Escape') { if (ovalMode) $('ovalBtn').onclick(); else if (phalMode) phExit(); else select(null); }
   else if (e.key === '1') setView('front'); else if (e.key === '3') setView('side');
   else if (k === 'f' || k === 'а') setView('fit');
   else if ((k === 'h' || k === 'р') && S.phase === 'edit') $('vHand').onclick();
@@ -5737,7 +6118,7 @@ addEventListener('keydown', (e) => {   // G / R / S like the joints
     gltf.scene.traverse((o) => { if (o.isMesh) { meshes.push(o); o.geometry.computeBoundsTree(); for (const mt of [].concat(o.material)) mt.side = THREE.DoubleSide; } });
     if (DATA.state && DATA.state.joints) {
       Object.assign(S, { phase: 'edit', yaw: DATA.state.yaw || 0, sym: DATA.state.sym !== false, face_sym: DATA.state.face_sym !== false, marks: DATA.state.marks || {},
-                         pos: DATA.state.joints, rot: DATA.state.rot || {}, bend: DATA.state.bend || {}, twist: DATA.state.twist || {}, fist: DATA.state.fist || {}, fistPose: DATA.state.fistPose || {}, fmarks: DATA.state.fmarks || {}, face: DATA.state.face || {} });
+                         pos: DATA.state.joints, rot: DATA.state.rot || {}, bend: DATA.state.bend || {}, twist: DATA.state.twist || {}, fist: DATA.state.fist || {}, fistPose: DATA.state.fistPose || {}, fmarks: DATA.state.fmarks || {}, face: DATA.state.face || {}, phal: DATA.state.phal || {} });
       cx = DATA.state.center_x || 0;
     }
     applyYaw(); $('msg').hidden = true; MARKUP0 = markupNow();

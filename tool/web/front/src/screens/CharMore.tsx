@@ -1,4 +1,5 @@
-// Character → Weights (Robust Weight Transfer: the armpits' weights redone locally, a new model beside the old one)
+// Character → Weights (Robust Weight Transfer: the armpits' weights redone locally, a new model beside the old one;
+// «Fingers by phalanx»: the finger skin of a built skeleton laid out by phalanx in place, the old model kept)
 // and Character → To the game (the Godot fitting room with every piece and clip).
 import { useEffect, useState } from 'react';
 import { Button, Group, ScrollArea, SegmentedControl, Slider, Stack, Text, TextInput } from '@mantine/core';
@@ -21,9 +22,16 @@ export function CharWeights({ creature = false }: { creature?: boolean }) {
   const [strength, setStrength] = useState(1);
   const [size, setSize] = useState(1);
   const [result, setResult] = useState<{ model: string; files: string[] } | null>(null);
+  const [fwLog, setFwLog] = useState('');
+  const [seen, setSeen] = useState(0);   // (the model shown again after its fingers were reweighted)
   const running = useStore(live, (s) => Object.values(s.tasks).some((x) => x.kind === 'char' && x.meta?.char === id && (x.status === 'running' || x.status === 'queued')));
-  useEffect(() => { setResult(null); }, [id]);
+  useEffect(() => { setResult(null); setFwLog(''); }, [id]);
   useEffect(() => onTaskFinished((tk) => {
+    if (tk.kind === 'char' && tk.meta?.char === id && tk.meta?.what === 'fingers') {
+      if (tk.status === 'done') { setFwLog(tk.result?.log || ''); setResult(null); setSeen(Date.now()); }
+      if (tk.status === 'error') notifications.show({ color: 'rust', title: tk.title, message: tk.error || '' });
+      return;
+    }
     if (tk.kind !== 'char' || tk.meta?.char !== id || tk.meta?.what !== 'weights') return;
     if (tk.status === 'done' && tk.result?.model) setResult(tk.result);
     if (tk.status === 'error') notifications.show({ color: 'rust', title: tk.title, message: tk.error || '' });
@@ -32,9 +40,21 @@ export function CharWeights({ creature = false }: { creature?: boolean }) {
   const go = () => post('/api/char/weights', { id, mesh, group: region === 'group' ? group : '', strength, size });
   return (
     <div className="work two">
-      <div className="stage"><Viewer3D url={result ? fileUrl(result.model, Date.now()) : cur?.rigged ? fileUrl(cur.rigged) : null} empty={t('web.ov_no_model')} person /></div>
+      <div className="stage"><Viewer3D url={result ? fileUrl(result.model, Date.now()) : cur?.rigged ? fileUrl(cur.rigged, seen || undefined) : null} empty={t('web.ov_no_model')} person /></div>
       <ScrollArea className="panel">
         <Stack gap="sm" p="sm">
+          {!creature && <>
+            <div className="panel-title">{t('web.fw_title')}</div>
+            <div className="field-note">{t('web.fw_note')}</div>
+            <Group grow>
+              <Button onClick={() => post('/api/char/finger_weights', { id })} disabled={running || !cur?.rigged}>{t('web.fw_go')}</Button>
+              <Button variant="default" disabled={running} onClick={async () => {
+                const r = await post<{ ok: boolean; log: string }>('/api/char/finger_weights_undo', { id });
+                setFwLog(r.log); if (r.ok) setSeen(Date.now());
+              }}>{t('web.fw_undo')}</Button>
+            </Group>
+            {fwLog && <div className="field-note" style={{ whiteSpace: 'pre-line' }}>{fwLog}</div>}
+          </>}
           <div className="panel-title">{t('web.step_weights')}</div>
           <div className="field-note">{t('rwt.smooths_the_armpit_weights_locally')}</div>
           <div className="field-note">{t('rwt.when_the_arms_are_raised_the')}</div>

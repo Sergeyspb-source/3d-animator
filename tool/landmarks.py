@@ -1313,6 +1313,24 @@ def _face_steps(model: Path, work: Path, landmarks: dict, naming, cfg, mouth, ey
     return model, images_extra
 
 
+def finger_weights(model: Path, landmarks: dict):
+    """The fingers' skin by phalanx (finger_weights.py: each phalanx on its own bone, a narrow band at each joint - not
+    the heat weights smoothed over the whole body, which bend a finger like a hose), in the built model itself.
+    Generator of log lines; nothing when the markup has no fingers (or its «phal» says weights: false)."""
+    if not any(re.match(r"^(thumb|index|middle|ring|pinky)1_[LR]$", k) for k in landmarks.get("joints") or {}):
+        return
+    if (landmarks.get("phal") or {}).get("weights") is False:
+        return
+    try:
+        import finger_weights as FW
+        rep = FW.reweight(model, joints=landmarks.get("joints"))
+    except Exception as e:  # noqa: BLE001 - the skeleton is built; the heat weights stay
+        yield _t("lm.finger_weights_failed", e)
+        return
+    if rep:
+        yield _t("lm.finger_weights_done", sum(1 for k in rep if k in ("L", "R")), rep.get("vertices", 0))
+
+
 def build(src: Path, landmarks: dict, naming, cfg, weld=True, mouth=True, eyes=True, kit="", face_topo=False, smooth=1,
           eye_colour=True):
     """Generator of log lines; the last item is a dict with the result paths."""
@@ -1354,6 +1372,7 @@ def build(src: Path, landmarks: dict, naming, cfg, weld=True, mouth=True, eyes=T
             yield _t("lm.no_seams_between_parts")
     model, images_extra = yield from _face_steps(model, work, landmarks, naming, cfg, mouth, eyes, kit, face_topo, smooth,
                                                  eye_colour)
+    yield from finger_weights(model, landmarks)
     final.parent.mkdir(parents=True, exist_ok=True)
     final.write_bytes(model.read_bytes())
     try:   # the expressions corrected by hand before: on the new model again, their points found by place

@@ -261,6 +261,56 @@ def fist_undo(value: str) -> bool:
     return bool(rigged and HP.undo_fist(rigged))
 
 
+def finger_weights_task(value: str):
+    """«Перевесить пальцы»: a built skeleton's finger skin by phalanx (finger_weights.py), the markup's skeleton or the
+    auto-rigger's, in place; the model as it was kept first in <name>_backup/ (the newest copy is what «Вернуть
+    прежние веса» puts back)."""
+    def run(task):
+        import shutil
+        import finger_weights as FW
+        rigged = (UI._char_files(value) or {}).get("rigged")
+        if not rigged or not LM.is_rig(rigged):
+            raise ValueError(_t("lm.rig_pose_needs_a_skeleton"))
+        rigged = Path(rigged)
+        tmp = rigged.with_name(rigged.stem + ".fingers.tmp")
+        try:
+            rep = FW.reweight(rigged, tmp)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
+        if not rep:
+            tmp.unlink(missing_ok=True)
+            raise ValueError(_t("lm.finger_weights_none"))
+        bak = rigged.parent / f"{LM._stem(rigged)}_backup"
+        bak.mkdir(exist_ok=True)
+        keep = bak / f"{rigged.stem}.fingers_{datetime.now():%Y%m%d_%H%M%S}.glb"
+        shutil.copy2(rigged, keep)
+        tmp.replace(rigged)
+        sides = [k for k in rep if k in ("L", "R")]
+        lines = [_t("lm.finger_weights_done", len(sides), rep.get("vertices", 0)), _t("lm.finger_weights_kept", keep.name)]
+        for sd in sides:
+            lines.append(sd + ": " + ", ".join(f"{f} {v['vertices']}" for f, v in rep[sd].items()))
+        task.set_lines(lines)
+        return {"log": "\n".join(lines), "model": rigged.as_posix(), "backup": keep.as_posix()}
+    return run
+
+
+def finger_weights_undo(value: str) -> dict:
+    """The newest copy «Перевесить пальцы» kept, put back (and taken out of the backup folder)."""
+    import shutil
+    rigged = (UI._char_files(value) or {}).get("rigged")
+    if not rigged:
+        return {"ok": False, "log": _t("lm.rig_pose_needs_a_skeleton")}
+    rigged = Path(rigged)
+    bak = rigged.parent / f"{LM._stem(rigged)}_backup"
+    kept = sorted(bak.glob(f"{rigged.stem}.fingers_*.glb")) if bak.is_dir() else []
+    if not kept:
+        return {"ok": False, "log": _t("lm.finger_weights_no_backup")}
+    shutil.copy2(kept[-1], rigged)
+    kept[-1].unlink()
+    return {"ok": True, "log": _t("lm.finger_weights_undone", kept[-1].name), "model": rigged.as_posix()}
+
+
 def bones_page(value: str) -> str:
     rigged = (UI._char_files(value) or {}).get("rigged")
     if not rigged or not LM.is_rig(rigged):

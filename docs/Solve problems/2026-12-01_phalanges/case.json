@@ -1,0 +1,199 @@
+{
+ "id": "2026-12-01_phalanges",
+ "title_ru": "Почему кулак гоблина гнулся дугой, а не костяшками?",
+ "title_en": "Why did the goblin's fist bend like a hose instead of at its knuckles?",
+ "hook_ru": "Кожа каждой фаланги держалась сразу за три кости, а кость шла точно посередине пальца — как в шланге.",
+ "status": "solved",
+ "date": "2026-12-01",
+ "sessions": [
+  {
+   "name": "«Фаланги» (по заданию «Правки проекта»)",
+   "id": null
+  }
+ ],
+ "commits": [],
+ "tags": [
+  "hands",
+  "fingers",
+  "weights",
+  "markup",
+  "skinning",
+  "godot",
+  "unirig"
+ ],
+ "video": {
+  "potential": 4,
+  "why_ru": "Наглядная разница дуга/костяшки, понятная анатомия (сустав на трети толщины от тыла), красивые цветные веса.",
+  "wow_moment_ru": "Один и тот же палец рядом: плавная дуга-шланг и квадратные костяшки.",
+  "length_seconds": 50,
+  "thumbnail": {
+   "image": "src/rebuilt_lm_index_thumb.png",
+   "text_ru": "ШЛАНГ → КОСТЯШКИ"
+  }
+ },
+ "numbers": [
+  {
+   "what_ru": "Глубина суставов пальцев от тыла",
+   "before": 0.53,
+   "after": 0.36,
+   "unit_ru": "доли толщины пальца",
+   "better": "lower",
+   "measured_on": "finger_weights.py depth, goblin_hero_2 ручной скелет",
+   "run": null,
+   "note_ru": "до 0,50–0,56, после 0,32–0,41 (цель 0,33 / 0,40 / 0,36)"
+  },
+  {
+   "what_ru": "Ширина перехода весов у среднего сустава",
+   "before": 18,
+   "after": 6,
+   "unit_ru": "мм",
+   "better": "lower",
+   "measured_on": "finger_weights.py profile, 10→90 % доли следующей кости",
+   "run": null,
+   "note_ru": "до 13–22 мм (≈ фаланга), после 5–6 мм; UniRig 18–22 → 5–6"
+  },
+  {
+   "what_ru": "Проседание внешней стороны среднего сустава на сгибе 100°",
+   "before": 2.0,
+   "after": 0.25,
+   "unit_ru": "мм",
+   "better": "lower",
+   "measured_on": "finger_weights.py bend (линейная деформация, как в Godot)",
+   "run": null,
+   "note_ru": "до 1,5–2,2 мм, только веса 0,4–0,6, веса + суставы 0,13–0,37"
+  },
+  {
+   "what_ru": "Кнопка «Перевесить пальцы» на гоблине",
+   "before": null,
+   "after": 2,
+   "unit_ru": "секунды",
+   "better": "lower",
+   "measured_on": "процессор ноутбука, 14 705 вершин",
+   "run": "repeat",
+   "note_ru": ""
+  }
+ ],
+ "media": [
+  {
+   "file": "img/01_finger_bend.jpg",
+   "clean": "src/rebuilt_lm_index_thumb.png",
+   "kind": "render",
+   "role": "before_after",
+   "pair": "finger",
+   "caption_ru": "Согнутый указательный: дуга, только веса, суставы к тылу + веса."
+  },
+  {
+   "file": "img/02_weights.jpg",
+   "clean": "src/phal_lm_w_thumb.png",
+   "kind": "render",
+   "role": "problem",
+   "pair": "weights",
+   "caption_ru": "Цвет кожи по кости: размазанные веса Blender и веса по фалангам."
+  },
+  {
+   "file": "img/03_fists.jpg",
+   "clean": "src/rebuilt_lm_tight_back.png",
+   "kind": "render",
+   "role": "result",
+   "pair": "fist",
+   "caption_ru": "Плотный кулак: рулон со складками и кулак с костяшками."
+  },
+  {
+   "file": "img/04_editor.jpg",
+   "clean": null,
+   "kind": "ui",
+   "role": "how",
+   "pair": null,
+   "caption_ru": "Режим «Фаланги»: сферы будущих суставов и срез пальца с точкой кости."
+  },
+  {
+   "file": "img/05_godot_sword.jpg",
+   "clean": null,
+   "kind": "screenshot",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Меч в кулаке в примерочной Godot: как было, после, кулак с видео."
+  },
+  {
+   "file": "img/06_app_button.jpg",
+   "clean": null,
+   "kind": "ui",
+   "role": "how",
+   "pair": null,
+   "caption_ru": "«Персонаж → Веса → Перевесить пальцы»."
+  }
+ ],
+ "models": [
+  {
+   "role": "after",
+   "path": "work/phalanges/posed/rebuilt_lm_tight.glb",
+   "label_ru": "Гоблин: суставы к тылу + веса по фалангам, плотный кулак",
+   "height_m": 0.95,
+   "front_yaw_deg": 0,
+   "quirks_ru": "поза записана прямо в суставы GLB"
+  },
+  {
+   "role": "before",
+   "path": "work/phalanges/posed/before_lm_tight.glb",
+   "label_ru": "Гоблин как был, плотный кулак",
+   "height_m": 0.95,
+   "front_yaw_deg": 0,
+   "quirks_ru": ""
+  }
+ ],
+ "beats": [
+  {
+   "n": 1,
+   "seconds": 8,
+   "say_ru": "Почему кулак гоблина был похож на свёрнутый шланг?",
+   "sub_ru": "кулак-рулон",
+   "show": [
+    "img/03_fists.jpg"
+   ]
+  },
+  {
+   "n": 2,
+   "seconds": 12,
+   "say_ru": "Кожа каждой фаланги держалась сразу за две-три кости, а кость шла посередине пальца.",
+   "sub_ru": "переход на всю фалангу",
+   "show": [
+    "img/02_weights.jpg"
+   ]
+  },
+  {
+   "n": 3,
+   "seconds": 12,
+   "say_ru": "У живого пальца сустав на трети толщины от тыла. Редактор теперь ставит его туда: навёл, щёлкнул.",
+   "sub_ru": "0,53 → 0,36 от тыла",
+   "show": [
+    "img/04_editor.jpg"
+   ]
+  },
+  {
+   "n": 4,
+   "seconds": 10,
+   "say_ru": "Веса переписаны по фалангам — и палец складывается на суставах.",
+   "sub_ru": "18 мм → 6 мм",
+   "show": [
+    "img/01_finger_bend.jpg"
+   ]
+  },
+  {
+   "n": 5,
+   "seconds": 8,
+   "say_ru": "И гоблин держит меч кулаком с костяшками.",
+   "sub_ru": "Godot",
+   "show": [
+    "img/05_godot_sword.jpg"
+   ]
+  }
+ ],
+ "reproduce_in_app": [
+  "Персонаж → Скелет → По ориентирам → Пальцы и лицо → Фаланги → Все пальцы → Собрать скелет",
+  "Персонаж → Веса → Перевесить пальцы (готовый скелет, в т.ч. UniRig)"
+ ],
+ "regenerate": [
+  "D:\\conda\\envs\\sf3d\\python.exe tool\\finger_weights.py apply <rigged.glb> [<out.glb>]",
+  "D:\\conda\\envs\\sf3d\\python.exe tool\\finger_weights.py profile|bend|depth <rigged.glb> --side L"
+ ]
+}
