@@ -17,7 +17,8 @@ tripo_get_model_export instead, free on Max) -> this script. Signed download lin
 once anyway (a URL argument is fetched here, into the work folder's own download/ folder; the link itself is never
 written anywhere). Tripo's GLB is packed (EXT_meshopt_compression, quantized attributes): tool/glb_plain.mjs unpacks
 it first (node + meshoptimizer from the web page's node_modules). Multi-view models face +X: turned by -90 deg.
-A model made without texture has no UVs: «Improve» cannot paint it (order it with texture for that path).
+A model made without texture has no UVs: it gets one Smart-UV unwrap with a flat picture (blender_draft_unwrap.py,
+the same step as Pixal3D's bare shape), so «Improve» paints the views into it (--no-unwrap keeps it bare).
 
 Where things go (export_dir / work_dir from tool/config.json, or SF3D_EXPORT_DIR / SF3D_WORK_DIR - the test bench):
   <work_dir>/tripo/<category>/<name>/  tripo_raw.glb (as delivered), tripo_plain.glb, view_<v>.png (cut pictures for
@@ -119,6 +120,25 @@ def plain(src: Path, dst: Path) -> dict:
     return {"packed": True, "extensions": sorted(used), **json.loads(line[len("GLB_PLAIN "):])}
 
 
+def mesh_info(path: Path) -> dict:
+    """triangles and whether every primitive has UVs (glTF JSON only)"""
+    j = glb_json(path)
+    prims = [p for m in j.get("meshes", []) for p in m.get("primitives", [])]
+    tris = sum(j["accessors"][p["indices"]]["count"] // 3 for p in prims if "indices" in p)
+    return {"triangles": tris, "uv": bool(prims) and all("TEXCOORD_0" in p.get("attributes", {}) for p in prims)}
+
+
+def unwrap(src: Path, dst: Path, faces: int, cfg: dict) -> None:
+    """a bare mesh (Tripo without texture) -> Smart-UV unwrap + a flat base-colour / metal-roughness picture, its
+    face count kept (blender_draft_unwrap.py: the Pixal3D engine's step 7)"""
+    r = subprocess.run([cfg["blender_exe"], "-b", "-noaudio", "-t", "6", "--python-exit-code", "1", "-P",
+                        str(ROOT / "blender_draft_unwrap.py"), "--", str(src), str(dst), f"faces={int(faces)}"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
+                       creationflags=NO_WINDOW)
+    if r.returncode or not dst.exists():
+        raise SystemExit("unwrap failed: " + (r.stdout + r.stderr)[-500:])
+
+
 def cut_views(views: dict, work: Path) -> dict:
     """the pictures Tripo was given -> work/view_<v>.png with the background cut, the same way as the Pixal3D engine
     (alpha kept / one flat colour / rembg u2net for the whole set), so «Improve» lays them over the model"""
@@ -155,6 +175,7 @@ def main(argv=None):
     ap.add_argument("--collision", choices=["none", "convex", "simplified"])
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--no-preview", action="store_true")
+    ap.add_argument("--no-unwrap", action="store_true", help="leave a model without UVs bare")
     ap.add_argument("--release", action="store_true", help="straight into export_dir (only when the user said so)")
     a = ap.parse_args(argv)
 
@@ -184,6 +205,13 @@ def main(argv=None):
         shutil.copy2(src, raw)
     flat = work / "tripo_plain.glb"
     unpack = plain(raw, flat)
+    mi = mesh_info(flat)
+    unpack["triangles"] = mi["triangles"]
+    if not mi["uv"] and not a.no_unwrap:
+        uv = work / "tripo_uv.glb"
+        unwrap(flat, uv, mi["triangles"], cfg)
+        unpack["unwrapped"] = True
+        flat = uv
 
     views = {}
     for spec in a.view:

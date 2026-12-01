@@ -6,54 +6,377 @@
   "status": "solved",
   "date": "2026-11-30",
   "sessions": [
-    {"name": "Tripo через MCP", "id": "запущена из local_e34b3455"},
-    {"name": "Правки проекта (координатор)", "id": "local_e34b3455"}
+    {
+      "name": "Tripo через MCP",
+      "id": "запущена из local_e34b3455"
+    },
+    {
+      "name": "Правки проекта (координатор)",
+      "id": "local_e34b3455"
+    }
   ],
-  "commits": ["016c4ee"],
-  "tags": ["tripo", "mcp", "pixal3d", "trellis", "hunyuan", "geometry", "rig", "comparison"],
+  "commits": [
+    "016c4ee"
+  ],
+  "tags": [
+    "tripo",
+    "mcp",
+    "pixal3d",
+    "trellis",
+    "hunyuan",
+    "geometry",
+    "rig",
+    "comparison"
+  ],
   "video": {
     "potential": 4,
     "why_ru": "Понятное сравнение «облако против своего», наглядные лица (у Pixal3D смазано, у Tripo как на рисунке), 40 секунд против 7 минут, честная ошибка со щелчком локтя.",
     "wow_moment_ru": "Четыре гоблина в ряд: рисунок, Tripo H, Tripo P, Pixal3D — и наезд камеры на лица.",
-    "length_seconds": 80,
-    "thumbnail": {"image": "src/armor_tripo_h31_tex_tex_q34.png", "text_ru": "40 СЕКУНД ПРОТИВ 7 МИНУТ"}
+    "length_seconds": 95,
+    "thumbnail": {
+      "image": "src/armor_tripo_h31_tex_tex_q34.png",
+      "text_ru": "40 СЕКУНД ПРОТИВ 7 МИНУТ"
+    }
   },
   "numbers": [
-    {"what_ru": "Силуэт спереди, среднее по трём персонажам (Pixal3D → Tripo H3.1)", "before": 0.88, "after": 0.89, "unit_ru": "IoU", "better": "higher", "measured_on": "рендер меша тем же ракурсом, что рисунок", "run": null, "note_ru": "Tripo P2.0 0,91, Hunyuan 0,86, TRELLIS.2 0,87"},
-    {"what_ru": "Силуэт сбоку, среднее (Pixal3D → Tripo H3.1)", "before": 0.86, "after": 0.84, "unit_ru": "IoU", "better": "higher", "measured_on": "рендер меша тем же ракурсом, что рисунок", "run": null, "note_ru": "сбоку Pixal3D остаётся лучшим; Tripo P2.0 0,78"},
-    {"what_ru": "Силуэт сзади, среднее (Pixal3D → Tripo H3.1)", "before": 0.86, "after": 0.88, "unit_ru": "IoU", "better": "higher", "measured_on": "рендер меша тем же ракурсом, что рисунок", "run": null, "note_ru": "Tripo P2.0 0,87"},
-    {"what_ru": "Силуэт только головы, среднее (Pixal3D → Tripo H3.1)", "before": 0.89, "after": 0.92, "unit_ru": "IoU", "better": "higher", "measured_on": "верхние 15–23 % роста, все виды", "run": null, "note_ru": "лицо внутри контура силуэт не видит: на глаз у Pixal3D оно смазано"},
-    {"what_ru": "Время формы гоблина в броне (Pixal3D → Tripo H3.1)", "before": 316, "after": 49, "unit_ru": "секунд", "better": "lower", "measured_on": "Pixal3D: RTX 4060 8 ГБ; Tripo: облако, от отправки до готовности", "run": "first", "note_ru": "Tripo с текстурой 73 с; + 20–30 с скачивание и импорт"},
-    {"what_ru": "Цена гоблина в Tripo: H3.1 без текстуры / с текстурой и PBR / P2.0 с текстурой", "before": 15, "after": 120, "unit_ru": "кредитов", "better": "lower", "measured_on": "таблица цен Studio 2026-11-30 (MCP не сообщает списание)", "run": null, "note_ru": "H3.1 с текстурой и PBR 30; подписка Max — 25 000 в месяц"},
-    {"what_ru": "Весь опыт: 7 моделей + риг", "before": null, "after": 425, "unit_ru": "кредитов", "better": "lower", "measured_on": "таблица цен Studio", "run": null, "note_ru": "лимит от пользователя 450"},
-    {"what_ru": "Треугольников: Tripo H3.1 / P2.0", "before": 49390, "after": 18913, "unit_ru": "треугольников", "better": "lower", "measured_on": "гоблин в броне с текстурой", "run": null, "note_ru": "P2.0 — из 10 тыс. четырёхугольников"},
-    {"what_ru": "Локоть нашего рига: первый щелчок → исправленный, расхождение с Tripo", "before": 5.9, "after": 0.5, "unit_ru": "% роста", "better": "lower", "measured_on": "суставы в одном кадре, гоблин 1,8 м", "run": null, "note_ru": "первый щелчок был на 10 см ниже, рука ломалась при сгибе"},
-    {"what_ru": "Импорт Tripo → черновик с превью и иконкой", "before": null, "after": 29, "unit_ru": "секунд", "better": "lower", "measured_on": "RTX 4060 Laptop, общая очередь", "run": "first", "note_ru": "до превью 14 с (распаковка, поворот, рост, фон у 4 рисунков), превью и иконка в Blender ещё ~15 с"}
+    {
+      "what_ru": "Силуэт спереди, среднее по трём персонажам (Pixal3D → Tripo H3.1)",
+      "before": 0.88,
+      "after": 0.89,
+      "unit_ru": "IoU",
+      "better": "higher",
+      "measured_on": "рендер меша тем же ракурсом, что рисунок",
+      "run": null,
+      "note_ru": "Tripo P2.0 0,91, Hunyuan 0,86, TRELLIS.2 0,87"
+    },
+    {
+      "what_ru": "Силуэт сбоку, среднее (Pixal3D → Tripo H3.1)",
+      "before": 0.86,
+      "after": 0.84,
+      "unit_ru": "IoU",
+      "better": "higher",
+      "measured_on": "рендер меша тем же ракурсом, что рисунок",
+      "run": null,
+      "note_ru": "сбоку Pixal3D остаётся лучшим; Tripo P2.0 0,78"
+    },
+    {
+      "what_ru": "Силуэт сзади, среднее (Pixal3D → Tripo H3.1)",
+      "before": 0.86,
+      "after": 0.88,
+      "unit_ru": "IoU",
+      "better": "higher",
+      "measured_on": "рендер меша тем же ракурсом, что рисунок",
+      "run": null,
+      "note_ru": "Tripo P2.0 0,87"
+    },
+    {
+      "what_ru": "Силуэт только головы, среднее (Pixal3D → Tripo H3.1)",
+      "before": 0.89,
+      "after": 0.92,
+      "unit_ru": "IoU",
+      "better": "higher",
+      "measured_on": "верхние 15–23 % роста, все виды",
+      "run": null,
+      "note_ru": "лицо внутри контура силуэт не видит: на глаз у Pixal3D оно смазано"
+    },
+    {
+      "what_ru": "Время формы гоблина в броне (Pixal3D → Tripo H3.1)",
+      "before": 316,
+      "after": 49,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "Pixal3D: RTX 4060 8 ГБ; Tripo: облако, от отправки до готовности",
+      "run": "first",
+      "note_ru": "Tripo с текстурой 73 с; + 20–30 с скачивание и импорт"
+    },
+    {
+      "what_ru": "Цена гоблина в Tripo: H3.1 без текстуры / с текстурой и PBR / P2.0 с текстурой",
+      "before": 15,
+      "after": 120,
+      "unit_ru": "кредитов",
+      "better": "lower",
+      "measured_on": "таблица цен Studio 2026-11-30 (MCP не сообщает списание)",
+      "run": null,
+      "note_ru": "H3.1 с текстурой и PBR 30; подписка Max — 25 000 в месяц"
+    },
+    {
+      "what_ru": "Весь опыт: 7 моделей + риг, потом рецепт пользователя (пути А и Б) и 3 предмета окружения",
+      "before": null,
+      "after": 635,
+      "unit_ru": "кредитов",
+      "better": "lower",
+      "measured_on": "таблица цен Studio",
+      "run": null,
+      "note_ru": "лимиты от пользователя 450, затем 800"
+    },
+    {
+      "what_ru": "Треугольников: Tripo H3.1 / P2.0",
+      "before": 49390,
+      "after": 18913,
+      "unit_ru": "треугольников",
+      "better": "lower",
+      "measured_on": "гоблин в броне с текстурой",
+      "run": null,
+      "note_ru": "P2.0 — из 10 тыс. четырёхугольников"
+    },
+    {
+      "what_ru": "Локоть нашего рига: первый щелчок → исправленный, расхождение с Tripo",
+      "before": 5.9,
+      "after": 0.5,
+      "unit_ru": "% роста",
+      "better": "lower",
+      "measured_on": "суставы в одном кадре, гоблин 1,8 м",
+      "run": null,
+      "note_ru": "первый щелчок был на 10 см ниже, рука ломалась при сгибе"
+    },
+    {
+      "what_ru": "Импорт Tripo → черновик с превью и иконкой",
+      "before": null,
+      "after": 29,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop, общая очередь",
+      "run": "first",
+      "note_ru": "до превью 14 с (распаковка, поворот, рост, фон у 4 рисунков), превью и иконка в Blender ещё ~15 с"
+    },
+    {
+      "what_ru": "Персонаж: кредиты Tripo по рецептам (Б без текстуры / Б с текстурой / А, лёгкая сетка)",
+      "before": 15,
+      "after": 60,
+      "unit_ru": "кредитов",
+      "better": "lower",
+      "measured_on": "таблица цен Studio",
+      "run": null,
+      "note_ru": "Б = Tripo H3.1 + наше бесплатное «Улучшение»; А = + ретопология 10, Smart UV 20, текстура 10, PBR 5"
+    },
+    {
+      "what_ru": "Наше «Улучшение» на черновике Tripo (проекция, симметрия, понятная развёртка)",
+      "before": null,
+      "after": 222,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "процессор ноутбука, без видеокарты",
+      "run": "first",
+      "note_ru": "подгонка по силуэту .92/.86/.88/.90; без текстуры Tripo 201 с"
+    },
+    {
+      "what_ru": "Треугольников у персонажа: Tripo H3.1 → путь А (ретопология Tripo)",
+      "before": 49390,
+      "after": 20013,
+      "unit_ru": "треугольников",
+      "better": "lower",
+      "measured_on": "гоблин в броне",
+      "run": null,
+      "note_ru": "10 тыс. четырёхугольников; силуэт почти тот же"
+    },
+    {
+      "what_ru": "Предмет окружения: треугольников Hunyuan3D → Tripo (бочка)",
+      "before": 50000,
+      "after": 1902,
+      "unit_ru": "треугольников",
+      "better": "lower",
+      "measured_on": "бочка по 2 видам",
+      "run": null,
+      "note_ru": "силуэт 0,86 → 0,88; Tripo 112 с, 30 кредитов"
+    },
+    {
+      "what_ru": "Разброс формы между двумя запусками Tripo H3.1 (рыцарь)",
+      "before": null,
+      "after": 0.02,
+      "unit_ru": "IoU",
+      "better": "lower",
+      "measured_on": "спереди / сбоку / сзади",
+      "run": null,
+      "note_ru": "рецепты с разницей меньше 0,02 по форме равны"
+    }
   ],
   "media": [
-    {"file": "img/01_ref_tripoH_tripoP_pixal3d.jpg", "clean": "src/armor_tripo_h31_tex_clay_front.png", "kind": "render", "role": "result", "pair": "armor-front", "caption_ru": "Tripo H3.1 спереди, серая глина"},
-    {"file": "img/01_ref_tripoH_tripoP_pixal3d.jpg", "clean": "src/armor_pixal3d_mv_clay_front.png", "kind": "render", "role": "before", "pair": "armor-front", "caption_ru": "Pixal3D спереди: лицо смазано"},
-    {"file": "img/01_ref_tripoH_tripoP_pixal3d.jpg", "clean": "src/armor_tripo_p2_tex_clay_side.png", "kind": "render", "role": "result", "pair": "armor-side", "caption_ru": "Tripo P2.0 сбоку"},
-    {"file": "img/02_iou_chart.png", "clean": null, "kind": "chart", "role": "result", "pair": null, "caption_ru": "Совпадение силуэтов, среднее по трём персонажам"},
-    {"file": "img/03_knight_side.jpg", "clean": "src/knight_tripo_h31_clay_side.png", "kind": "render", "role": "result", "pair": null, "caption_ru": "Рыцарь сбоку у пяти нейросетей"},
-    {"file": "img/04_tripo_textures.jpg", "clean": "src/armor_tripo_h31_tex_tex_q34.png", "kind": "render", "role": "result", "pair": null, "caption_ru": "Свой цвет Tripo и TRELLIS.2"},
-    {"file": "img/05_rig_tripo_vs_ours.jpg", "clean": "src/rig_elbow3.png", "kind": "render", "role": "attempt", "pair": null, "caption_ru": "Риг Tripo и наш риг по ориентирам: руки вверх и сгиб локтя"},
-    {"file": "img/06_app_check_improve.jpg", "clean": "src/check_goblin_armor_tripo_h31.png", "kind": "screenshot", "role": "result", "pair": null, "caption_ru": "Черновик из Tripo в «Проверке» и «Улучшении» тестовой копии"}
+    {
+      "file": "img/01_ref_tripoH_tripoP_pixal3d.jpg",
+      "clean": "src/armor_tripo_h31_tex_clay_front.png",
+      "kind": "render",
+      "role": "result",
+      "pair": "armor-front",
+      "caption_ru": "Tripo H3.1 спереди, серая глина"
+    },
+    {
+      "file": "img/01_ref_tripoH_tripoP_pixal3d.jpg",
+      "clean": "src/armor_pixal3d_mv_clay_front.png",
+      "kind": "render",
+      "role": "before",
+      "pair": "armor-front",
+      "caption_ru": "Pixal3D спереди: лицо смазано"
+    },
+    {
+      "file": "img/01_ref_tripoH_tripoP_pixal3d.jpg",
+      "clean": "src/armor_tripo_p2_tex_clay_side.png",
+      "kind": "render",
+      "role": "result",
+      "pair": "armor-side",
+      "caption_ru": "Tripo P2.0 сбоку"
+    },
+    {
+      "file": "img/02_iou_chart.png",
+      "clean": null,
+      "kind": "chart",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Совпадение силуэтов, среднее по трём персонажам"
+    },
+    {
+      "file": "img/03_knight_side.jpg",
+      "clean": "src/knight_tripo_h31_clay_side.png",
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Рыцарь сбоку у пяти нейросетей"
+    },
+    {
+      "file": "img/04_tripo_textures.jpg",
+      "clean": "src/armor_tripo_h31_tex_tex_q34.png",
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Свой цвет Tripo и TRELLIS.2"
+    },
+    {
+      "file": "img/05_rig_tripo_vs_ours.jpg",
+      "clean": "src/rig_elbow3.png",
+      "kind": "render",
+      "role": "attempt",
+      "pair": null,
+      "caption_ru": "Риг Tripo и наш риг по ориентирам: руки вверх и сгиб локтя"
+    },
+    {
+      "file": "img/06_app_check_improve.jpg",
+      "clean": "src/check_goblin_armor_tripo_h31.png",
+      "kind": "screenshot",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Черновик из Tripo в «Проверке» и «Улучшении» тестовой копии"
+    },
+    {
+      "file": "img/07_paths_goblin.jpg",
+      "clean": "src/armor_tripo_pathB_tex_front.png",
+      "kind": "render",
+      "role": "result",
+      "pair": "recipes",
+      "caption_ru": "Рецепты на гоблине: Tripo как есть, путь А, путь Б, А + наше, Pixal3D + наше"
+    },
+    {
+      "file": "img/08_environment.jpg",
+      "clean": "src/barrel_tripo_tex_q34.png",
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Окружение: Tripo 2–4 тыс. треугольников против наших 47–50 тыс."
+    },
+    {
+      "file": "img/09_15_or_30_credits.jpg",
+      "clean": "src/armor_tripo_bare_ours_tex_q34.png",
+      "kind": "render",
+      "role": "result",
+      "pair": "recipes",
+      "caption_ru": "15 или 30 кредитов: Tripo без текстуры и с текстурой, обе через наше «Улучшение»"
+    }
   ],
   "models": [
-    {"role": "reference", "path": "work/geo_engines/cases/goblin_armor/ref_front.png", "label_ru": "Рисунок гоблина в броне спереди (фон вырезан)"},
-    {"role": "after", "path": "work/geo_engines/out/tripo/goblin_armor/h31_tex.glb", "label_ru": "Tripo H3.1 с текстурой и PBR (повёрнут лицом к +Z)"},
-    {"role": "after", "path": "work/geo_engines/out/tripo/goblin_armor/p2_tex.glb", "label_ru": "Tripo P2.0 с текстурой и PBR"},
-    {"role": "before", "path": "work/geo_engines/out/pixal3d/goblin_armor/pixal3d_mv_1024_clean200k.glb", "label_ru": "Pixal3D по 4 видам, форма без цвета"},
-    {"role": "after", "path": "work/geo_engines/out/tripo/goblin_armor/rig.glb", "label_ru": "Риг Tripo (Mixamo, 65 костей), сырой кадр Tripo"},
-    {"role": "after", "path": "D:/conda/tmp/tripo_app/export/character/goblin_tripo_rigtest/goblin_tripo_rigtest_landmarks_rigged.glb", "label_ru": "Наш риг по ориентирам на том же гоблине (тестовая копия)"}
+    {
+      "role": "reference",
+      "path": "work/geo_engines/cases/goblin_armor/ref_front.png",
+      "label_ru": "Рисунок гоблина в броне спереди (фон вырезан)"
+    },
+    {
+      "role": "after",
+      "path": "work/geo_engines/out/tripo/goblin_armor/h31_tex.glb",
+      "label_ru": "Tripo H3.1 с текстурой и PBR (повёрнут лицом к +Z)"
+    },
+    {
+      "role": "after",
+      "path": "work/geo_engines/out/tripo/goblin_armor/p2_tex.glb",
+      "label_ru": "Tripo P2.0 с текстурой и PBR"
+    },
+    {
+      "role": "before",
+      "path": "work/geo_engines/out/pixal3d/goblin_armor/pixal3d_mv_1024_clean200k.glb",
+      "label_ru": "Pixal3D по 4 видам, форма без цвета"
+    },
+    {
+      "role": "after",
+      "path": "work/geo_engines/out/tripo/goblin_armor/rig.glb",
+      "label_ru": "Риг Tripo (Mixamo, 65 костей), сырой кадр Tripo"
+    },
+    {
+      "role": "after",
+      "path": "D:/conda/tmp/tripo_app/export/character/goblin_tripo_rigtest/goblin_tripo_rigtest_landmarks_rigged.glb",
+      "label_ru": "Наш риг по ориентирам на том же гоблине (тестовая копия)"
+    }
   ],
   "beats": [
-    {"n": 1, "seconds": 12, "say_ru": "У нас есть три нейросети, которые лепят героев прямо на ноутбуке. Каждой нужно от четырёх до девяти минут. А у пользователя есть подписка на облачный Tripo: двадцать пять тысяч кредитов в месяц, и они сгорают.", "sub_ru": "4–9 минут на ноутбуке · 25 000 кредитов в облаке", "show": ["src/armor_ref_front.png"]},
-    {"n": 2, "seconds": 12, "say_ru": "Мы подключили Tripo прямо к ассистенту. Он загружает рисунки, заказывает модель и кладёт её в приложение черновиком. Гоблин готов через сорок секунд.", "sub_ru": "рисунки → Tripo → черновик · 40 с", "show": ["diagram:4 рисунка → Tripo Studio (MCP) → скачать → повернуть → черновик → «Улучшение»", "img/06_app_check_improve.jpg"]},
-    {"n": 3, "seconds": 16, "say_ru": "Потом сравнили честно: те же рисунки, те же замеры. Спереди, сзади и по голове облачный гоблин совпал с рисунком лучше всех. Сбоку наш Pixal3D всё ещё точнее.", "sub_ru": "голова 0,92 у Tripo · сбоку 0,86 у Pixal3D", "show": ["img/02_iou_chart.png"]},
-    {"n": 4, "seconds": 12, "say_ru": "Зато посмотрите на лица: у Tripo нос и борода как на рисунке, у Pixal3D лицо поплыло.", "sub_ru": "лица", "show": ["img/01_ref_tripoH_tripoP_pixal3d.jpg"]},
-    {"n": 5, "seconds": 16, "say_ru": "Ещё сравнили скелеты. Tripo сам нашёл локоть. А я, расставляя точки руками, ошибся на десять сантиметров, и рука сломалась посередине. Зато только наш скелет умеет лицо: рот, глаза, веки.", "sub_ru": "локоть: 10 см ошибки щелчка", "show": ["img/05_rig_tripo_vs_ours.jpg"]},
-    {"n": 6, "seconds": 8, "say_ru": "Итог: форму героя — в облако, за тридцать кредитов вместе с цветом. Скелет с лицом — наш.", "sub_ru": "форма — Tripo · скелет с лицом — наш", "show": ["src/armor_tripo_h31_tex_tex_q34.png"]}
+    {
+      "n": 1,
+      "seconds": 12,
+      "say_ru": "У нас есть три нейросети, которые лепят героев прямо на ноутбуке. Каждой нужно от четырёх до девяти минут. А у пользователя есть подписка на облачный Tripo: двадцать пять тысяч кредитов в месяц, и они сгорают.",
+      "sub_ru": "4–9 минут на ноутбуке · 25 000 кредитов в облаке",
+      "show": [
+        "src/armor_ref_front.png"
+      ]
+    },
+    {
+      "n": 2,
+      "seconds": 12,
+      "say_ru": "Мы подключили Tripo прямо к ассистенту. Он загружает рисунки, заказывает модель и кладёт её в приложение черновиком. Гоблин готов через сорок секунд.",
+      "sub_ru": "рисунки → Tripo → черновик · 40 с",
+      "show": [
+        "diagram:4 рисунка → Tripo Studio (MCP) → скачать → повернуть → черновик → «Улучшение»",
+        "img/06_app_check_improve.jpg"
+      ]
+    },
+    {
+      "n": 3,
+      "seconds": 16,
+      "say_ru": "Потом сравнили честно: те же рисунки, те же замеры. Спереди, сзади и по голове облачный гоблин совпал с рисунком лучше всех. Сбоку наш Pixal3D всё ещё точнее.",
+      "sub_ru": "голова 0,92 у Tripo · сбоку 0,86 у Pixal3D",
+      "show": [
+        "img/02_iou_chart.png"
+      ]
+    },
+    {
+      "n": 4,
+      "seconds": 12,
+      "say_ru": "Зато посмотрите на лица: у Tripo нос и борода как на рисунке, у Pixal3D лицо поплыло.",
+      "sub_ru": "лица",
+      "show": [
+        "img/01_ref_tripoH_tripoP_pixal3d.jpg"
+      ]
+    },
+    {
+      "n": 5,
+      "seconds": 16,
+      "say_ru": "Ещё сравнили скелеты. Tripo сам нашёл локоть. А я, расставляя точки руками, ошибся на десять сантиметров, и рука сломалась посередине. Зато только наш скелет умеет лицо: рот, глаза, веки.",
+      "sub_ru": "локоть: 10 см ошибки щелчка",
+      "show": [
+        "img/05_rig_tripo_vs_ours.jpg"
+      ]
+    },
+    {
+      "n": 6,
+      "seconds": 14,
+      "say_ru": "А как работает сам пользователь на сайте? Ретопология, развёртка, новая текстура — всё в Tripo, шестьдесят кредитов. Но цвет рисунка возвращает только наше бесплатное «Улучшение». Так что персонаж — пятнадцать–тридцать кредитов, а бочка — тридцать и две тысячи треугольников.",
+      "sub_ru": "персонаж 15–30 · бочка 30",
+      "show": [
+        "img/07_paths_goblin.jpg",
+        "img/08_environment.jpg"
+      ]
+    },
+    {
+      "n": 7,
+      "seconds": 8,
+      "say_ru": "Итог: форму героя — в облако, за пятнадцать–тридцать кредитов. Цвет и скелет с лицом — наши.",
+      "sub_ru": "форма — Tripo · цвет и скелет с лицом — наши",
+      "show": [
+        "src/armor_tripo_h31_tex_tex_q34.png"
+      ]
+    }
   ]
 }
