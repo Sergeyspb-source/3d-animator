@@ -811,7 +811,11 @@ def _one_eye(bm, Mo, sd, sv, balls, job, field, src, deform, shape, uvl, mats, b
     def goes(f):   # (inside the loop, near the patch; by the loop not a face turned sideways - the nose's side wall: the
         # lid lay on another part of it and a slit stayed open between them)
         q = Mo @ f.calc_center_median()
-        if not (ins(q) and band(q)):
+        # (a piece the loop cut off is on its own corners' side - not its centre's: a sliver along the loop had its
+        # centre just inside and went whole, its far corner past the patch's edge - a see-through wedge by
+        # hero_goblin_undercloth's nose. A face the loop crosses whole: by its centre, as before)
+        own = {ins(P(v)) for v in f.verts if v not in cuts}
+        if not ((own.pop() if len(own) == 1 else ins(q)) and band(q)):
             return False
         if side_keep > 0 and seg_dist2(q.x, q.z, fine) < .35 * r and abs((M3_ @ f.normal).normalized().y) < side_keep:
             return False
