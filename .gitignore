@@ -74,3 +74,6 @@ __pycache__/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# the style pictures on the equipment editor's buttons (tool/web/adapters/style_thumbs.js): kept
+!tool/web/style_thumbs/*.webp
