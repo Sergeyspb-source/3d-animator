@@ -109,6 +109,8 @@ d_arm, d_all = imp(job["character"])
 if d_arm is None:
     fail("the character has no skeleton")
 body = [o for o in d_all if o.vertex_groups and not o.name.startswith(PARTS)]
+import body_mask as _BMF  # noqa: E402
+_BMF.flatten(body)   # (a mask's places: the world's at rest, as the fitting room's GLB holds them)
 for o in d_all:
     if o not in body:
         bpy.data.objects.remove(o, do_unlink=True)

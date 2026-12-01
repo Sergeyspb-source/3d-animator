@@ -49,6 +49,7 @@
   <div id="tools">
     <button id="mMove" title="{{knife.mode_move}}">✥</button>
     <button id="mKnife" title="{{knife.mode_knife}}">✂</button>
+    <button id="mPath" title="{{knife.mode_path}}">✎</button>
     <button id="mKeep" title="{{knife.mode_keep}}">✔</button>
     <div class="sep"></div>
     <button id="mDel" title="{{knife.brush_del}}">⌫</button>
@@ -64,7 +65,7 @@
   <div id="stage"><canvas id="cv"></canvas><div class="hint" id="hint"></div><div id="busy"></div></div>
   <div id="side">
     <div>
-      <div class="grp">{{knife.knives}}<span class="grow"></span><button id="addKnife" title="{{knife.mode_knife}}">+ {{knife.knife}}</button></div>
+      <div class="grp">{{knife.knives}}<span class="grow"></span><button id="addKnife" title="{{knife.mode_knife}}">+ {{knife.knife}}</button><button id="addPath" title="{{knife.mode_path}}">+ {{knife.path}}</button></div>
       <div class="note">{{knife.knives_note}}</div>
       <div id="knives"></div>
       <div id="sepNote" class="note"></div>
@@ -109,7 +110,10 @@
 <script type="module">
 // The knife (Equipment → Workshop → «Off a dressed model» → «Cut with the knife»): a dressed, generated model (one shell)
 // cut into pieces by discs. Three points make a knife: the plane through them and the circle through them (a translucent
-// disc); it cuts only inside the disc and a margin round it. Connected parts between the knives are the segments,
+// disc); it cuts only inside the disc and a margin round it. Where a flat disc cannot follow the plates (a knee cop, an
+// armhole under a pauldron, a thigh under a mail hem) a line by points does: points clicked round the piece, the cut
+// running along the surface between them (knife_geo.path_cut: the same field here on the light copy); when the part
+// stays joined past it, the shortest way round the line (the «bridge») shows in magenta: a point there cuts it. Connected parts between the knives are the segments,
 // coloured here as the knives move (on the light copy: the same rule as blender_knife.py's exact cut); a click keeps a
 // part. The brush takes triangles away or gives them back, fills holes, pulls an edge onto a plane. «Cut» runs the exact
 // cut and the cleaning in Blender; then the piece goes onto the character or is kept as a finished piece (GLB).
@@ -157,6 +161,7 @@ const TX = {
   margin: '{{js:knife.margin}}', del: '{{js:knife.delete}}', report: '{{js:knife.report}}', no_char: '{{js:knife.no_char}}',
   char: '{{js:knife.char}}', saved: '{{js:knife.saved_ready}}', fitted: '{{js:knife.fitted}}', show_model: '{{js:knife.show_model}}',
   show_piece: '{{js:knife.show_piece}}', stale: '{{js:knife.stale}}', qa_done: '{{js:knife.qa_done}}',
+  hint_path: '{{js:knife.hint_path}}', path: '{{js:knife.path}}', path_points: '{{js:knife.path_points}}', bridge: '{{js:knife.bridge}}',
   J: { ForeArm: '{{js:knife.j_elbow}}', Hand: '{{js:knife.j_wrist}}', Arm: '{{js:knife.j_shoulder}}', Leg: '{{js:knife.j_knee}}',
        Foot: '{{js:knife.j_ankle}}', UpLeg: '{{js:knife.j_hip}}', Neck: '{{js:knife.j_neck}}', Head: '{{js:knife.j_head}}', Spine: '{{js:knife.j_waist}}' },
 };
@@ -165,7 +170,7 @@ const f = (s, ...a) => { fmt.k = 0; return fmt(s, ...a); };
 
 // ------------------------------------------------------------------------------------------------ the model
 let model, meshes = [], triOff = [];
-let T = 0, P, C, NB, CENT;   // triangles: corners (9 floats), welded corner ids, neighbours (3 per triangle, -1 none), centroids
+let T = 0, P, C, NB, CENT, VP, EDGE = 1e-3;   // triangles: corners (9 floats), welded corner ids, neighbours (3 per triangle, -1 none), centroids
 const tint = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
 tint.renderOrder = 2;
@@ -204,6 +209,11 @@ async function loadModel() {
     C[i] = id;
   }
   const NV = ids.size, edges = new Map();
+  VP = new Float32Array(NV * 3);   // (each welded corner's place, for the cut by points' field)
+  for (let i = 0; i < T * 3; i++) { VP[C[i] * 3] = P[i * 3]; VP[C[i] * 3 + 1] = P[i * 3 + 1]; VP[C[i] * 3 + 2] = P[i * 3 + 2]; }
+  let el = 0;
+  for (let t2 = 0; t2 < T; t2++) el += Math.hypot(P[t2 * 9 + 3] - P[t2 * 9], P[t2 * 9 + 4] - P[t2 * 9 + 1], P[t2 * 9 + 5] - P[t2 * 9 + 2]);
+  EDGE = el / Math.max(1, T);
   NB = new Int32Array(T * 3).fill(-1);
   for (let t2 = 0; t2 < T; t2++) {
     for (let e = 0; e < 3; e++) {
@@ -246,6 +256,7 @@ function circle(a, b, c) {   // knife_geo.circle: the centre, normal and radius 
   return { c: cen, n: n.normalize(), r: a.distanceTo(cen) };
 }
 function knifeGeom(k) {   // knife_geo.knife (glTF axes here, the same circle)
+  if (k.type === 'path') return null;   // (a line by points: pathCut)
   let [a, b, c] = k.p.map((p) => new V3(...p));
   if (k.perp) {   // square to the nearest bone: the plane through the points' middle, the circle centred on the bone's line
     const m = a.clone().add(b).add(c).divideScalar(3), nb = nearestBone(m);   // out to the farthest point (three clicks on
@@ -267,6 +278,99 @@ const inDisc = (g, x, y, z, slack = 0) => {
   const px = dx - g.n.x * d, py = dy - g.n.y * d, pz = dz - g.n.z * d;
   return px * px + py * py + pz * pz <= (g.R + slack) * (g.R + slack);
 };
+
+// ------------------------------------------------------------------------------------------------ a line by points
+// knife_geo.path_cut on the light copy: each span between two points is a plane through both holding the surface's
+// normal there; a corner near the line takes its nearest span's side; the triangles where that side changes are the
+// cut. Kept: the lines through most of the points and every closed line in the strip (the layers under it).
+function pathCut(k) {
+  const pts = k.p.map((p) => new V3(...p));
+  if (pts.length < 3) return null;
+  const N = pts.map((p) => {   // the surface's normal round the point
+    const acc = new V3(), r2 = (2.5 * EDGE) ** 2, a = new V3(), b = new V3(), c = new V3();
+    let best = -1, bd = 1e18;
+    for (let t = 0; t < T; t++) {
+      const dx = CENT[t * 3] - p.x, dy = CENT[t * 3 + 1] - p.y, dz = CENT[t * 3 + 2] - p.z, d = dx * dx + dy * dy + dz * dz;
+      if (d < bd) { bd = d; best = t; }
+      if (d > r2) continue;
+      const o = t * 9;
+      a.set(P[o], P[o + 1], P[o + 2]); b.set(P[o + 3], P[o + 4], P[o + 5]); c.set(P[o + 6], P[o + 7], P[o + 8]);
+      acc.add(b.sub(a).cross(c.sub(a)));
+    }
+    if (acc.lengthSq() < 1e-20 && best >= 0) {
+      const o = best * 9;
+      a.set(P[o], P[o + 1], P[o + 2]); b.set(P[o + 3], P[o + 4], P[o + 5]); c.set(P[o + 6], P[o + 7], P[o + 8]);
+      acc.copy(b.sub(a).cross(c.sub(a)));
+    }
+    return acc.normalize();
+  });
+  const cen = pts.reduce((s, p) => s.add(p), new V3()).divideScalar(pts.length);
+  const spans = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length], u = b.clone().sub(a), L = u.length();
+    if (L < 1e-9) continue;
+    u.divideScalar(L);
+    let nn = N[i].clone().add(N[(i + 1) % pts.length]);
+    if (nn.lengthSq() < 1e-18 || Math.abs(nn.clone().normalize().dot(u)) > .97) nn = a.clone().add(b).multiplyScalar(.5).sub(cen);
+    nn.addScaledVector(u, -nn.dot(u));
+    if (nn.lengthSq() < 1e-18) continue;
+    spans.push({ a, b, m: u.clone().cross(nn).normalize(), reach: Math.max(.6 * L, 6 * EDGE), mid: a.clone().add(b).multiplyScalar(.5), half: L / 2 });
+  }
+  const NV = VP.length / 3, F = new Float32Array(NV).fill(NaN), eps = 1e-6 * H, q = new V3();
+  for (let v = 0; v < NV; v++) {
+    q.set(VP[v * 3], VP[v * 3 + 1], VP[v * 3 + 2]);
+    let best = null, bd = 1e18;
+    for (const s of spans) {
+      if (q.distanceTo(s.mid) > s.half + s.reach) continue;
+      const ab = s.b.clone().sub(s.a), tt = Math.max(0, Math.min(1, q.clone().sub(s.a).dot(ab) / ab.lengthSq()));
+      const d = q.distanceTo(s.a.clone().addScaledVector(ab, tt));
+      if (d < bd) { bd = d; best = s; }
+    }
+    if (!best || bd > best.reach) continue;
+    const f0 = q.clone().sub(best.a).dot(best.m);
+    F[v] = Math.abs(f0) > eps ? f0 : eps;
+  }
+  // the triangles the zero goes through, joined across their crossed edges
+  const cross = new Int32Array(T).fill(-1), par = [];
+  const find = (x) => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+  const tris = [];
+  for (let t = 0; t < T; t++) {
+    const f0 = F[C[t * 3]], f1 = F[C[t * 3 + 1]], f2 = F[C[t * 3 + 2]];
+    if (Number.isNaN(f0) || Number.isNaN(f1) || Number.isNaN(f2)) continue;
+    if ((f0 > 0) === (f1 > 0) && (f1 > 0) === (f2 > 0)) continue;
+    cross[t] = tris.length; par.push(tris.length); tris.push(t);
+  }
+  const open = new Uint8Array(tris.length);
+  for (const t of tris) {
+    for (let e = 0; e < 3; e++) {
+      const fa = F[C[t * 3 + e]], fb = F[C[t * 3 + (e + 1) % 3]];
+      if ((fa > 0) === (fb > 0)) continue;
+      const u = NB[t * 3 + e];
+      if (u >= 0 && cross[u] >= 0) par[find(cross[t])] = find(cross[u]);
+      else open[cross[t]] = 1;   // (the line goes on out of the strip there: not closed)
+    }
+  }
+  const comps = new Map();
+  tris.forEach((t, i) => { const r = find(i); if (!comps.has(r)) comps.set(r, []); comps.get(r).push(t); });
+  const tol2 = (3 * EDGE) ** 2, rows = [];
+  for (const [r, ts] of comps) {
+    let hits = 0, closed = true;
+    for (const t of ts) if (open[cross[t]]) { closed = false; break; }
+    for (const p of pts) {
+      for (const t of ts) {
+        const dx = CENT[t * 3] - p.x, dy = CENT[t * 3 + 1] - p.y, dz = CENT[t * 3 + 2] - p.z;
+        if (dx * dx + dy * dy + dz * dz <= tol2) { hits++; break; }
+      }
+    }
+    rows.push({ ts, hits, closed });
+  }
+  const best = Math.max(0, ...rows.map((r) => r.hits)), need = Math.ceil(pts.length / 2);
+  const main = rows.filter((r) => r.hits >= need).length ? rows.filter((r) => r.hits >= need) : rows.filter((r) => best && r.hits === best);
+  const chosen = new Set(main);
+  for (const r of rows) if (r.closed) chosen.add(r);
+  return { tris: [...chosen].flatMap((r) => r.ts), F, closed: main.every((r) => r.closed), on: best, n: pts.length };
+}
+let bridges = [];   // per knife: the triangles of the way round its line (when the part stays joined past it)
 
 // ------------------------------------------------------------------------------------------------ the parts
 let comp, wall, kept, warnings = [];
@@ -299,6 +403,26 @@ function analyze() {
       if (!hits.some((h) => inDisc(g, h[0], h[1], h[2]))) continue;
       wall[t] = ki + 1;
       if (hits.length >= 2) {   // the cut's line on this triangle, a hair off the surface
+        tmp.set(P[o + 3] - P[o], P[o + 4] - P[o + 1], P[o + 5] - P[o + 2]).cross(new V3(P[o + 6] - P[o], P[o + 7] - P[o + 1], P[o + 8] - P[o + 2])).normalize().multiplyScalar(lift);
+        for (const h of hits.slice(0, 2)) { segs.push(h[0] + tmp.x, h[1] + tmp.y, h[2] + tmp.z); cols.push(col.r, col.g, col.b); }
+      }
+    }
+  });
+  const PC = knives.map((k) => (k.type === 'path' ? pathCut(k) : null));
+  PC.forEach((pc, ki) => {
+    if (!pc) return;
+    const col = new THREE.Color(COLORS[ki % COLORS.length]);
+    for (const t of pc.tris) {
+      wall[t] = ki + 1;
+      const o = t * 9, fs = [0, 1, 2].map((i) => pc.F[C[t * 3 + i]]), hits = [];
+      for (let e = 0; e < 3; e++) {
+        const i = e, j = (e + 1) % 3;
+        if ((fs[i] > 0) === (fs[j] > 0)) continue;
+        const s = fs[i] / (fs[i] - fs[j]);
+        hits.push([P[o + i * 3] + (P[o + j * 3] - P[o + i * 3]) * s, P[o + i * 3 + 1] + (P[o + j * 3 + 1] - P[o + i * 3 + 1]) * s,
+          P[o + i * 3 + 2] + (P[o + j * 3 + 2] - P[o + i * 3 + 2]) * s]);
+      }
+      if (hits.length >= 2) {
         tmp.set(P[o + 3] - P[o], P[o + 4] - P[o + 1], P[o + 5] - P[o + 2]).cross(new V3(P[o + 6] - P[o], P[o + 7] - P[o + 1], P[o + 8] - P[o + 2])).normalize().multiplyScalar(lift);
         for (const h of hits.slice(0, 2)) { segs.push(h[0] + tmp.x, h[1] + tmp.y, h[2] + tmp.z); cols.push(col.r, col.g, col.b); }
       }
@@ -348,11 +472,45 @@ function analyze() {
     if (del[t]) on = false;
     kept[t] = on ? 1 : 0; nk += kept[t];
   }
+  // the bridges: a line whose two sides are still one part - the shortest way between them over the faces
+  bridges = PC.map((pc, ki) => {
+    if (!pc) return null;
+    const side = (u) => { let s = 0; for (let i = 0; i < 3; i++) { const v = pc.F[C[u * 3 + i]]; if (!Number.isNaN(v)) s += v; } return s; };
+    const A = new Map(), B = new Map();   // part -> the triangles beside the line on each side
+    for (const t of pc.tris) for (let e = 0; e < 3; e++) {
+      const u = NB[t * 3 + e];
+      if (u < 0 || wall[u] || comp[u] < 0) continue;
+      const m = side(u) > 0 ? A : B;
+      if (!m.has(comp[u])) m.set(comp[u], []);
+      m.get(comp[u]).push(u);
+    }
+    const id = [...A.keys()].filter((c) => B.has(c)).sort((x, y) => sizes[y] - sizes[x])[0];
+    if (id === undefined) return null;
+    const goal = new Set(B.get(id)), prev = new Int32Array(T).fill(-2), queue = [...A.get(id)];
+    for (const s of queue) prev[s] = -1;
+    let end = -1;
+    for (let h = 0; h < queue.length && end < 0; h++) {
+      const t = queue[h];
+      for (let e = 0; e < 3; e++) {
+        const u = NB[t * 3 + e];
+        if (u < 0 || wall[u] || prev[u] !== -2) continue;
+        prev[u] = t;
+        if (goal.has(u)) { end = u; break; }
+        queue.push(u);
+      }
+    }
+    const way = [];
+    for (let t = end; t >= 0; t = prev[t]) way.push(t);
+    return way.length ? way : null;
+  });
+  const onBridge = new Uint8Array(T);
+  for (const w of bridges) if (w) for (const t of w) onBridge[t] = 1;
   // colours: the kept part green, the others a faint hue each, the knives' triangles in their colours, taken away dark
   const col = tint.geometry.attributes.color.array, c = new THREE.Color();
   for (let t = 0; t < T; t++) {
     let r, g, b, a;
-    if (del[t]) { r = g = b = .05; a = .8; }
+    if (onBridge[t]) { r = 1; g = .15; b = .85; a = .95; }
+    else if (del[t]) { r = g = b = .05; a = .8; }
     else if (wall[t]) { c.setHex(COLORS[(wall[t] - 1) % COLORS.length]); r = c.r; g = c.g; b = c.b; a = .85; }
     else if (kept[t]) { r = .35; g = .85; b = .5; a = .42; }
     else if (comp[t] >= 0 && keep.length) { c.setHSL(((comp[t] * 0.618) % 1), .5, .5); r = c.r; g = c.g; b = c.b; a = .12; }
@@ -362,7 +520,8 @@ function analyze() {
   }
   tint.geometry.attributes.color.needsUpdate = true;
   // the warnings: a knife through a joint, a ring not closed (the kept part is nearly all the model)
-  warnings = G.map((g) => {
+  warnings = G.map((g, ki) => {
+    if (bridges[ki]) return TX.bridge;
     if (!g) return '';
     const w = [];
     for (const j of D.joints || []) {
@@ -413,6 +572,11 @@ function drawKnives(G) {
         ring.position.copy(g.c); ring.quaternion.copy(q); ring.renderOrder = 5; knifeGroup.add(ring);
       }
     }
+    if (knives[ki].type === 'path') {
+      const ln = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(knives[ki].p.map((p) => new V3(...p))),
+        new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: sel ? .95 : .6 }));
+      ln.renderOrder = 9; knifeGroup.add(ln);
+    }
     knives[ki].p.forEach((p, i) => {
       const h = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: .95 }));
       h.position.set(...p); h.scale.setScalar(hs * (sel ? 1.25 : 1)); h.renderOrder = 10; h.userData = { k: ki, i };
@@ -423,6 +587,11 @@ function drawKnives(G) {
       }
     });
   });
+  if (mode === 'path' && pending.length > 1) {
+    const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pending.map((p) => new V3(...p))),
+      new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false }));
+    ln.renderOrder = 9; knifeGroup.add(ln);
+  }
   for (const p of pending) {
     const h = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
     h.position.set(...p); h.scale.setScalar(hs); h.renderOrder = 10; knifeGroup.add(h);
@@ -443,6 +612,15 @@ function listKnives() {
   knives.forEach((k, ki) => {
     const d = document.createElement('div');
     d.className = 'knife' + (ki === selKnife ? ' sel' : '');
+    if (k.type === 'path') {
+      d.innerHTML = `<div class="hd"><span class="sw" style="background:#${COLORS[ki % COLORS.length].toString(16).padStart(6, '0')}"></span>
+        <b>${TX.path} ${ki + 1}</b><button data-a="del" title="${TX.del}">✕</button></div>
+        <div class="note">${f(TX.path_points, k.p.length)}</div>${warnings[ki] ? `<div class="warn">${warnings[ki]}</div>` : ''}`;
+      d.onclick = (e) => { if (e.target.dataset.a) return; selKnife = ki; analyze(); };
+      d.querySelector('[data-a=del]').onclick = () => { const b = snap(); knives.splice(ki, 1); selKnife = -1; commit(b); analyze(); };
+      box.appendChild(d);
+      return;
+    }
     d.innerHTML = `<div class="hd"><span class="sw" style="background:#${COLORS[ki % COLORS.length].toString(16).padStart(6, '0')}"></span>
       <b>{{js:knife.knife}} ${ki + 1}</b><button data-a="del" title="${TX.del}">✕</button></div>
       <label class="chk"><input type="checkbox" data-a="perp" ${k.perp ? 'checked' : ''}> ${TX.perp}</label>
@@ -481,15 +659,28 @@ undoKeys((r) => step(!r));
 
 // ------------------------------------------------------------------------------------------------ modes and the mouse
 let mode = 'move', pending = [], drag = null, stroke = null, down = null;
-const MODES = { mMove: 'move', mKnife: 'knife', mKeep: 'keep', mDel: 'del', mRestore: 'keep_b', mFill: 'fill', mFlat: 'flat' };
+const MODES = { mMove: 'move', mKnife: 'knife', mPath: 'path', mKeep: 'keep', mDel: 'del', mRestore: 'keep_b', mFill: 'fill', mFlat: 'flat' };
 function setMode(m) {
   mode = m; pending = [];
   for (const [id, v] of Object.entries(MODES)) $(id).classList.toggle('on', v === m);
-  $('hint').textContent = m === 'move' ? TX.hint_move : m === 'knife' ? TX.hint_knife : m === 'keep' ? TX.hint_keep : TX.hint_brush;
+  $('hint').textContent = m === 'move' ? TX.hint_move : m === 'knife' ? TX.hint_knife : m === 'path' ? TX.hint_path : m === 'keep' ? TX.hint_keep : TX.hint_brush;
   analyze();
 }
 for (const [id, v] of Object.entries(MODES)) $(id).onclick = () => setMode(v);
 $('addKnife').onclick = () => setMode('knife');
+$('addPath').onclick = () => setMode('path');
+function closePath() {   // the line by points closed (three points at least)
+  if (pending.length < 3) return;
+  const b = snap();
+  knives.push({ type: 'path', p: pending }); selKnife = knives.length - 1; pending = [];
+  commit(b); analyze();
+}
+addEventListener('keydown', (e) => {
+  if (mode !== 'path' || typing(e.target)) return;
+  if (e.key === 'Enter') { e.preventDefault(); closePath(); }
+  else if (e.key === 'Escape') { pending = []; analyze(); }
+  else if (e.key === 'Backspace' && pending.length) { e.preventDefault(); pending.pop(); analyze(); }
+});
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
 function pick(e, objs) {
   const r = cv.getBoundingClientRect();
@@ -504,8 +695,11 @@ const brushR = () => +$('bSize').value / 100 * H;
 cv.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   down = { x: e.clientX, y: e.clientY };
-  if (mode === 'move' || mode === 'knife') {
+  if (mode === 'move' || mode === 'knife' || mode === 'path') {
     const h = pick(e, handles);
+    if (h && e.altKey && knives[h.object.userData.k].type === 'path' && knives[h.object.userData.k].p.length > 3) {   // Alt: the point taken out
+      const b = snap(); knives[h.object.userData.k].p.splice(h.object.userData.i, 1); commit(b); analyze(); down = null; return;
+    }
     if (h) { drag = { ...h.object.userData, before: snap() }; selKnife = drag.k; controls.enabled = false; cv.setPointerCapture(e.pointerId); return; }
   }
   if (['del', 'keep_b', 'fill', 'flat'].includes(mode)) {
@@ -528,7 +722,14 @@ cv.addEventListener('pointerup', (e) => {
   if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;   // (a drag turned the view)
   const hit = pick(e, meshes);
   if (!hit) return;
-  if (mode === 'knife') {
+  if (mode === 'path') {   // a point; on the first one again (a few pixels off): the line closed
+    if (pending.length >= 3) {
+      const r = cv.getBoundingClientRect(), s = new V3(...pending[0]).project(camera);
+      if (Math.hypot((s.x + 1) / 2 * r.width + r.left - e.clientX, (1 - s.y) / 2 * r.height + r.top - e.clientY) < 12) { closePath(); return; }
+    }
+    pending.push(hit.point.toArray().map((x) => +x.toFixed(5)));
+    analyze();
+  } else if (mode === 'knife') {
     pending.push(hit.point.toArray());
     if (pending.length === 3) {
       const b = snap();
@@ -590,7 +791,8 @@ function updateButtons() {
 }
 $('doCut').onclick = async () => {
   try {
-    const r = await post('/api/knife/cut', { model: D.model, knives: knives.map((k) => { const g = k.perp ? knifeGeom(k) : null;
+    const r = await post('/api/knife/cut', { model: D.model, knives: knives.map((k) => { if (k.type === 'path') return { type: 'path', p: k.p };
+      const g = k.perp ? knifeGeom(k) : null;
       return { p: k.p, margin: k.margin ?? .08, disc: g && g.disc ? { c: g.c.toArray(), n: g.n.toArray(), r: g.r } : undefined }; }),
       keep: keep.map((k) => k.p), edits, clean: cleanOpts() });
     const res = await waitTask(r.task, TX.cutting);
@@ -690,7 +892,8 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 window.sf3dKnife = { get knives() { return knives; }, get keep() { return keep; }, get edits() { return edits; }, analyze, camera, controls, scene,
-  setMode, info: () => ({ T, parts, kept: kept ? kept.reduce((a, b) => a + b, 0) : 0, warnings }) };
+  setMode, closePath, get pending() { return pending; }, pickAt: (x, y) => { const h = pick({ clientX: x, clientY: y }, meshes); return h ? h.point.toArray() : null; },
+  info: () => ({ T, parts, kept: kept ? kept.reduce((a, b) => a + b, 0) : 0, warnings, bridges: bridges.map((b) => (b ? b.length : 0)) }) };
 </script>
 </body>
 </html>

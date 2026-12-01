@@ -13,13 +13,17 @@
   ],
   "commits": [
     "3b077ab",
-    "90a5ec8"
+    "90a5ec8",
+    "0577b25"
   ],
   "tags": [
     "armour",
+    "godot",
     "kit",
     "knife",
     "mask",
+    "mask-frame",
+    "points",
     "segmentation",
     "skeleton",
     "tripo",
@@ -146,6 +150,36 @@
       "measured_on": "голосование сдвигов, сетка 0,2 мм",
       "run": null,
       "note_ru": "манжета и перчатка — 259 из 259"
+    },
+    {
+      "what_ru": "Вершины чистого скелета, которые маски прячут в примерочной Godot (скелет от Tripo)",
+      "before": 155,
+      "after": 31947,
+      "unit_ru": "из 33 820",
+      "better": "higher",
+      "measured_on": "правило sf3d_equip.gd на теле файла с клипами",
+      "run": null,
+      "note_ru": "before = ключ в своей системе сетки (повёрнута на 90°); after = body_mask.flatten: ключ в мировой системе"
+    },
+    {
+      "what_ru": "Кость сквозь вещь, комплект с исходного рыцаря, худший клип",
+      "before": 9.8,
+      "after": 0.0,
+      "unit_ru": "%",
+      "better": "lower",
+      "measured_on": "blender_wear_qa.py, весь комплект разом, 12 клипов",
+      "run": null,
+      "note_ru": "before = маска только под вещью; after = маска «по кости» (bones). 17 вещей ножом по точкам и дисками"
+    },
+    {
+      "what_ru": "Доля модели в «наплечнике» после реза у проймы",
+      "before": 96.0,
+      "after": 10.2,
+      "unit_ru": "% модели",
+      "better": "lower",
+      "measured_on": "отчёт blender_knife.py",
+      "run": null,
+      "note_ru": "before = плоский диск по пройме; after = линия по точкам с резом всех слоёв в полосе"
     }
   ],
   "media": [

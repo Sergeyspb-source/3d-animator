@@ -61,6 +61,9 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=body_path)
 arm = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
 body_parts = [o for o in bpy.context.scene.objects if o.type == "MESH" and o.vertex_groups]  # skips the importer's bone-shape Icosphere
+sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+import body_mask as _BMF  # noqa: E402
+_BMF.flatten(body_parts)   # (a mask's places: the world's at rest, as the fitting room's GLB holds them)
 before = set(bpy.context.scene.objects)
 bpy.ops.import_scene.gltf(filepath=armour_path)
 new = [o for o in bpy.context.scene.objects if o not in before]

@@ -37,6 +37,9 @@ arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
 if arm is None:
     fail("no skeleton")
 body = [o for o in bpy.data.objects if o.type == "MESH" and o.vertex_groups and not o.name.startswith(PARTS)]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import body_mask as _BMF  # noqa: E402
+_BMF.flatten(body)   # (the masks' places: the world's at rest, as they were made)
 actions = [a for a in bpy.data.actions if any(fc.data_path.startswith("pose.bones") for fc in getattr(a, "fcurves", []))] or list(bpy.data.actions)
 before = set(bpy.data.objects)
 bpy.ops.import_scene.gltf(filepath=job["piece"])

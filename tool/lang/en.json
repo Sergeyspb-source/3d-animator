@@ -4008,7 +4008,7 @@
  "web.knife_way": "How to split",
  "web.knife_tripo": "Tripo segments",
  "web.knife_knife": "Cut with the knife",
- "web.knife_note": "The knife: three points on the model make a disc through them that cuts. The parts show at once; «keep this» is a click. Then the edge is cleaned and the piece goes onto the character (carried by the skeleton, a wall, weights, a mask) or is kept as a finished piece.",
+ "web.knife_note": "The knife: three points on the model make a disc through them that cuts; where the piece's shape is not simple (a knee, an armhole, a mail hem) — a cut by points round it, running along the surface. The parts show at once; «keep this» is a click. Then the edge is cleaned and the piece goes onto the character (carried by the skeleton, a wall, weights, a mask) or is kept as a finished piece.",
  "web.knife_open": "Open the knife",
  "web.knife_preparing": "Getting the model ready (skeleton, light copy)…",
  "web.knife_upload": "GLB of the dressed model (Tripo, Hunyuan, TRELLIS.2, Pixal3D)",
@@ -4061,5 +4061,10 @@
  "anim.archer_draw": "Aim and loose",
  "anim.archer_arrow_back": "Arrow from the back, draw",
  "anim.archer_arrow_quiver": "Arrow from the hip quiver, draw",
- "anim.archer_sword_shield": "Bow down, shield and sword"
+ "anim.archer_sword_shield": "Bow down, shield and sword",
+ "knife.mode_path": "Cut by points: clicks on the model round the piece — the cut runs along the surface from point to point (a knee, an armhole, a plate's edge)",
+ "knife.hint_path": "Place points along the piece's edge all round it. A click on the first point or Enter closes the line; Backspace takes the last one back, Esc drops it. Alt-click on a point of a finished line takes it out.",
+ "knife.path": "Line",
+ "knife.path_points": "points: {}",
+ "knife.bridge": "Not parted: the part holds on round the line — the way is shown in magenta. Put a point on it or run the line across it."
 }

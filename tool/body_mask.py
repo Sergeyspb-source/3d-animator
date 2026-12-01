@@ -10,12 +10,32 @@ three corners are all hidden, so the body's edge at the piece's rim stays.
 
 The vertices are given by their positions, as the glTF mesh holds them (Y up, mesh-local), in thousandths of a unit
 (integers): the index order differs between files, a position does not; Blender's import moves them by ~1e-5, so the
-lookups (godot/sf3d_equip.gd, the editors) also try the next thousandth when a coordinate is near the cells' edge."""
+lookups (godot/sf3d_equip.gd, the editors) also try the next thousandth when a coordinate is near the cells' edge.
+Every script that writes or reads masks first calls flatten() on the body it imported: the positions are then the
+world's at rest, which is what a GLB Blender writes holds (the fitting room's character is one)."""
 import heapq
 import math
 
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+
+
+def flatten(objs):
+    """The meshes' own frame made the world's (their transform moved into their data, the object left at identity):
+    a mask's places are then where a vertex is at rest in the world, as a GLB Blender writes holds it. A skeleton
+    rigged by Tripo comes in with its armature turned 90 deg about the vertical and its mesh's own frame turned with it:
+    masks made in that frame missed the fitting room's skin altogether (155 of 33820 vertices: the clean skeleton showed
+    under the armour in Godot). A mesh already in the world's frame (our own rigs) is left as it is. -> how many moved."""
+    from mathutils import Matrix
+    n = 0
+    for o in objs:
+        M = o.matrix_world.copy()
+        if all(abs(M[i][j] - (1.0 if i == j else 0.0)) < 1e-7 for i in range(4) for j in range(4)):
+            continue
+        o.data.transform(M, shape_keys=True)
+        o.matrix_world = Matrix.Identity(4)
+        n += 1
+    return n
 
 
 def _bvh(objs):

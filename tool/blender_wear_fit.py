@@ -65,6 +65,8 @@ if arm is None:
 arm.data.pose_position = "REST"
 bpy.context.view_layer.update()
 body = [o for o in bpy.data.objects if o.type == "MESH" and o.vertex_groups and not o.name.startswith(PARTS)]
+import body_mask as _BMF  # noqa: E402
+_BMF.flatten(body)   # (a mask's places: the world's at rest, as the fitting room's GLB holds them)
 if not body:
     fail(_t("blender.the_character_has_no_skin_with"))
 character_objs = set(bpy.data.objects)

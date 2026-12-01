@@ -29,6 +29,8 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 job = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text(encoding="utf-8"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import body_mask as _BMF  # noqa: E402
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
 pieces = []
@@ -38,6 +40,7 @@ for p in job["pieces"]:
     new = [o for o in bpy.data.objects if o not in before]
     # (its skinned meshes only: the importer adds an icosphere of its own - the bones' display shape, 2 m across)
     meshes = [o for o in new if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)]
+    _BMF.flatten(meshes)   # (the places written: the world's at rest, as the GLB holds them)
     arm = next((o for o in new if o.type == "ARMATURE"), None)
     pieces.append((p, meshes, arm))
 arms = [a for _, _, a in pieces if a]
