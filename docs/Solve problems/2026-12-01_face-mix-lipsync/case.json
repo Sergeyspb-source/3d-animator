@@ -1,0 +1,80 @@
+{
+  "id": "2026-12-01_face-mix-lipsync",
+  "title_ru": "Как взять лучшее от липсинка и от видео в одном клипе лица?",
+  "title_en": "Lip sync for the mouth, the video for the rest: one face clip",
+  "hook_ru": "Липсинк говорит губами персонажа даже под чужой голос за кадром. Смесь замечает, что губы на видео не двигаются, и держит рот закрытым.",
+  "status": "solved",
+  "date": "2026-12-01",
+  "sessions": [{"name": "Мимика с видео", "id": null}],
+  "commits": ["7ea4d90"],
+  "tags": ["face", "mocap", "lipsync", "mediapipe", "whisper", "godot"],
+  "sources": [
+    {"what_ru": "Речь: интервью астронавта Марка Ванде Хая, 18.3 с с 296-й секунды (ведущий за кадром на 7.7–12.1 с)",
+     "author": "NASA", "license": "public domain (NASA media)",
+     "urls": ["https://images.nasa.gov/details/jsc2021m000102_Expedition_65_Vande_Hei_Live_Shots_210323"],
+     "local": "work/face_mocap/src_speech/vandehei_18s.mp4"}
+  ],
+  "video": {
+    "potential": 3,
+    "why_ru": "Продолжение ролика про мимику с видео: «дубляж наоборот» — губы от липсинка, лицо от человека",
+    "wow_moment_ru": "Ведущий говорит за кадром: у липсинка гоблин болтает, у смеси молчит, как астронавт",
+    "length_seconds": 75,
+    "thumbnail": {"image": "src/01_mix_goblin_2560.png", "text_ru": "ГУБЫ ОТ ЛИПСИНКА, ЛИЦО ОТ ЧЕЛОВЕКА"}
+  },
+  "numbers": [
+    {"what_ru": "Рот открыт, пока говорит ведущий за кадром", "before": 0.184, "after": 0.0, "unit_ru": "jawOpen", "better": "lower",
+     "measured_on": "интервью NASA, 7.7–12.1 с", "run": "repeat", "note_ru": "before = липсинк, after = смесь"},
+    {"what_ru": "Рот открыт на своей речи, максимум", "before": 0.34, "after": 0.58, "unit_ru": "jawOpen", "better": "higher",
+     "measured_on": "интервью NASA", "run": "repeat", "note_ru": "before = запись с видео, after = смесь"},
+    {"what_ru": "Трубочка губ («у»), максимум", "before": 0.0, "after": 0.62, "unit_ru": "mouthPucker", "better": "higher",
+     "measured_on": "интервью NASA", "run": "repeat", "note_ru": "before = запись, after = смесь"},
+    {"what_ru": "Улыбка, максимум", "before": 0.19, "after": 1.0, "unit_ru": "mouthSmile", "better": "higher",
+     "measured_on": "интервью NASA", "run": "repeat", "note_ru": "before = липсинк, after = смесь"},
+    {"what_ru": "Совпадение рта смеси с липсинком на своей речи", "before": 0.26, "after": 1.0, "unit_ru": "корреляция",
+     "better": "higher", "measured_on": "интервью NASA", "run": "repeat", "note_ru": "before = запись против липсинка"},
+    {"what_ru": "Время сборки клипа на 18 с видео", "before": 19, "after": 37, "unit_ru": "секунд", "better": "lower",
+     "measured_on": "Ryzen 5 7535HS + RTX 4060 8 ГБ", "run": "repeat", "note_ru": "before = одна запись, after = со смесью (Whisper)"}
+  ],
+  "media": [
+    {"file": "img/01_mix_goblin.jpg", "clean": "src/01_mix_goblin_2560.png", "kind": "render", "role": "result", "pair": null,
+     "caption_ru": "Кадр видео и тот же миг липсинка, записи и смеси на гоблине в Godot"},
+    {"file": "img/02_curves.png", "clean": null, "kind": "chart", "role": "check", "pair": null,
+     "caption_ru": "Кривые трёх клипов: рот, трубочка, улыбка, моргание"},
+    {"file": "img/03_mix_girl.jpg", "clean": "src/03_mix_girl_2560.png", "kind": "render", "role": "result", "pair": null,
+     "caption_ru": "То же на девушке-гоблине"},
+    {"file": "img/04_panel.png", "clean": null, "kind": "ui", "role": "result", "pair": null,
+     "caption_ru": "Галочка «Рот из липсинка» во вкладке «Мимика с видео»"},
+    {"file": "img/05_wardrobe.jpg", "clean": null, "kind": "render", "role": "result", "pair": null,
+     "caption_ru": "Смесь в примерочной Godot"}
+  ],
+  "models": [
+    {"role": "after", "path": "export/character/goblin_hero_2/goblin_hero_2_landmarks_rigged.glb", "label_ru": "Гоблин",
+     "height_m": null, "front_yaw_deg": 0, "quirks_ru": "клипы лица — только в тестовой копии D:/conda/tmp/sf3d_mocap_test"},
+    {"role": "after", "path": "export/character/women_young_no_segment_no_rig/women_young_no_segment_no_rig_landmarks_rigged.glb",
+     "label_ru": "Девушка-гоблин", "height_m": null, "front_yaw_deg": 0, "quirks_ru": ""}
+  ],
+  "beats": [
+    {"n": 1, "seconds": 12, "say_ru": "В прошлый раз мы сняли мимику с видео. Липсинк рисует губы чётче, но слышит любой голос, а запись видит лицо, но плохо видит рот.",
+     "sub_ru": "Липсинк: рот · Видео: лицо", "show": ["img/02_curves.png"]},
+    {"n": 2, "seconds": 12, "say_ru": "В интервью астронавта четыре секунды говорит ведущий за кадром, и гоблин шевелит губами чужими словами.",
+     "sub_ru": "Чужой голос: рот 0.18", "show": ["img/01_mix_goblin.jpg"]},
+    {"n": 3, "seconds": 14, "say_ru": "Решение как дубляж: губы озвучивает липсинк, лицо играет человек. Рот из липсинка включается, только если слышен голос и двигаются губы на видео.",
+     "sub_ru": "голос + губы → липсинк", "show": ["img/04_panel.png"]},
+    {"n": 4, "seconds": 14, "say_ru": "Ведущий говорит — гоблин молчит. Астронавт улыбается — гоблин улыбается. Моргает — в тот же миг.",
+     "sub_ru": "Чужой голос: рот 0.18 → 0", "show": ["img/01_mix_goblin.jpg", "img/03_mix_girl.jpg"]},
+    {"n": 5, "seconds": 10, "say_ru": "Рот совпадает с липсинком на сто процентов, а моргания и поворот головы — с видео. Работает и в примерочной Годо.",
+     "sub_ru": "рот r=1.0 · моргания r=1.0", "show": ["img/05_wardrobe.jpg"]}
+  ],
+  "reproduce_in_app": [
+    "Персонаж → персонаж со скелетом по ориентирам → Лицо → Речь",
+    "«Мимика с видео»: видеофайл со звуком, имя клипа, «Звук с видео» включён",
+    "«Рот из липсинка», при желании точный текст и язык → «Сделать клип лица»",
+    "Клип играет слева на персонаже; «Открыть в Godot» — примерочная с этой репликой"
+  ],
+  "regenerate": [
+    "D:\\conda\\envs\\sf3d\\python.exe -I tool\\face_mocap.py work\\face_mocap\\src_speech\\vandehei_18s.mp4 <копия персонажа>_landmarks_rigged.glb --name speech_mix --mouth-lipsync --lang en",
+    "D:\\conda\\envs\\sf3d\\python.exe -I work\\face_mocap\\check\\godot_shots.py <glb> <clip.face.json> mix_<персонаж>/<lipsync|rec|mix> 0.37,0.65,1.53,9.43,15.8 --zoom=1.5",
+    "D:\\conda\\envs\\sf3d\\python.exe -I work\\face_mocap\\check\\make_mix_sheet.py mix_goblin_hero_2 sheet.jpg --full sheet_2560.png",
+    "D:\\conda\\envs\\sf3d\\python.exe -I work\\face_mocap\\check\\compare_mix.py <mocap.face.json> <lipsync.face.json> <mix.face.json> <lipsync.json> out.png 0-6.7,13.0-15.5"
+  ]
+}
