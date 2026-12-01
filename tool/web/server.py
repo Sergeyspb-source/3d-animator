@@ -638,6 +638,32 @@ async def char_keep_fist(req: Request):
         return {"ok": False, "log": str(e)}
 
 
+@app.get("/api/char/fist_sources")
+def char_fist_sources():
+    return CH.fist_sources()
+
+
+@app.post("/api/char/fist_capture")
+async def char_fist_capture(req: Request):
+    import hand_pose as HP
+    p = await req.json()
+    v = _char(p.get("id") or "")
+    root = HP.SOURCE_DIR.resolve()
+    files = []
+    for f in p.get("files") or []:   # (only pictures / videos from the hand's folder, or export / work / input)
+        q = Path(f).resolve()
+        files.append(str(q if (q == root or root in q.parents) else _allowed(f)))
+    if not files:
+        raise HTTPException(400, "no files")
+    return _char_task("web.task_fistcap", v, CH.fist_capture_task(v, files, bool(p.get("knuckles", True))), "fistcap")
+
+
+@app.post("/api/char/fist_undo")
+async def char_fist_undo(req: Request):
+    p = await req.json()
+    return {"ok": CH.fist_undo(_char(p.get("id") or ""))}
+
+
 @app.get("/editor/wear")
 def editor_wear(id: str):
     v = _char(id)

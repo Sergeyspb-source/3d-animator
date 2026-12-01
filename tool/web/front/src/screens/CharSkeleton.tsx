@@ -2,7 +2,7 @@
 // split in parts), by landmarks (the markup editor, then the build), the pose and the fist (any skeleton), the bones
 // and their weights (a viewer). Long jobs go into the shared task queue.
 import { useEffect, useRef, useState } from 'react';
-import { Button, Group, Kbd, NumberInput, Popover, ScrollArea, SegmentedControl, Select, Slider, Stack, Switch, Text, useMantineColorScheme } from '@mantine/core';
+import { Button, Checkbox, Group, Kbd, NumberInput, Popover, ScrollArea, SegmentedControl, Select, Slider, Stack, Switch, Text, useMantineColorScheme } from '@mantine/core';
 import { useHotkeys, useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconAdjustments } from '@tabler/icons-react';
@@ -12,6 +12,7 @@ import { asCharacter, useCurrent, useObjects } from '../objects';
 import EditorFrame, { fieldValue } from '../components/EditorFrame';
 import Viewer3D from '../components/Viewer3D';
 import { useOverview } from './CharOverview';
+import { ZoomImage } from '../components/Zoom';
 
 type Mode = 'auto' | 'markup' | 'pose' | 'bones';
 interface Opts { naming: string; weld: boolean; mouth: string; eyes: boolean; eye_colour: boolean; face_topo: boolean; face_smooth: number; kit: string; kits: { value: string; label: string }[] }
@@ -38,6 +39,14 @@ export default function CharSkeleton({ bridges }: { bridges: { markup: string; p
   const [hasMarkup, setHasMarkup] = useState(false);
   const [note, setNote] = useState('');
   const fistTimer = useRef(0);
+  // «Fist from a video»: pictures / videos of one held hand pose -> the remembered fist
+  const [fistFiles, setFistFiles] = useState<{ path: string; name: string; kind: string }[]>([]);
+  const [fistDir, setFistDir] = useState('');
+  const [fistPick, setFistPick] = useState<string[]>([]);
+  const [knuckles, setKnuckles] = useState(true);
+  const [fistShots, setFistShots] = useState<string[]>([]);
+  const readFistFiles = () => get<{ files: { path: string; name: string; kind: string }[]; folder: string }>('/api/char/fist_sources')
+    .then((r) => { setFistFiles(r.files); setFistDir(r.folder); }).catch(() => setFistFiles([]));
   const running = useStore(live, (s) => Object.values(s.tasks).some((x) => x.kind === 'char' && x.meta?.char === id && (x.status === 'running' || x.status === 'queued')));
 
   useEffect(() => { get<Opts>('/api/char/options').then(setOpts); }, []);
@@ -47,6 +56,11 @@ export default function CharSkeleton({ bridges }: { bridges: { markup: string; p
     if (tk.status === 'error') notifications.show({ color: 'rust', title: tk.title, message: tk.error || '' });
     else if (tk.status === 'done') notifications.show({ color: 'patina', message: tk.title });
     if (tk.meta?.what === 'landmarks' && tk.status === 'done') { setPageMode('pose'); setV(Date.now()); }
+    if (tk.meta?.what === 'fistcap' && tk.status === 'done') {
+      setV(Date.now());   // (the pose page again: its «Fist» takes the new one)
+      setNote(tk.result?.log || '');
+      setFistShots(tk.result?.overlays || []);
+    }
   });
 
   const setOpt = async (patch: Partial<Opts>) => {
@@ -81,6 +95,27 @@ export default function CharSkeleton({ bridges }: { bridges: { markup: string; p
       <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>
         {mode === 'markup' ? t(pageMode === 'pose' ? 'web.rig_markup_pose' : 'web.rig_markup_hint') : mode === 'pose' ? note || plain(t('lm.rig_pose_info')) : mode === 'bones' ? plain(t('cr.view_any_info')) : ''}
       </Text>
+      {mode === 'pose' && (
+        <Popover position="bottom-end" width={380} shadow="md" onOpen={readFistFiles}>
+          <Popover.Target><Button size="compact-sm" variant="default">{t('web.fistcap')}</Button></Popover.Target>
+          <Popover.Dropdown>
+            <Stack gap="xs">
+              <Text size="xs" c="dimmed">{t('web.fistcap_note', fistDir)}</Text>
+              {fistFiles.length ? (
+                <Checkbox.Group value={fistPick} onChange={setFistPick}>
+                  <Stack gap={4}>{fistFiles.map((f) => <Checkbox key={f.path} size="xs" value={f.path} label={`${f.name} · ${t(f.kind === 'video' ? 'web.fistcap_video' : 'web.fistcap_picture')}`} />)}</Stack>
+                </Checkbox.Group>
+              ) : <Text size="xs">{t('web.fistcap_none')}</Text>}
+              <Switch size="xs" label={t('web.fistcap_knuckles')} checked={knuckles} onChange={(e) => setKnuckles(e.currentTarget.checked)} />
+              <Group grow>
+                <Button size="xs" disabled={running || !fistPick.length} onClick={() => post('/api/char/fist_capture', { id, files: fistPick, knuckles })}>{t('web.fistcap_go')}</Button>
+                <Button size="xs" variant="default" onClick={async () => { const r = await post<{ ok: boolean }>('/api/char/fist_undo', { id }); if (r.ok) { setV(Date.now()); setNote(t('web.fistcap_undone')); } }}>{t('web.fistcap_undo')}</Button>
+              </Group>
+              {fistShots.length > 0 && <Group gap={4}>{fistShots.map((s) => <ZoomImage key={s} src={s} group={fistShots} w={110} radius="sm" />)}</Group>}
+            </Stack>
+          </Popover.Dropdown>
+        </Popover>
+      )}
       {mode === 'markup' && opts && <>
         {pageMode === 'pose' && <Button size="compact-sm" variant="subtle" color="gray" onClick={() => setPageMode('markup')}>{t('web.rig_back_to_markup')}</Button>}
         <Popover position="bottom-end" width={360} shadow="md">

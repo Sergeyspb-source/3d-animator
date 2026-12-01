@@ -227,6 +227,27 @@ TEXTS = {
                      "(a few minutes). Then «Read the folder» and «Retarget onto the model» above: the feet are put on "
                      "the floor as in the own clips. In the Godot fitting room these clips are the block «Own recordings»."),
     "web.fmc_one_cam": ("одна камера", "one camera"),
+    "web.task_fistcap": ("Кулак с видео", "Fist from a video"),
+    "web.fistcap": ("Кулак с видео", "Fist from a video"),
+    "web.fistcap_note": ("Снимите свою кисть в нужной позе (кулак, хват рукояти) — фото с разных сторон или видео, "
+                         "где кисть медленно поворачивается, — и положите в {}. MediaPipe найдёт суставы, позу "
+                         "сведёт со всех кадров и запишет как кулак персонажа: его берут «Кулак» в позе, редактор "
+                         "брони и хват в примерочной.",
+                         "Film your hand in the pose (a fist, a grip on a handle): photos from several sides or a video "
+                         "turning the hand slowly; put them in {}. MediaPipe finds the joints, pools the pose over all "
+                         "frames and writes it as the character's fist: the pose's «Fist», the armour editor and the "
+                         "fitting room's grip use it."),
+    "web.fistcap_video": ("видео", "video"),
+    "web.fistcap_picture": ("фото", "picture"),
+    "web.fistcap_none": ("В папке пока нет фото и видео кисти.", "No pictures or videos of a hand in the folder yet."),
+    "web.fistcap_knuckles": ("Свод ладони (костяшки среднего и безымянного чуть выше)",
+                             "The palm's arch (the middle and ring knuckles a little higher)"),
+    "web.fistcap_go": ("Снять кулак", "Take the fist"),
+    "web.fistcap_undo": ("Вернуть прежний", "Back to the old one"),
+    "web.fistcap_undone": ("Прежний кулак возвращён.", "The old fist is back."),
+    "web.fistcap_running": ("Ищу кисть на {} файлах…", "Finding the hand on {} files…"),
+    "web.fistcap_done": ("Кулак записан: кадров взято {} из {}, в {}. Нажмите «Кулак» в позе.",
+                         "The fist is written: {} of {} frames taken, into {}. Press «Fist» in the pose."),
     "web.fmc_recording": ("Запись", "Recording"),
     "web.fmc_none": ("Обработанных записей не найдено", "No processed recordings found"),
     "web.fmc_pick": ("Выберите запись", "Pick a recording"),

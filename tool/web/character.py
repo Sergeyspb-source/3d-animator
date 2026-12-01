@@ -224,6 +224,43 @@ def keep_rig_fist(value: str, markup: str) -> str:
     return ""
 
 
+def fist_sources() -> dict:
+    """The pictures and videos of a hand to take the fist from (hand_pose.SOURCE_DIR, the same folder as FreeMoCap's
+    videos)."""
+    import hand_pose as HP
+    return {"files": HP.sources(), "folder": str(HP.SOURCE_DIR)}
+
+
+def fist_capture_task(value: str, files: list, knuckles: bool = True):
+    """«Fist from a video»: MediaPipe Hands on the pictures / videos of one held pose (several sides pooled) ->
+    the character's fistPose (the remembered fist the editor's «Fist» and the fitting room's grip use); the fist it
+    had is kept one step back."""
+    def run(task):
+        import hand_pose as HP
+        rigged = (UI._char_files(value) or {}).get("rigged")
+        if not rigged or not LM.is_rig(rigged):
+            raise ValueError(_t("lm.rig_pose_needs_a_skeleton"))
+        work = Path(T.load_config()["work_dir"]) / "hand_pose" / Path(rigged).stem
+        work.mkdir(parents=True, exist_ok=True)
+        task.set_lines([_t("web.fistcap_running", len(files))])
+        cap = HP.capture(files, work / "capture.json", "R", work / "overlay")
+        pose = HP.fist_from_capture(rigged, cap, "LR", 1.0 if knuckles else 0.0)
+        pose.pop("_thumb_miss", None)
+        meta = HP.write_fist(rigged, pose)
+        ang = cap.get("angles", {})
+        log = _t("web.fistcap_done", cap.get("frames", 0), cap.get("frames_found", 0), meta.name)
+        task.set_lines([log, "  ".join(f"{k}: {'/'.join(str(round(a)) for a in v)}" for k, v in ang.items())])
+        return {"markup": str(meta), "angles": ang, "log": log,
+                "overlays": sorted(str(p) for p in (work / "overlay").glob("*.png"))}
+    return run
+
+
+def fist_undo(value: str) -> bool:
+    import hand_pose as HP
+    rigged = (UI._char_files(value) or {}).get("rigged")
+    return bool(rigged and HP.undo_fist(rigged))
+
+
 def bones_page(value: str) -> str:
     rigged = (UI._char_files(value) or {}).get("rigged")
     if not rigged or not LM.is_rig(rigged):

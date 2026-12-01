@@ -4010,5 +4010,17 @@
  "web.knife_note": "The knife: three points on the model make a disc through them that cuts. The parts show at once; «keep this» is a click. Then the edge is cleaned and the piece goes onto the character (carried by the skeleton, a wall, weights, a mask) or is kept as a finished piece.",
  "web.knife_open": "Open the knife",
  "web.knife_preparing": "Getting the model ready (skeleton, light copy)…",
- "web.knife_upload": "GLB of the dressed model (Tripo, Hunyuan, TRELLIS.2, Pixal3D)"
+ "web.knife_upload": "GLB of the dressed model (Tripo, Hunyuan, TRELLIS.2, Pixal3D)",
+ "web.task_fistcap": "Fist from a video",
+ "web.fistcap": "Fist from a video",
+ "web.fistcap_note": "Film your hand in the pose (a fist, a grip on a handle): photos from several sides or a video turning the hand slowly; put them in {}. MediaPipe finds the joints, pools the pose over all frames and writes it as the character's fist: the pose's «Fist», the armour editor and the fitting room's grip use it.",
+ "web.fistcap_video": "video",
+ "web.fistcap_picture": "picture",
+ "web.fistcap_none": "No pictures or videos of a hand in the folder yet.",
+ "web.fistcap_knuckles": "The palm's arch (the middle and ring knuckles a little higher)",
+ "web.fistcap_go": "Take the fist",
+ "web.fistcap_undo": "Back to the old one",
+ "web.fistcap_undone": "The old fist is back.",
+ "web.fistcap_running": "Finding the hand on {} files…",
+ "web.fistcap_done": "The fist is written: {} of {} frames taken, into {}. Press «Fist» in the pose."
 }

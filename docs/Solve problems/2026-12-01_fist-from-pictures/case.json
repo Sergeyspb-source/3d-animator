@@ -1,0 +1,55 @@
+{
+ "id": "2026-12-01_fist-from-pictures",
+ "title_ru": "Можно ли научить гоблина сжимать кулак по фотографии своей руки?",
+ "title_en": "Can a goblin learn to make a fist from a photo of your hand?",
+ "hook_ru": "Нейросеть нашла все 21 сустав кулака — а большой палец гоблина пролетел мимо: он в полтора раза длиннее человеческого.",
+ "status": "solved",
+ "date": "2026-12-01",
+ "sessions": [{"name": "FreeMoCap (по заданию «Правки проекта»)", "id": null}],
+ "commits": ["6fcdb2a"],
+ "tags": ["hands", "fist", "mediapipe", "grip", "markup", "godot"],
+ "video": {
+  "potential": 3,
+  "why_ru": "Понятная идея «сфотографируй руку — получи кулак» и наглядный дефект длинного большого пальца.",
+  "wow_moment_ru": "Фото кулака — и у гоблина в Godot тот же кулак на рукояти меча.",
+  "length_seconds": 50,
+  "thumbnail": {"image": "src/capfist2_side.png", "text_ru": "ФОТО → КУЛАК"}
+ },
+ "numbers": [
+  {"what_ru": "Средние и крайние суставы на кости против снятых", "before": null, "after": 0.1, "unit_ru": "градуса",
+   "better": "lower", "measured_on": "hand_pose.check, goblin_hero_2", "run": null, "note_ru": "основания пальцев 1–10°"},
+  {"what_ru": "Пясть большого пальца, доля длины ладони", "before": 0.40, "after": 0.67, "unit_ru": "",
+   "better": "lower", "measured_on": "before — живая кисть с картинки, after — гоблин", "run": null, "note_ru": "причина: палец проходил мимо кулака"},
+  {"what_ru": "Кончик большого пальца от места", "before": null, "after": 1, "unit_ru": "мм", "better": "lower",
+   "measured_on": "после поправки, кулак", "run": null, "note_ru": ""},
+  {"what_ru": "Кнопка «Кулак с видео» на одной картинке", "before": null, "after": 4, "unit_ru": "секунды",
+   "better": "lower", "measured_on": "процессор ноутбука", "run": "repeat", "note_ru": ""}
+ ],
+ "media": [
+  {"file": "img/01_points_on_pictures.jpg", "clean": "src/fist_thumbside.png", "kind": "render", "role": "context", "pair": null,
+   "caption_ru": "Суставы, найденные на картинках кулака и хвата."},
+  {"file": "img/02_goblin_hand_joints.jpg", "clean": "src/rest_a.png", "kind": "render", "role": "problem", "pair": null,
+   "caption_ru": "Суставы кисти гоблина: длинный, отставленный большой палец."},
+  {"file": "img/03_fists.jpg", "clean": "src/capfist2_side.png", "kind": "render", "role": "before_after", "pair": "fist",
+   "caption_ru": "Ручной кулак, снятый «как есть», снятый с поправкой большого пальца, хват."},
+  {"file": "img/04_app_button.jpg", "clean": null, "kind": "ui", "role": "how", "pair": null,
+   "caption_ru": "Кнопка «Кулак с видео» в «Поза и кулак»."},
+  {"file": "img/05_godot_sword.jpg", "clean": null, "kind": "screenshot", "role": "result", "pair": null,
+   "caption_ru": "Меч в кулаке в примерочной Godot: ручной и снятый кулак."}
+ ],
+ "models": [
+  {"role": "after", "path": "work/hand_pose_test/posed3_fist_thumbside.glb", "label_ru": "Гоблин со снятым кулаком",
+   "height_m": 0.95, "front_yaw_deg": 0, "quirks_ru": "поза записана прямо в суставы GLB"},
+  {"role": "before", "path": "work/hand_pose_test/posed_userfist.glb", "label_ru": "Гоблин с ручным кулаком",
+   "height_m": 0.95, "front_yaw_deg": 0, "quirks_ru": ""}
+ ],
+ "beats": [
+  {"n": 1, "seconds": 8, "say_ru": "Кулак у персонажа — пятнадцать поворотов фаланг. Раньше их подбирали мышью.", "sub_ru": "15 фаланг вручную", "show": ["img/03_fists.jpg"]},
+  {"n": 2, "seconds": 10, "say_ru": "Теперь фото своей кисти: нейросеть находит двадцать один сустав.", "sub_ru": "21 сустав", "show": ["img/01_points_on_pictures.jpg"]},
+  {"n": 3, "seconds": 12, "say_ru": "Четыре пальца встали до градуса, а большой палец пролетел мимо: у гоблина он в полтора раза длиннее.", "sub_ru": "0,67 против 0,40", "show": ["img/02_goblin_hand_joints.jpg"]},
+  {"n": 4, "seconds": 10, "say_ru": "Мы стали ставить кончик пальца туда, где он лежит у человека.", "sub_ru": "кончик на место: 1 мм", "show": ["img/03_fists.jpg"]},
+  {"n": 5, "seconds": 10, "say_ru": "И гоблин сжал рукоять меча за четыре секунды.", "sub_ru": "4 с", "show": ["img/05_godot_sword.jpg"]}
+ ],
+ "reproduce_in_app": ["Персонаж → Скелет → Поза и кулак → Кулак с видео → отметить фото → Снять кулак → «Кулак» в позе"],
+ "regenerate": ["D:\\conda\\envs\\sf3d\\python.exe tool\\hand_pose.py apply <rigged.glb> <capture.json> <pose.json> --posed <out.glb>"]
+}

@@ -116,11 +116,14 @@ class Rig:
         if "matrix" in nd:
             return np.array(nd["matrix"], float).reshape(4, 4).T
         q = list(nd.get("rotation", [0, 0, 0, 1]))
+        t = np.array(nd.get("translation", [0, 0, 0]), float)
         if posed and i in posed:
-            q = qmul(q, posed[i])
+            q = qmul(q, posed[i][:4])
+            if len(posed[i]) >= 7:   # (a knuckle's shift, in its parent's axes: the markup's fistPose)
+                t = t + np.array(posed[i][4:7], float)
         m = np.eye(4)
         m[:3, :3] = quat(q) * np.array(nd.get("scale", [1, 1, 1]), float)
-        m[:3, 3] = nd.get("translation", [0, 0, 0])
+        m[:3, 3] = t
         return m
 
     def world(self, i, posed=None, memo=None):
@@ -135,9 +138,10 @@ def _rot(m):
     return r / np.cbrt(np.linalg.det(r))
 
 
-def fist_from_capture(rigged, cap, sides="LR"):
-    """{"index1_R": [x, y, z, w], ...}: each finger bone's turn from rest (its own glTF axes) so the hand takes the
-    captured pose (cap: hand_capture.py's json)"""
+def fist_from_capture(rigged, cap, sides="LR", knuckles=1.0):
+    """{"index1_R": [x, y, z, w(, tx, ty, tz)], ...}: each finger bone's turn from rest (its own glTF axes) so the
+    hand takes the captured pose (cap: hand_capture.py's json); knuckles: the share of the captured palm's arch taken
+    (the middle and ring knuckles' shift, in the hand's axes)"""
     rig = Rig(rigged)
     out = {}
     for s in sides:
@@ -151,6 +155,22 @@ def fist_from_capture(rigged, cap, sides="LR"):
         F, hl = hand_frame(P(h), P(i1), P(p1), P(t1))
         c = np.array(cap["points"], float) if cap.get("hand", "R") == s else mirrored(cap["points"])
         T = P(h) + (c * hl) @ F.T                       # the captured points laid in the character's hand
+        # the palm's arch: in a fist the middle and ring knuckles stand off the line of the index and little ones
+        # (the frame's palm axis; index and little finger lie on it by the frame's making). Only that height is
+        # taken - the knuckles' spread is the character's own. Shifts as the markup keeps them: in the hand's axes.
+        Hw = rig.world(h)
+        Rh, sh = _rot(Hw), float(np.cbrt(np.linalg.det(Hw[:3, :3])))
+        shift = {}
+        for f, lm in (("middle", 9), ("ring", 13)):
+            b = ids[f"{f}1_{s}"]
+            if b is None or knuckles <= 0:
+                continue
+            rest_palm = float(np.dot(P(b) - P(h), F[:, 2])) / hl
+            dz = (float(c[lm][2]) - rest_palm) * knuckles
+            if abs(dz) < .005:
+                continue
+            shift[b] = Rh.T @ (F[:, 2] * dz * hl) / sh
+        # (the fingers' directions are taken at rest: a knuckle's shift carries its whole finger with it)
         for f in FINGERS:
             chain = [ids[f"{f}{n}_{s}"] for n in (1, 2, 3)]
             if None in chain:
@@ -168,7 +188,7 @@ def fist_from_capture(rigged, cap, sides="LR"):
                 target = T[b_] - T[a_]
                 dW = rot_between(dW_par @ rest_dir, target) @ dW_par
                 d = Rb.T @ dW_par.T @ dW @ Rb
-                out[f"{f}{k + 1}_{s}"] = to_q(d)
+                out[f"{f}{k + 1}_{s}"] = to_q(d) + ([float(v) for v in shift[b]] if b in shift else [])
                 dW_par = dW
         _thumb_onto_fingers(rig, ids, s, c, out)
     return out
@@ -184,7 +204,7 @@ def _thumb_onto_fingers(rig, ids, s, c, out):
     if None in need:
         return
     t1, t2, t3, i2, i3, m2 = need
-    posed = {rig.id(k): v for k, v in out.items() if rig.id(k) is not None}
+    posed = {rig.id(k): v for k, v in out.items() if rig.id(k) is not None and isinstance(v, list)}
     memo = {}
     W = lambda i: rig.world(i, posed, memo)
     # the captured thumb tip in a frame of the captured fingers (index PIP, index DIP, middle PIP)
@@ -236,6 +256,8 @@ def posed_glb(rigged, pose, out):
             continue
         nd = j["nodes"][i]
         nd["rotation"] = qmul(nd.get("rotation", [0, 0, 0, 1]), v[:4])
+        if len(v) >= 7:
+            nd["translation"] = [float(a) + float(b) for a, b in zip(nd.get("translation", [0, 0, 0]), v[4:7])]
     js = json.dumps(j, separators=(",", ":")).encode()
     js += b" " * ((4 - len(js) % 4) % 4)
     rest = b[20 + n:]
@@ -247,7 +269,7 @@ def posed_glb(rigged, pose, out):
 def check(rigged, pose, cap, sides="LR"):
     """the pose's bends per finger joint on the rig against the captured ones, degrees"""
     rig = Rig(rigged)
-    posed = {rig.id(k): v[:4] for k, v in pose.items() if rig.id(k) is not None}
+    posed = {rig.id(k): v for k, v in pose.items() if rig.id(k) is not None and isinstance(v, list)}
     memo = {}
     res = {}
     for s in sides:
@@ -265,6 +287,59 @@ def check(rigged, pose, cap, sides="LR"):
                    for k in (1, 2, 3)]
             res[f"{f}_{s}"] = [round(g, 1) for g in got]
     return res
+
+
+PICS_VIDEOS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".mp4", ".mov", ".avi", ".mkv", ".webm")
+SOURCE_DIR = Path("D:/conda/freemocap/videos")   # where the hand's pictures and videos are put (as for FreeMoCap)
+
+
+def sources(folder=None):
+    """the pictures and videos to take a hand pose from: [{path, name, kind}], newest first"""
+    d = Path(folder or SOURCE_DIR)
+    out = []
+    for p in sorted(d.glob("*")) if d.is_dir() else []:
+        if p.is_file() and p.suffix.lower() in PICS_VIDEOS:
+            out.append({"path": str(p), "name": p.name, "when": p.stat().st_mtime,
+                        "kind": "video" if p.suffix.lower() in (".mp4", ".mov", ".avi", ".mkv", ".webm") else "picture"})
+    return sorted(out, key=lambda r: -r["when"])
+
+
+def write_fist(rigged, pose):
+    """the pose as the character's remembered fist (fistPose in its markup / passport, as «Remember the fist» writes
+    it); the fist it had is kept as fistPose_before (one step back). Returns the markup's path."""
+    sys.path.insert(0, str(ROOT))
+    import landmarks as LM
+    rigged = Path(rigged)
+    if not LM.is_rig(rigged):
+        raise ValueError(f"not a skeleton: {rigged}")
+    meta = LM._read_meta(rigged)
+    if LM.is_landmark_rig(rigged) and not meta:
+        raise ValueError(f"no markup beside {rigged}")
+    if meta.get("fistPose"):
+        meta["fistPose_before"] = meta["fistPose"]
+    fp = dict(meta.get("fistPose") or {})
+    fp.update({k: v for k, v in pose.items() if isinstance(v, list)})
+    meta["fistPose"] = fp
+    if not LM.is_landmark_rig(rigged):
+        meta.setdefault("naming", LM.rig_naming(rigged))
+        meta.setdefault("path", str(rigged))
+    path = LM.rig_meta(rigged)
+    path.write_text(json.dumps(meta, ensure_ascii=False, indent=1 if LM.is_landmark_rig(rigged) else 2), encoding="utf-8")
+    return path
+
+
+def undo_fist(rigged):
+    """the fist before the last captured one put back (fistPose_before); False when there is none"""
+    sys.path.insert(0, str(ROOT))
+    import landmarks as LM
+    meta = LM._read_meta(Path(rigged))
+    if not meta.get("fistPose_before"):
+        return False
+    meta["fistPose"] = meta.pop("fistPose_before")
+    path = LM.rig_meta(Path(rigged))
+    path.write_text(json.dumps(meta, ensure_ascii=False, indent=1 if LM.is_landmark_rig(Path(rigged)) else 2),
+                    encoding="utf-8")
+    return True
 
 
 def capture(files, out_json, hand="R", overlay=None):
