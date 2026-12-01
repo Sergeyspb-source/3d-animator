@@ -127,4 +127,4 @@
 - Стенд: `work/archer_keys` (`sheets.py` — листы кадров, `render_cmp.py` — рендер клипа как в видео с палочками
   лука и стрелы, `cmp_sheet.py`, `make_video.py`, `run_all.sh`); примерочная — `work/archer_mocap/godot_archer.py`
   (`WEAPONS=`).
-- Коммит: см. `case.json`.
+- Коммит: `307d367`.
