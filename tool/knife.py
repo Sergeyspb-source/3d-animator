@@ -6,7 +6,8 @@ prepare(cfg, model, rig)  the dressed model with a skeleton (rigged once by `rig
                           UniRig, cached per file), its light copy for the page and its joints (blender_knife.py prep);
 cut(cfg, req)             the exact cut and cleaning in Blender (blender_knife.py cut): the segment (skinned to the
                           dressed skeleton), a copy with its wall, its light copy and its open edges for the page;
-fit(cfg, req, rigged)     the last cut put on the character (blender_knife_fit.py) as any fitted piece:
+fit(cfg, req, rigged)     the last cut put on the character (blender_knife_fit.py), with pictures of its own (not the
+                          generated model's whole atlas: own_atlas), as any fitted piece:
                           <item>.glb, .mask.json, .src.glb (the cut with its wall and the dressed skeleton: the
                           «Finished piece» editor places it by its own skeleton) and .fit.json (the knife's settings);
 save_ready(cfg, req, rigged)  only .src.glb + .fit.json: the piece opens in «Finished piece (GLB)» to be placed by hand;
@@ -196,6 +197,17 @@ def shrink_images(glb, max_side=2048, quality=90) -> int:
     return len(raw) - len(blob)
 
 
+def own_atlas(glb) -> dict:
+    """The piece's own small pictures in place of the generated model's whole atlas (glb_own_atlas: its UV islands
+    copied pixel for pixel into a square of their own; a bracer's 2048 maps became 384). Never fails a fit: on any
+    trouble the piece keeps the atlas."""
+    try:
+        import glb_own_atlas as OA
+        return OA.own_atlas(glb)
+    except Exception as e:   # noqa: BLE001
+        return {"error": str(e)[:300]}
+
+
 def item_name(rigged, kind, name=None) -> str:
     """<kind>_<name> (wear_files' rule: the kind first, so the folder and the layer follow); the same name again is
     the same piece made anew."""
@@ -213,6 +225,7 @@ def _write_fit(rigged, item, kind, req, p, src_glb: Path):
     src = WF.path(rigged, item, ".src.glb", kind=kind, make=True)
     src.write_bytes(src_glb.read_bytes())
     shrink_images(src)
+    own_atlas(src)
     fit = WF.path(rigged, item, ".fit.json", kind=kind)
     fit.write_text(json.dumps({"item": item, "src": src.name, "saved": datetime.now().isoformat(timespec="seconds"),
                                "state": None, "knife": _knife_state(req, p)}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -249,6 +262,7 @@ def fit(cfg, req, rigged) -> dict:
         raise RuntimeError(fail.split(" ", 1)[1] if fail else (o + e)[-800:])
     rep = json.loads(line.split(" ", 1)[1])
     rep["bytes_saved"] = shrink_images(fw / "piece.glb")
+    rep["own_atlas"] = own_atlas(fw / "piece.glb")
     out.write_bytes((fw / "piece.glb").read_bytes())
     if (fw / "mask.json").exists():
         mask.write_bytes((fw / "mask.json").read_bytes())

@@ -19,6 +19,7 @@
   ],
   "tags": [
     "armour",
+    "atlas",
     "godot",
     "kit",
     "knife",
@@ -27,6 +28,7 @@
     "points",
     "segmentation",
     "skeleton",
+    "textures",
     "tripo",
     "tripo-segment",
     "weights"
@@ -181,6 +183,16 @@
       "measured_on": "отчёт blender_knife.py",
       "run": null,
       "note_ru": "before = плоский диск по пройме; after = линия по точкам с резом всех слоёв в полосе"
+    },
+    {
+      "what_ru": "Файлы комплекта ножа (17 вещей), текстуры",
+      "before": 80.6,
+      "after": 10.4,
+      "unit_ru": "МБ",
+      "better": "lower",
+      "measured_on": "размер GLB вещей на стенде skelet_knife",
+      "run": null,
+      "note_ru": "before = в каждой вещи весь атлас 2048 ×3; after = glb_own_atlas: свои острова пиксель в пиксель, наруч 384, кираса 1344"
     }
   ],
   "media": [
