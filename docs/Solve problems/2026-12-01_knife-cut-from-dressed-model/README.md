@@ -260,6 +260,7 @@
   `tool/knife_editor.html` (страница ножа), `tool/web/knife_api.py` (маршруты `/editor/knife`, `/api/knife/*`),
   `tool/web/lang_knife.py` (тексты), `tool/web/front/src/screens/EquipTools.tsx` (выбор «Разрезать ножом / Сегменты Tripo»).
 - Коммиты: `3b077ab` — нож целиком (редактор, срез, чистка, подгонка, веб, тексты, гайды) и этот разбор.
+- `90a5ec8` — скелет в латах: сборка разложенного набора, вещи, режимы подгонки для набора, глава разбора.
 - Как повторить: стенд `D:\conda\tmp\sf3d_knife_test` (копии `export` и `work`, сервер на 7894 —
   `webtest/server_knife.py`, Blender через `tool/blender_queue.py`). Срез и подгонка трёх вещей —
   `work/kt/drive.py bracer cuirass helmet`, проверка в движении — `KQA=bracer,cuirass,helmet`, рендеры —
