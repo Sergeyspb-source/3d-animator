@@ -123,4 +123,4 @@
   `tool/web/front/src/screens/CharSkeleton.tsx`.
 - Стенд: `work/hand_pose_test` (`gen_hands.py`, `render_hand.py`, `render_joints.py`, позы и рендеры);
   примерочная: `work/freemocap_test/scripts/godot_check.py` с `MARKUP`, `WEAPON`, `FOCUS`.
-- Коммиты: см. `case.json`.
+- Коммиты: `6fcdb2a` — инструменты кисти; `8f4f087` — кнопка, свод ладони, разбор.
