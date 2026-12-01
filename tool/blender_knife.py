@@ -6,12 +6,14 @@ TRELLIS.2, Pixal3D: one shell, the clothes and the body in one surface) by discs
 job {"mode": "prep", "model": dressed (rigged) GLB, "out_dir": folder, "faces": 80000}
     the page's light copy: preview.glb (no skin, at most `faces` triangles, pictures at most 1024) and joints.json
     (the skeleton's joints in glTF axes, for «square to the bone» and the joint warning), info in the PREP_OK line.
-job {"mode": "cut", "model", "knives": [{p: [3 points], normal?, margin?}], "keep": [points], "edits": [{c, r, mode}],
+job {"mode": "cut", "model", "knives": [{p: [3 points], normal?, margin?} | {type: "path", p: [points round the piece]}],
+     "keep": [points], "edits": [{c, r, mode}],
      "clean": {islands, spikes, fans, straighten, smooth, holes}, "wall": thickness (0: none), "out": segment.glb,
      "preview": light copy for the page, "edges": open edges JSON for the page, "report": JSON}
     1) the model as one mesh, welded by position (a glTF import splits every UV seam: the seams would part it),
     2) each knife splits the edges it crosses inside its disc (bmesh bisect_plane on that part only), the new edges on
-       the plane are marked and the mesh is split along them: connected parts are the segments,
+       the plane are marked and the mesh is split along them: connected parts are the segments; a cut by points
+       (type "path": a closed line of points on the surface) runs along the surface between them (knife_geo.path_cut),
     3) the parts under the `keep` points stay; the page's brush strokes («del»: faces whose middle is in the sphere go,
        «keep»: they come back, even from another part, and the cleaning leaves them alone),
     4) cleaning: needles and splinters on the open edge (a triangle with two open edges and a sharp corner or a tiny
@@ -141,7 +143,8 @@ bm.from_mesh(me)
 bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5 * H)   # the UV seams' split vertices joined
 cut_l = bm.edges.layers.int.new("knife_cut")
 prot_l = bm.faces.layers.int.new("knife_keep")
-knives = [KG.knife(k) for k in job.get("knives") or []]
+KNIVES = job.get("knives") or []
+knives = [None if KG.is_path(k) else KG.knife(k) for k in KNIVES]   # (a cut by points: no disc)
 rep = {"faces_in": len(bm.faces), "knives": []}
 EDGE = KG.mean_edge(bm)
 EPS = 1e-6 * H
@@ -176,7 +179,13 @@ def faces_in_disc(kf):
     return out
 
 
+PATH_PTS = []   # the cuts by points: (point, plane point, plane normal) of each of their new vertices
 for i, kf in enumerate(knives):
+    if KG.is_path(KNIVES[i]):
+        r_, pts_ = KG.path_cut(bm, [KG.G2B(p) for p in KNIVES[i].get("p") or []], cut_l, i + 1, EDGE, EPS)
+        rep["knives"].append(r_)
+        PATH_PTS += pts_
+        continue
     if kf is None:
         rep["knives"].append({"ok": False})
         continue
@@ -352,8 +361,18 @@ if clean.get("islands"):
 rep["removed"] = removed
 
 
+PATH_KD = None
+if PATH_PTS:
+    from mathutils.kdtree import KDTree
+    PATH_KD = KDTree(len(PATH_PTS))
+    for i, (p, _a, _m) in enumerate(PATH_PTS):
+        PATH_KD.insert(p, i)
+    PATH_KD.balance()
+
+
 def on_knife(v, band):
-    """The knife whose plane the vertex lies near (inside its disc), or None."""
+    """The knife whose plane the vertex lies near (inside its disc), or None; by a cut by points: its span's plane
+    ({c, n, path}) when the vertex lies on that cut's line."""
     best, bd = None, band
     for kf in knives:
         if kf is None:
@@ -361,6 +380,10 @@ def on_knife(v, band):
         d = abs((v.co - kf["c"]).dot(kf["n"]))
         if d <= bd and KG.in_disc(kf, v.co, band):
             best, bd = kf, d
+    if best is None and PATH_KD is not None:
+        _co, i, d = PATH_KD.find(v.co)
+        if i is not None and d <= band:
+            best = {"c": PATH_PTS[i][1], "n": PATH_PTS[i][2], "path": True}
     return best
 
 
@@ -428,7 +451,7 @@ if clean.get("straighten"):
     for e in KG.boundary_edges(bm):
         for v in e.verts:
             kf = on_knife(v, band)
-            if kf is not None:
+            if kf is not None and not kf.get("path"):   # (a cut by points lies on its line already)
                 d = (v.co - kf["c"]).dot(kf["n"])
                 if abs(d) > EPS:
                     v.co -= kf["n"] * d

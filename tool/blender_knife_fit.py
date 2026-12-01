@@ -72,8 +72,10 @@ KINDS = {
 # job "wall": false - a part that is a closed shell already or carries the body's own bones inside (Tripo's segmented
 # kit: the skull in the helmet, the ribs in the breastplate): no inner copy; "push": false - left where it was put (its
 # own bones lie on ours: pushed out, it would leave them); "double_sided": true - its faces drawn from both sides (a
-# thin plate with no wall seen from inside is not see-through); "mask": "hide" in place of the kind's way - every body
-# vertex under it hidden (variant A: the kit's own bones replace ours there)
+# thin plate with no wall seen from inside is not see-through); "mask_way": "hide" in place of the kind's way - every
+# body vertex under it hidden (variant A: the kit's own bones replace ours there), "bones" - that and every body vertex
+# on the piece's own bones over the stretch it covers ("descend": the bones past them too; a helmet and a boot by
+# default: our bigger skull and toes stood out of the knight's), "none" - nothing hidden (variant B)
 
 
 def fail(msg):
@@ -826,6 +828,63 @@ def seen_kept(keys, pieces, deg=25, rays=24):
     return [k for k in keys if not (len(k) == 3 and tuple(k) in gone)]
 
 
+def bones_hidden(pieces, descend, margin=.05, least=.04):
+    """Variant A by the bone (job "mask_way": "bones"): every body vertex whose main bone is one of the piece's own,
+    within the stretch of that bone the piece covers (its vertices' reach along it, `margin` of the bone round it),
+    hidden; with `descend` (a helmet, a boot) the bones past a covered bone's tail wholly. Hidden only where the piece
+    is over it, our bigger skull stood out over the helmet and our shins before the greaves: the pieces cut from a
+    dressed skeleton carry its own bones, ours go there. A bone with under `least` of the piece's vertices is left."""
+    Wa = d_arm.matrix_world
+    B = {b.name: b for b in d_arm.data.bones}
+    span, cnt, tot = {}, {}, 0
+    for o in pieces:
+        gi = {g.index: g.name for g in o.vertex_groups}
+        Wo = o.matrix_world
+        for v in o.data.vertices:
+            if not v.groups:
+                continue
+            g = max(v.groups, key=lambda x: x.weight)
+            bn = gi.get(g.group)
+            if bn not in B or g.weight < .3:
+                continue
+            tot += 1
+            b = B[bn]
+            h, t = Wa @ b.head_local, Wa @ b.tail_local
+            d = t - h
+            u = (Wo @ v.co - h).dot(d) / max(d.length_squared, 1e-12)
+            s = span.setdefault(bn, [u, u])
+            s[0], s[1] = min(s[0], u), max(s[1], u)
+            cnt[bn] = cnt.get(bn, 0) + 1
+    span = {b: s for b, s in span.items() if cnt[b] >= least * max(1, tot)}
+    whole = set()
+    if descend:
+        for bn, s in span.items():
+            if s[1] >= .9:
+                whole |= {c.name for c in B[bn].children_recursive}
+    out = set()
+    for o in body:
+        gi = {g.index: g.name for g in o.vertex_groups}
+        Wo = o.matrix_world
+        for v in o.data.vertices:
+            if not v.groups:
+                continue
+            g = max(v.groups, key=lambda x: x.weight)
+            bn = gi.get(g.group)
+            on = bn in whole
+            if not on and bn in span:
+                b = B[bn]
+                h, t = Wa @ b.head_local, Wa @ b.tail_local
+                d = t - h
+                u = (Wo @ v.co - h).dot(d) / max(d.length_squared, 1e-12)
+                on = span[bn][0] - margin <= u <= span[bn][1] + margin
+            if on:
+                c = v.co
+                out.add((round(c.x * 1000), round(c.z * 1000), round(-c.y * 1000)))
+    rep["mask_bones"] = {b: [round(s[0], 2), round(s[1], 2)] for b, s in span.items()}
+    rep["mask_bones_whole"] = sorted(whole)[:12]
+    return out
+
+
 if job.get("mask"):
     import body_mask as BM
     zs = [(o.matrix_world @ v.co).z for o in body for v in o.data.vertices]
@@ -861,6 +920,9 @@ if job.get("mask"):
         keys = []
     elif way == "hide":   # variant A: all of the body under it hidden (its own bones show instead)
         keys = BM.body_mask(body, out_objs, erode=0)
+    elif way == "bones":   # variant A by the bone: ours on the piece's bones over its stretch, and under it
+        under = {tuple(k) for k in BM.body_mask(body, out_objs, erode=0) if len(k) == 3}
+        keys = [list(k) for k in under | bones_hidden(out_objs, bool(job.get("descend", kind in ("helmet", "footwear"))))]
     elif way == "head":
         keys = seen_kept(BM.body_mask(body, out_objs, cover=30, erode=1), out_objs)
         # only the skin that moves with the head itself: by the jaw, the lips, the neck it moves under the rigid shell
