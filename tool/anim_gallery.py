@@ -120,8 +120,13 @@ CLIPS = [
     ("emotes", "addon", "Angry", _t("anim.angry"), False, []),
     ("emotes", "mocap", "Insult", _t("anim.taunt"), False, []),
     ("emotes", "mocap", "Cheer_One_arm", _t("anim.cheering"), False, []),
+    # the archer's own clips, keyed by hand from the user's videos (blender_humanoid_anim.py ARCHER)
+    ("archer", "archer", "archer_draw", _t("anim.archer_draw"), False, ["bow"]),
+    ("archer", "archer", "archer_arrow_back", _t("anim.archer_arrow_back"), False, ["bow"]),
+    ("archer", "archer", "archer_arrow_quiver", _t("anim.archer_arrow_quiver"), False, ["bow"]),
+    ("archer", "archer", "archer_sword_shield", _t("anim.archer_sword_shield"), False, SS),
 ]
-PROC = {"twohand": dict(twohand=True, blade="fingers"), "shield": dict(shield=True, blade="fingers")}
+PROC = {"twohand": dict(twohand=True, blade="fingers"), "shield": dict(shield=True, blade="fingers"), "archer": {}}
 
 # Mixamo packs downloaded into Animations/Mixamo/<pack>/ (FBX, without skin): every clip of a pack into a group;
 # a pack there replaces the procedural clips of its kind (REPLACES). Labels are the files' names, the pack's words off.

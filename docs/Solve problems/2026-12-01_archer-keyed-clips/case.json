@@ -1,0 +1,76 @@
+{
+ "id": "2026-12-01_archer-keyed-clips",
+ "title_ru": "Можно ли сделать клипы лучника по видео вручную, раз нейросеть с одной камеры путает руки?",
+ "title_en": "Can archer clips be keyed by hand from videos when one-camera tracking mixes up the arms?",
+ "hook_ru": "Нейросеть развернула лучника грудью к цели и положила лук плашмя; позы, снятые глазами с кадров, дали тот же выстрел, что в видео.",
+ "status": "solved",
+ "date": "2026-12-01",
+ "sessions": [
+  {
+   "name": "Лучники (по заданию «Правки проекта»)",
+   "id": null
+  }
+ ],
+ "commits": [],
+ "tags": [
+  "animation",
+  "archer",
+  "bow",
+  "keyframes",
+  "video",
+  "godot"
+ ],
+ "video": {
+  "potential": 3,
+  "why_ru": "Наглядное сравнение «нейросеть против глаза» и ролики «видео рядом с клипом».",
+  "wow_moment_ru": "Видео и наш клип рядом, кадр в кадр: выпуск стрелы в одну и ту же секунду.",
+  "length_seconds": 45,
+  "thumbnail": {
+   "image": "img/01_draw.jpg",
+   "text_ru": "ПО КАДРАМ"
+  }
+ },
+ "numbers": [
+  {
+   "what_ru": "Клипы лучника по видео",
+   "before": 1,
+   "after": 4,
+   "unit_ru": "клипа, годных для игры",
+   "better": "higher",
+   "measured_on": "archer_wiry_1, archer_muscular_1, примерочная Godot",
+   "run": null,
+   "note_ru": "до: из MediaPipe годилась только ходьба"
+  },
+  {
+   "what_ru": "Изменения в старых процедурных клипах",
+   "before": null,
+   "after": 0,
+   "unit_ru": "байт",
+   "better": "lower",
+   "measured_on": "idle, walk, bow_shoot, attack_slash на archer_wiry_1",
+   "run": null,
+   "note_ru": "файл совпал побайтно"
+  }
+ ],
+ "media": [
+  {"file": "img/01_draw.jpg", "clean": null, "kind": "render", "role": "result", "pair": "draw", "caption_ru": "Прицел и выстрел: видео и клип."},
+  {"file": "img/02_arrow_back.jpg", "clean": null, "kind": "render", "role": "result", "pair": "back", "caption_ru": "Стрела из-за спины."},
+  {"file": "img/03_arrow_quiver.jpg", "clean": null, "kind": "render", "role": "result", "pair": "quiver", "caption_ru": "Стрела из колчана на боку."},
+  {"file": "img/04_sword_shield.jpg", "clean": null, "kind": "render", "role": "result", "pair": "sword", "caption_ru": "Лук на землю, щит и меч."},
+  {"file": "img/05_godot.jpg", "clean": null, "kind": "screenshot", "role": "result", "pair": null, "caption_ru": "Примерочная Godot с луком, мечом и щитом."},
+  {"file": "img/06_muscular.jpg", "clean": null, "kind": "render", "role": "result", "pair": null, "caption_ru": "Мускулистый лучник."}
+ ],
+ "models": [],
+ "beats": [
+  {"n": 1, "seconds": 10, "say_ru": "Нейросеть по одному видео развернула гоблина грудью к цели и положила лук плашмя.", "sub_ru": "одна камера", "show": ["img/05_godot.jpg"]},
+  {"n": 2, "seconds": 15, "say_ru": "Мы прочитали видео кадр за кадром и поставили позы: колчан, стрела, наложение, натяжение, выпуск.", "sub_ru": "по кадрам", "show": ["img/02_arrow_back.jpg"]},
+  {"n": 3, "seconds": 12, "say_ru": "Правая рука идёт через колчан и тетиву к подбородку, левая держит лук вертикально.", "sub_ru": "лук вертикально", "show": ["img/01_draw.jpg"]},
+  {"n": 4, "seconds": 8, "say_ru": "И гоблин стреляет, как в видео.", "sub_ru": "кадр в кадр", "show": ["img/01_draw.jpg"]}
+ ],
+ "reproduce_in_app": [
+  "Анимации → галерея → группа «Лучник (по видео)»"
+ ],
+ "regenerate": [
+  "blender -b -P tool/blender_humanoid_anim.py -- <rigged.glb> <out.glb> clips=archer_draw,archer_arrow_back,archer_arrow_quiver,archer_sword_shield"
+ ]
+}

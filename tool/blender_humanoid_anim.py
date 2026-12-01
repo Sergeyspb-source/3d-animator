@@ -487,6 +487,101 @@ _BOW_LOOSE = _BOW_DRAW | {"hand_R": (-20, 0, 0)}
 BOW_SHOOT = keyed([(0.0, _BOW_IDLE), (0.22, _BOW_NOCK), (0.5, _BOW_DRAW), (0.66, _BOW_DRAW), (0.7, _BOW_LOOSE), (0.82, _BOW_LOOSE),
                    (1.0, _BOW_IDLE)])
 
+# ---- the archer's own clips, keyed by hand from the user's videos (a goblin archer, 5 s each; the key moments read off
+# the frames in order). The bow in the left hand, the quiver and the scabbard on the right hip, the shield carried on the
+# back. Not in the default library: clips=archer_draw,archer_arrow_back,archer_arrow_quiver,archer_sword_shield. The body
+# is keyed at the videos' seconds; the right hand goes by IK through named places (the quiver, the nock on the bow, the
+# anchor under the chin, the scabbard), the left one holds the bow out to the mark and turns it upright for the draw (the
+# bow lies along the hand's knuckle line), and the fingers pinch the arrow, hook the string and open at the loose.
+def _arch_body(turn=1.0, look=1.0, wide=1.0, breathe=0.0, lean=0.0, arms=True):
+    """side on to the mark (the character's forward): the hips and the spine turned right, the neck and the head back
+    to the mark (look of the way), the feet as far apart as wide (0..1) along the arrow's line"""
+    p = pose(hips=(0, 0, -58 * turn), thigh_L=(5 * wide, 4 + 9 * wide, 0), thigh_R=(-5 * wide, 4 + 9 * wide, 0),
+             shin_L=(-5 - 4 * wide, 0, 0), shin_R=(-5 - 2 * wide, 0, 0), neck=(0, 0, 30 * turn * look),
+             head=(2 + breathe, 0, 50 * turn * look), hip_t=(0, 0, -0.014 * wide - 0.002 * breathe),
+             **spine_split(-2 + breathe + lean, 0, -24 * turn))
+    if arms:
+        p.update(arm_L=(16, 6, 0), forearm_L=(30, 0, 0), arm_R=(4, 6, 0), forearm_R=(14, 0, 0))
+    return p
+
+
+_A_AIM = _arch_body()
+_A_AIM_B = _arch_body(breathe=1.5)
+_A_FOLLOW = _arch_body() | {"head": (4, 0, 48)}
+# the arrow clips stand side on with the feet as they are (the videos' archer does not step): the bow low toward the
+# mark, the right hand up behind the shoulder (the back quiver) or down behind the hip (the hip quiver)
+_S_STAND = _arch_body(look=.45, wide=0)
+_S_REACH_UP = _arch_body(look=.3, wide=0, lean=-4) | {"head": (-4, 0, 14)}
+_S_PULL = _arch_body(look=.4, wide=0, lean=-6) | {"head": (-8, 0, 20)}
+_S_NOCK = _arch_body(look=.8, wide=0)
+_S_AIM = _arch_body(wide=0)
+_S_HIP = _arch_body(look=.2, wide=0, lean=6) | {"head": (10, 0, 4)}
+# the bow dropped, the shield from the back, the sword from the right hip; turning from side on to the enemy (forward)
+_W_OPEN = _arch_body(look=.45, wide=0, turn=.8) | {"arm_L": (30, 22, 0), "forearm_L": (10, 0, 0), "arm_R": (10, 24, 0)}
+_W_BACK = _arch_body(look=.2, wide=0, turn=.7, lean=4)
+_W_SHIELD = _arch_body(look=.5, wide=.4, turn=.45) | {"hip_t": (0, 0, -0.01)}
+_W_GUARD = pose(hips=(4, 0, -12), thigh_L=(18, 10, 0), thigh_R=(-14, 10, 0), shin_L=(-24, 0, 0), shin_R=(-18, 0, 0),
+                foot_L=(4, 0, 0), foot_R=(8, 0, 0), head=(-2, 0, 10), hip_t=(0, 0, -0.03), **spine_split(10, 0, 6))
+# name: (seconds, body keys [(sec, pose)], right hand [(sec, place | None, elbow pole)], left hand [(sec, place | None)],
+#        the left hand turned [(sec, the bow upright 0..1, the bow low toward the mark 0..1)], fingers {side: [(sec, preset)]})
+ARCHER = {
+    "archer_draw": (5.17, [(0, _A_AIM), (1.8, _A_AIM_B), (3.55, _A_AIM), (3.7, _A_FOLLOW), (5.17, _A_FOLLOW)],
+                    [(0, "anchor", "draw"), (3.6, "anchor", "draw"), (3.72, "loose", "draw"), (5.17, "loose", "draw")],
+                    [(0, "bow_aim"), (3.62, "bow_aim"), (3.85, "bow_recoil"), (4.4, "bow_aim"), (5.17, "bow_aim")],
+                    [(0, 1, 0), (5.17, 1, 0)],
+                    {"R": [(0, "hook"), (3.6, "hook"), (3.68, "open"), (4.4, "relaxed"), (5.17, "relaxed")],
+                     "L": [(0, "fist"), (5.17, "fist")]}),
+    "archer_arrow_back": (5.0, [(0, _S_STAND), (0.5, _S_STAND), (1.0, _S_REACH_UP), (2.1, _S_REACH_UP), (2.75, _S_PULL),
+                                (3.15, _S_STAND), (3.5, _S_NOCK), (3.8, _S_NOCK), (4.6, _S_AIM), (5.0, _S_AIM)],
+                          [(0, None, "down"), (0.5, None, "down"), (1.0, "quiver_back", "up"), (2.1, "quiver_back", "up"),
+                           (2.75, "arrow_up", "up"), (3.15, "chest", "down"), (3.5, "nock", "draw"), (3.8, "nock", "draw"),
+                           (4.6, "anchor", "draw"), (5.0, "anchor", "draw")],
+                          [(0, "bow_low"), (3.0, "bow_low"), (3.45, "bow_half"), (4.0, "bow_aim"), (5.0, "bow_aim")],
+                          [(0, 0, 1), (3.0, 0, 1), (3.6, 1, 0), (5.0, 1, 0)],
+                          {"R": [(0, "relaxed"), (0.8, "open"), (1.6, "open"), (1.9, "pinch"), (3.55, "pinch"),
+                                 (3.85, "hook"), (5.0, "hook")],
+                           "L": [(0, "fist"), (5.0, "fist")]}),
+    "archer_arrow_quiver": (5.0, [(0, _S_STAND), (0.5, _S_STAND), (0.9, _S_HIP), (2.2, _S_HIP), (2.5, _S_STAND),
+                                  (2.85, _S_PULL), (3.2, _S_STAND), (3.5, _S_NOCK), (3.85, _S_NOCK), (4.6, _S_AIM),
+                                  (5.0, _S_AIM)],
+                            [(0, None, "down"), (0.5, None, "down"), (0.9, "quiver_hip", "back"), (2.2, "quiver_hip", "back"),
+                             (2.5, "arrow_hip_up", "back"), (2.85, "arrow_high", "up"), (3.2, "chest", "down"),
+                             (3.5, "nock", "draw"), (3.85, "nock", "draw"), (4.6, "anchor", "draw"), (5.0, "anchor", "draw")],
+                            [(0, "bow_low"), (2.55, "bow_low"), (3.05, "bow_half"), (3.6, "bow_aim"), (5.0, "bow_aim")],
+                            [(0, 0, 1), (2.55, 0, 1), (3.1, 1, 0), (5.0, 1, 0)],
+                            {"R": [(0, "relaxed"), (0.7, "open"), (1.6, "open"), (2.0, "pinch"), (3.55, "pinch"),
+                                   (3.9, "hook"), (5.0, "hook")],
+                             "L": [(0, "fist"), (5.0, "fist")]}),
+    "archer_sword_shield": (5.0, [(0, _S_STAND), (0.6, _S_STAND), (1.05, _W_OPEN), (1.35, _W_OPEN), (1.7, _W_BACK),
+                                  (2.2, _W_BACK), (2.7, _W_SHIELD), (3.4, _W_SHIELD),
+                                  (3.9, _W_SHIELD | {"head": (14, 0, 0)}), (4.3, _W_SHIELD), (4.85, _W_GUARD),
+                                  (5.0, _W_GUARD)],
+                            [(0, None, "down"), (1.35, None, "down"), (1.75, "back_mid", "out"), (2.2, "back_mid", "out"),
+                             (2.6, "side_out", "out"), (3.0, "shield_front", "down"), (3.3, "shield_front", "down"),
+                             (3.6, None, "down"), (3.95, "sword_hip", "back"), (4.25, "sword_hip", "back"),
+                             (4.5, "sword_out", "out"), (4.85, "guard", "down"), (5.0, "guard", "down")],
+                            [(0, "bow_low"), (0.6, "bow_low"), (0.85, "bow_lift"), (1.05, "bow_drop"), (1.3, None),
+                             (2.85, None), (3.1, "shield_take"), (3.45, "shield_hold"), (5.0, "shield_hold")],
+                            [(0, 0, 1), (0.85, 0, 1), (1.05, 0, 0), (5.0, 0, 0)],
+                            {"R": [(0, "relaxed"), (1.5, "open"), (2.05, "fist"), (3.3, "fist"), (3.45, "open"),
+                                   (3.95, "open"), (4.15, "fist"), (5.0, "fist")],
+                             "L": [(0, "fist"), (0.95, "fist"), (1.05, "open"), (2.9, "open"), (3.15, "fist"), (5.0, "fist")]}),
+}
+ARCHER_FINGER_PRESETS = {   # degrees per joint (1, 2, 3) of the four fingers; the thumb's two outer joints
+    "relaxed": ((15, 20, 10), (12, 10)), "open": ((3, 3, 2), (0, 0)),
+    "pinch": ({"Index": (40, 45, 25), "Middle": (38, 42, 20), "Ring": (34, 38, 16), "Pinky": (34, 38, 16)}, (28, 32)),
+    "hook": ({"Index": (30, 75, 45), "Middle": (34, 75, 45), "Ring": (38, 75, 45), "Pinky": (62, 85, 50)}, (34, 36)),
+    "fist": ((82, 95, 60), (36, 40)),
+}
+
+
+def _arch_keyed(keys, total):
+    return keyed([(s / total, p) for s, p in keys])
+
+
+for _n, _c in ARCHER.items():
+    ARCHER[_n] = (_c[0], _arch_keyed(_c[1], _c[0])) + _c[2:]
+
 CLIPS = {"idle_loop": (3.0, idle, True), "walk_loop": (1.0, walk, True), "run_loop": (0.68, run, True),
          "jump": (1.0, JUMP, False), "fall_loop": (0.8, fall, True), "land": (0.5, LAND, False),
          "attack_slash": (0.95, ATTACK_SLASH, False), "attack_overhead": (1.1, ATTACK_OVERHEAD, False),
@@ -494,6 +589,7 @@ CLIPS = {"idle_loop": (3.0, idle, True), "walk_loop": (1.0, walk, True), "run_lo
          "death": (1.7, DEATH, False),
          "spear_ready_loop": (2.4, spear_ready, True), "spear_thrust": (0.9, SPEAR_THRUST, False),
          "spear_throw": (1.3, SPEAR_THROW, False), "bow_shoot": (2.0, BOW_SHOOT, False)}
+CLIPS.update({_n: (_c[0], _c[1], False) for _n, _c in ARCHER.items()})
 
 
 # ---------------------------------------------------------------- apply a pose to the armature
@@ -848,6 +944,218 @@ def mannered(p, name):
     return p
 
 
+# ---- the archer clips' hands (see ARCHER)
+def _hand_axes(side):
+    """the hand's knuckle line (little finger -> index), its length way (wrist -> knuckles) and palm normal (the thumb's
+    side), in the armature's rest and in the hand bone's rest frame; its finger bones"""
+    S_ = "Left" if side == "L" else "Right"
+    g_ = lambda suf: next((b for b in bones if b.name.endswith(S_ + "Hand" + suf)), None)
+    h_, i_, p_, m_, t_ = g_(""), g_("Index1"), g_("Pinky1"), g_("Middle1"), g_("Thumb1")
+    if not (h_ and i_ and p_ and m_):
+        return None
+    across = (i_.head_local - p_.head_local).normalized()
+    along = (m_.head_local - h_.head_local).normalized()
+    palm = along.cross(across).normalized()
+    if t_ is not None and palm.dot(t_.head_local - h_.head_local) < 0:
+        palm = -palm
+    Mi = REST[NAME["hand_" + side]].inverted()
+    return {"across": across, "palm": palm, "l_across": Mi @ across, "l_along": Mi @ along,
+            "fingers": {f: [b for b in (g_(f + str(k)) for k in (1, 2, 3)) if b is not None]
+                        for f in ("Thumb", "Index", "Middle", "Ring", "Pinky")}}
+
+
+HAX = {s: _hand_axes(s) for s in "LR" if f"hand_{s}" in NAME}
+ARCHER_FINGERS = {b.name for hx in HAX.values() if hx for ch in hx["fingers"].values() for b in ch}
+
+
+def _finger_deg(preset, f, k):
+    four, th = ARCHER_FINGER_PRESETS[preset]
+    if f == "Thumb":
+        return th[k - 2] if k >= 2 else th[0] * .3
+    return (four[f] if isinstance(four, dict) else four)[k - 1]
+
+
+def _finger_rots(side, a, b, u):
+    """the finger bones' local turns of one hand, preset a -> b, u of the way: every joint about the knuckle line
+    toward the palm (the thumb about its own bone x the palm normal), whatever the bones' rolls"""
+    hx = HAX.get(side)
+    out = {}
+    if not hx:
+        return out
+    for f, chain in hx["fingers"].items():
+        for k, b_ in enumerate(chain, 1):
+            ang = _finger_deg(a, f, k) * (1 - u) + _finger_deg(b, f, k) * u
+            tip = b_.tail_local - b_.head_local
+            axis = tip.normalized().cross(hx["palm"]) if f == "Thumb" else hx["across"]
+            if axis.length < 1e-6:
+                continue
+            R = Matrix.Rotation(D(ang), 3, axis.normalized())
+            if (R @ tip - tip).dot(hx["palm"]) < 0:
+                R = Matrix.Rotation(D(-ang), 3, axis.normalized())
+            M = b_.matrix_local.to_3x3()
+            out[b_.name] = (M.inverted() @ R @ M).to_quaternion()
+    return out
+
+
+def _seg(keys, sec):
+    """the two keys of a [(sec, ...)] track around sec and the smoothstep of the way between them"""
+    if sec <= keys[0][0]:
+        return keys[0], keys[0], 0.0
+    for k0, k1 in zip(keys, keys[1:]):
+        if sec <= k1[0]:
+            return k0, k1, smooth((sec - k0[0]) / max(k1[0] - k0[0], 1e-6))
+    return keys[-1], keys[-1], 0.0
+
+
+def _arm_reach(side):
+    return ((B(f"forearm_{side}").head_local - B(f"arm_{side}").head_local).length +
+            (B(f"hand_{side}").head_local - B(f"forearm_{side}").head_local).length)
+
+
+def _body_axes():
+    """this frame's right and forward of the body (from the hip joints), level"""
+    pb = arm.pose.bones
+    r = pb[NAME["thigh_R"]].head - pb[NAME["thigh_L"]].head
+    r = (r - up * r.dot(up)).normalized() if (r - up * r.dot(up)).length > 1e-6 else right
+    return r, up.cross(r).normalized()
+
+
+def _arch_place(name):
+    """a place for a wrist, in the armature's space, from this frame's pose (H: the character's height); the bow's places
+    toward the mark (forward), the body's in the turned body's own axes. -> (place, the arrow's way, body right, front)"""
+    pb = arm.pose.bones
+    H_ = HEIGHT
+    bR, bF = _body_axes()
+    head = pb[NAME["head"]].head.copy()
+    shL, shR = pb[NAME["arm_L"]].head.copy(), pb[NAME["arm_R"]].head.copy()
+    hipR = pb[NAME["thigh_R"]].head.copy()
+    chest = pb[NAME[SPINE_KEYS[-1]]].head.copy()
+    low = pb[NAME[SPINE_KEYS[0]]].head.copy()
+    aim = (fwd + up * .06).normalized()
+    bow = shL + aim * _arm_reach("L") * .96            # (the bow hand held out to the mark, the arm nearly straight)
+    toward = bow - head
+    toward = toward - up * toward.dot(up)
+    toward = toward.normalized() if toward.length > 1e-6 else fwd
+    side_r = toward.cross(up).normalized()             # the right of the arrow's line
+    anchor = head - up * .05 * H_ + toward * .05 * H_ + side_r * .025 * H_
+    P = {"anchor": lambda: anchor, "loose": lambda: anchor - toward * .1 * H_ + side_r * .02 * H_,
+         "nock": lambda: bow + (anchor - bow) * .22, "bow_aim": lambda: bow,
+         "bow_recoil": lambda: bow + fwd * .02 * H_ - up * .04 * H_,
+         "bow_low": lambda: shL + (fwd * .35 - up * .9).normalized() * _arm_reach("L") * .93,
+         "bow_half": lambda: shL + (fwd * .6 - up * .3).normalized() * _arm_reach("L") * .85,
+         "quiver_back": lambda: shR + up * .10 * H_ - bF * .05 * H_ - bR * .02 * H_,
+         "arrow_up": lambda: shR + up * .24 * H_ - bF * .02 * H_ + bR * .04 * H_,
+         "chest": lambda: chest + bF * .2 * H_ + up * .02 * H_ + toward * .06 * H_,
+         "quiver_hip": lambda: hipR + bR * .1 * H_ - bF * .05 * H_ + up * .03 * H_,
+         "arrow_hip_up": lambda: hipR + bR * .08 * H_ - bF * .03 * H_ + up * .18 * H_,
+         "arrow_high": lambda: shR + bR * .06 * H_ - bF * .01 * H_ + up * .06 * H_,
+         "back_mid": lambda: low - bF * .12 * H_ + bR * .03 * H_ + up * .04 * H_,
+         "side_out": lambda: shR + bR * .3 * H_ - up * .15 * H_ - bF * .02 * H_,
+         "shield_front": lambda: chest + bF * .24 * H_ - up * .06 * H_,
+         "sword_hip": lambda: hipR + bR * .06 * H_ + bF * .03 * H_ + up * .02 * H_,
+         "sword_out": lambda: hipR + bR * .14 * H_ + bF * .08 * H_ - up * .04 * H_,
+         "guard": lambda: chest + bF * .3 * H_ - up * .2 * H_ + bR * .1 * H_,
+         "bow_lift": lambda: shL + (bF * .7 - up * .6).normalized() * _arm_reach("L") * .9,
+         "bow_drop": lambda: shL + (bF * .5 - up * .85).normalized() * _arm_reach("L") * .95,
+         "shield_take": lambda: chest + bF * .24 * H_ - up * .04 * H_ - bR * .04 * H_,
+         "shield_hold": lambda: shL + bF * .27 * H_ - up * .24 * H_ - bR * .02 * H_}
+    return P[name](), toward, bR, bF
+
+
+# which way the right hand's fingers point at a place (None: as the arm carries it); bF: the body's front
+_ARCH_POINT = {"quiver_back": lambda tw, bF: (-up * .7 - bF * .5), "arrow_up": lambda tw, bF: up,
+               "quiver_hip": lambda tw, bF: -up, "arrow_hip_up": lambda tw, bF: up, "arrow_high": lambda tw, bF: up,
+               "chest": lambda tw, bF: tw, "nock": lambda tw, bF: tw, "anchor": lambda tw, bF: tw,
+               "loose": lambda tw, bF: tw}
+
+
+def _arch_pole(name, side, toward, bR, bF):
+    s = bR if side == "R" else -bR
+    return {"draw": -toward + up * .15 + toward.cross(up) * .2, "up": up + bF * .3 + s * .4,
+            "down": -up * .7 + s * .4 - bF * .1, "back": s * .6 - bF * .5 + up * .1,
+            "out": s * .8 - bF * .2 - up * .2, "bow": -up * .6 + s * .4}[name]
+
+
+def _aim_hand(side, along_dir, across_dir=None, w=1.0):
+    """turn a hand so its knuckles point along along_dir (and its knuckle line along across_dir), w of the way"""
+    if w <= 0 or side not in HAX or not HAX[side]:
+        return
+    bpy.context.view_layer.update()
+    pb = arm.pose.bones
+    hn = NAME["hand_" + side]
+    m_now = pb[hn].matrix.to_3x3()
+    cur = (m_now @ HAX[side]["l_along"]).normalized()
+    want = cur.lerp(along_dir.normalized(), w).normalized()
+    turn = cur.rotation_difference(want).to_matrix()
+    if across_dir is not None:   # then about the knuckles' way, the knuckle line onto across_dir
+        ac = (turn @ m_now @ HAX[side]["l_across"]).normalized()
+        a2 = across_dir - want * across_dir.dot(want)
+        if a2.length > 1e-6:
+            ac_p = (ac - want * ac.dot(want)).normalized()
+            a2 = a2.normalized()
+            ang = math.atan2(want.dot(ac_p.cross(a2)), ac_p.dot(a2)) * w
+            turn = Matrix.Rotation(ang, 3, want) @ turn
+    set_hand_world(hn, turn @ m_now)
+
+
+def archer_frame(name, t):
+    """the hands of an archer clip at t (0..1): both arms by IK through the clip's places (the arm's own pose where a key
+    has none, its elbow as the pose has it), the right hand's fingers pointed, the bow turned upright or held low toward
+    the mark, the fingers"""
+    sec_total, _fn, rkeys, lkeys, lturn, fingers = ARCHER[name]
+    sec = t * sec_total
+    bpy.context.view_layer.update()
+    pb = arm.pose.bones
+    fk = {}
+    for s_ in "LR":   # the wrists and the elbows as the keyed pose puts them
+        sh, el, wr = (pb[NAME[f"{j}_{s_}"]].head.copy() for j in ("arm", "forearm", "hand"))
+        fk[s_] = (wr, (el - (sh + wr) * .5).normalized())
+
+    def at(key, side):
+        if key[1] is None:
+            return fk[side][0], fk[side][1], None
+        p_, tw_, bR_, bF_ = _arch_place(key[1])
+        return p_, (_arch_pole(key[2], side, tw_, bR_, bF_) if len(key) > 2 else _arch_pole("bow", side, tw_, bR_, bF_)), (tw_, bF_)
+
+    lk0, lk1, lu = _seg(lkeys, sec)
+    q0, lp0, _ = at(lk0, "L")
+    q1, lp1, _ = at(lk1, "L")
+    arm_to("L", q0.lerp(q1, lu), lp0.lerp(lp1, lu))
+    rk0, rk1, ru = _seg(rkeys, sec)
+    p0, po0, d0 = at(rk0, "R")
+    p1, po1, d1 = at(rk1, "R")
+    arm_to("R", p0.lerp(p1, ru), po0.lerp(po1, ru))
+    # the left hand: the bow upright (its line along the knuckles: up) or low toward the mark, the knuckles along the arm
+    t0, t1, tu = _seg(lturn, sec)
+    w_up = t0[1] * (1 - tu) + t1[1] * tu
+    w_low = t0[2] * (1 - tu) + t1[2] * tu
+    bpy.context.view_layer.update()
+    fa = (pb[NAME["hand_L"]].head - pb[NAME["forearm_L"]].head).normalized()
+    if w_up > 0:
+        lev = fa - up * fa.dot(up)
+        _aim_hand("L", lev.normalized() if lev.length > 1e-6 else fwd, up, w_up)
+    if w_low > 0:
+        _aim_hand("L", fa, fwd, w_low)
+    # the right hand's fingers into the quiver, up with the arrow, toward the bow on the string
+    a0 = _ARCH_POINT.get(rk0[1]) if rk0[1] else None
+    a1 = _ARCH_POINT.get(rk1[1]) if rk1[1] else None
+    if a0 or a1:
+        v0 = a0(*d0) if a0 else None
+        v1 = a1(*d1) if a1 else None
+        if v0 is not None and v1 is not None:
+            _aim_hand("R", v0.normalized().lerp(v1.normalized(), ru))
+        elif v0 is not None:
+            _aim_hand("R", v0, None, 1 - ru)
+        else:
+            _aim_hand("R", v1, None, ru)
+    rots = {}
+    for s_ in "LR":
+        f0, f1, fu = _seg(fingers[s_], sec)
+        rots.update(_finger_rots(s_, f0[1], f1[1], fu))
+    for bn_, q_ in rots.items():
+        pb[bn_].rotation_quaternion = q_
+
+
 # ---------------------------------------------------------------- the ground: the feet on it, the body never in it
 # Each clip's poses are made first, then put on the ground (anim_ground.py, shared with the retargeted mocap clips): a
 # foot that stands (its sole low, the shin about upright) for a few frames keeps a straight, even way in that time and
@@ -858,7 +1166,7 @@ import anim_ground  # noqa: E402
 
 GROUND = opt.get("ground", "1") != "0"
 _GR = anim_ground.Ground(arm, NAME, up, fwd, HEIGHT) if GROUND else None
-DOWN = {"walk_loop", "idle_loop", "block_loop", "spear_ready_loop"}   # (a foot always on the ground: no flight in these)
+DOWN = {"walk_loop", "idle_loop", "block_loop", "spear_ready_loop"} | set(ARCHER)   # (a foot always on the ground: no flight in these)
 
 
 def ground(frames, loop, name=""):
@@ -874,7 +1182,7 @@ def key_clip(name, seconds, fn, loop):
         fn = lambda t, _f=_fn: mannered(_f(t), name)
     n = max(2, int(round(seconds * FPS)))
     frames = []
-    KEYED = sorted({NAME[k] for k in NAME} | set(FIST))
+    KEYED = sorted({NAME[k] for k in NAME} | set(FIST) | (ARCHER_FINGERS if name in ARCHER else set()))
     act = bpy.data.actions.new(name)
     ad = arm.animation_data_create()
     ad.action = act
@@ -898,6 +1206,8 @@ def key_clip(name, seconds, fn, loop):
         set_pose(pose_i)
         if name == "bow_shoot" and "hand_L" in NAME and "head" in NAME:
             bow_draw(i / (n - 1))
+        if name in ARCHER and "hand_L" in NAME and "hand_R" in NAME and "head" in NAME:
+            archer_frame(name, i / (n - 1))
         if TWOHAND and FINGER_BLADE and name != "death":
             # the left palm's place on the handle (below the right hand, along the turned blade) must be in the left
             # arm's reach: the right hand comes in closer until it is

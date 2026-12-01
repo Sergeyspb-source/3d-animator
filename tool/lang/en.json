@@ -4056,5 +4056,10 @@
  "web.fw_title": "Fingers by phalanx",
  "web.fw_note": "Blender's weights spread each phalanx over its neighbours, and a finger bends in an arc like a hose. Here each phalanx's skin goes onto its own bone, with a narrow band at the joint; the palm and the rest of the body are left as they are. Works on the markup's skeleton and on UniRig's; the model as it was is kept in the <name>_backup folder. The markup's skeleton does this itself when it is built.",
  "web.fw_go": "Reweight the fingers",
- "web.fw_undo": "Put the old weights back"
+ "web.fw_undo": "Put the old weights back",
+ "anim.archer": "Archer (from the videos)",
+ "anim.archer_draw": "Aim and loose",
+ "anim.archer_arrow_back": "Arrow from the back, draw",
+ "anim.archer_arrow_quiver": "Arrow from the hip quiver, draw",
+ "anim.archer_sword_shield": "Bow down, shield and sword"
 }
