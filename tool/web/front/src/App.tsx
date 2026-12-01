@@ -23,6 +23,7 @@ import ModelRelease from './screens/ModelRelease';
 import EquipWorkspace from './screens/EquipWorkspace';
 import CharOverview from './screens/CharOverview';
 import CharSkeleton from './screens/CharSkeleton';
+import CharShape from './screens/CharShape';
 import { CharWeights, CharGame } from './screens/CharMore';
 import CharFace from './screens/CharFace';
 import CharAnims from './screens/CharAnims';
@@ -87,6 +88,7 @@ export default function App({ initial }: { initial: AppState }) {
   else if (route.section === 'models' && route.step === 'release') screen = <ModelRelease go={go} />;
   else if (route.section === 'character' && route.step === 'overview') screen = <CharOverview go={go} />;
   else if (route.section === 'character' && route.step === 'skeleton') screen = <CharSkeleton bridges={initial.bridges} />;
+  else if (route.section === 'character' && route.step === 'shape') screen = <CharShape />;
   else if (route.section === 'character' && route.step === 'face') screen = <CharFace go={go} bridges={initial.bridges} />;
   else if (route.section === 'character' && route.step === 'anim') screen = <CharAnims />;
   else if (route.section === 'creatures' && route.step === 'overview') screen = <CrOverviewScreen go={go} />;

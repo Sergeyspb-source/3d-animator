@@ -139,6 +139,16 @@
   .sculptbox label { display:flex; align-items:center; gap:6px; }
   .sculptbox input[type=range] { flex:1; }
   .sculptbox .st { font:11px var(--mono); color:var(--muted, #888); min-height:2.4em; }
+  /* «Персонаж → Форма» (mode=shape): its tabs and buttons; the face's lip cage, «Готово», the key's reset and the
+     pose bar's key tools are not there; the bone tab hides the brushes */
+  body:not(.shape) .shapeonly { display:none !important; }
+  body.shape #scLip, body.shape #scLipGo, body.shape #scLipMirrorL, body.shape #scDone, body.shape #scClear, body.shape #pSculpt,
+  body.shape #pMorph, body.shape #pMorphLab, body.shape #pMorphV, body.shape #pMorphVLab, body.shape #pPaint, body.shape #pMesh { display:none !important; }
+  .sculptbox.bone .scbrush { display:none !important; }
+  #boneBox:not([hidden]) { display:flex; flex-direction:column; gap:7px; }
+  #boneBox .sub { color:var(--muted, #888); line-height:1.35; }
+  #boneBox select { font:inherit; color:var(--fg); background:var(--panel); border:1px solid var(--line); border-radius:7px; padding:5px 6px; }
+  body.shape .sculptbox { width:270px; max-height:calc(100% - 56px); overflow-y:auto; }
   .mouse { position:absolute; left:10px; top:36px; z-index:3; display:flex; gap:8px; align-items:center;
     background:color-mix(in srgb,var(--panel) 94%,transparent); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:12px; line-height:1.5; }
   .mouse svg { width:24px; height:36px; flex:none; }
@@ -282,14 +292,26 @@
     </div>
     <div class="sculptbox" id="sculptBox" hidden>
       <b id="scKey"></b>
-      <div class="seg" id="scModes"><button data-m="grab" class="on" title="{{ed.sc_grab_title}}">{{ed.sc_grab}}</button><button data-m="raise" title="{{ed.sc_raise_title}}">{{ed.sc_raise}}</button><button data-m="press" title="{{ed.sc_press_title}}">{{ed.sc_press}}</button><button data-m="smooth" title="{{ed.sc_smooth_title}}">{{ed.sc_smooth}}</button><button data-m="even" title="{{ed.sc_even_title}}">{{ed.sc_even}}</button><button data-m="flat" title="{{ed.sc_flat_title}}">{{ed.sc_flat}}</button></div>
+      <div class="seg shapeonly" id="shTabs"><button data-t="brush" class="on" title="{{ed.sh_tab_brush_title}}">{{ed.sh_tab_brush}}</button><button data-t="bone" title="{{ed.sh_tab_bone_title}}">{{ed.sh_tab_bone}}</button><button data-t="cut" title="{{ed.sh_tab_cut_title}}">{{ed.sh_tab_cut}}</button></div>
+      <div class="seg scbrush" id="scModes"><button data-m="grab" class="on" title="{{ed.sc_grab_title}}">{{ed.sc_grab}}</button><button data-m="raise" title="{{ed.sc_raise_title}}">{{ed.sc_raise}}</button><button data-m="press" title="{{ed.sc_press_title}}">{{ed.sc_press}}</button><button data-m="smooth" title="{{ed.sc_smooth_title}}">{{ed.sc_smooth}}</button><button data-m="even" title="{{ed.sc_even_title}}">{{ed.sc_even}}</button><button data-m="flat" title="{{ed.sc_flat_title}}">{{ed.sc_flat}}</button><button data-m="inflate" title="{{ed.sh_inflate_title}}">{{ed.sh_inflate}}</button><button data-m="deflate" title="{{ed.sh_deflate_title}}">{{ed.sh_deflate}}</button><button data-m="pinch" title="{{ed.sh_pinch_title}}">{{ed.sh_pinch}}</button><button data-m="scale" title="{{ed.sh_scale_title}}">{{ed.sh_scale}}</button><button data-m="mask" title="{{ed.sh_mask_title}}">{{ed.sh_mask}}</button></div>
+      <div class="seg scbrush" id="shMaskRow"><button id="shMaskClear" title="{{ed.sh_mask_clear_title}}">{{ed.sh_mask_clear}}</button><button id="shMaskInvert" title="{{ed.sh_mask_invert_title}}">{{ed.sh_mask_invert}}</button></div>
+      <div id="boneBox" class="shapeonly" hidden>
+        <div class="sub">{{ed.sh_bone_note}}</div>
+        <select id="bnSel" title="{{ed.sh_bone_pick_title}}"></select>
+        <label title="{{ed.sh_bone_both_title}}"><input type="checkbox" id="bnMirror" checked> {{ed.sh_bone_both}}</label>
+        <label>{{ed.sh_bone_len}} <input type="range" id="bnS" min="60" max="160" step="1" value="100"><span id="bnSv"></span></label>
+        <div class="st" id="bnInfo"></div>
+        <div class="seg"><button id="bnOne" title="{{ed.sh_bone_one_title}}">{{ed.sh_bone_one}}</button><button id="bnAll" title="{{ed.sh_bone_all_title}}">{{ed.sh_bone_all}}</button></div>
+        <div class="seg"><button id="bnApply" class="primary" title="{{ed.sh_bone_apply_title}}">{{ed.sh_bone_apply}}</button></div>
+      </div>
       <div class="seg"><button id="scLip" title="{{ed.sc_lip_title}}">{{ed.sc_lip}}</button><button id="scLipGo" hidden title="{{ed.sc_lip_go_title}}">{{ed.sc_lip_go}}</button></div>
       <label id="scLipMirrorL" hidden title="{{ed.sc_lip_mirror_title}}"><input type="checkbox" id="scLipMirror"> {{ed.sc_lip_mirror}}</label>
-      <label>{{ed.sc_radius}} <input type="range" id="scR" min="3" max="60" value="14"><span id="scRv"></span></label>
-      <label>{{ed.sc_strength}} <input type="range" id="scS" min="5" max="100" value="50"><span id="scSv"></span></label>
-      <label><input type="checkbox" id="scMirror" checked> {{ed.sc_mirror}}</label>
-      <div class="seg"><button id="scUndo" title="{{ui.undo_tip}}" disabled>{{ed.undo_2}}</button><button id="scRedo" title="{{ui.redo_tip}}" disabled>{{ed.redo}}</button><button id="scDrop" title="{{ed.sc_drop_title}}">{{ed.sc_drop}}</button></div>
-      <div class="seg"><button id="scSave" title="{{ed.sc_save_title}}">{{ed.sc_save}}</button><button id="scClear" title="{{ed.sc_clear_title}}">{{ed.sc_clear}}</button><button id="scDone">{{ed.sc_done}}</button></div>
+      <label class="scbrush" title="{{ed.sh_keys_title}}">{{ed.sc_radius}} <input type="range" id="scR" min="3" max="60" value="14"><span id="scRv"></span></label>
+      <label class="scbrush" title="{{ed.sh_keys_title}}">{{ed.sc_strength}} <input type="range" id="scS" min="5" max="100" value="50"><span id="scSv"></span></label>
+      <label class="scbrush"><input type="checkbox" id="scMirror" checked> {{ed.sc_mirror}}</label>
+      <div class="seg scbrush"><button id="scUndo" title="{{ui.undo_tip}}" disabled>{{ed.undo_2}}</button><button id="scRedo" title="{{ui.redo_tip}}" disabled>{{ed.redo}}</button><button id="scDrop" title="{{ed.sc_drop_title}}">{{ed.sc_drop}}</button></div>
+      <div class="seg scbrush"><button id="scSave" title="{{ed.sc_save_title}}">{{ed.sc_save}}</button><button id="scClear" title="{{ed.sc_clear_title}}">{{ed.sc_clear}}</button><button id="scDone">{{ed.sc_done}}</button></div>
+      <div class="seg shapeonly scbrush"><button id="shBefore" title="{{ed.sh_before_title}}">{{ed.sh_before}}</button><button id="shClay" title="{{ed.sh_clay_title}}">{{ed.sh_clay}}</button><button id="shReset" title="{{ed.sh_reset_title}}">{{ed.sh_reset}}</button></div>
       <div class="st" id="scSt"></div>
     </div>
     <div class="posebar" id="poseBar" hidden>
@@ -1050,6 +1072,7 @@ function undoKeys(run) {
 }
 const wearHist = () => document.body.classList.contains('wear') && !!wear;   // (the class first: «wear» is declared further down)
 function undoRun(r) {
+  if (typeof SH !== 'undefined' && SH.on && SH.tab === 'bone') return;   // («Форма» → «Длина кости»: the slider is its own undo)
   if (SC.on) return r ? scRedo() : scUndo();
   if (TX.on) return r ? txRedo() : txUndo();
   if (MX.on) return r ? mxRedo() : mxUndo();
@@ -3027,6 +3050,7 @@ const KEYL = {
   tongueOut: '{{js:ed.key_tongueOut}}' };
 function keyLabel(k) {
   if (k === '__basis') return '{{js:ed.key_rest}}';
+  if (k === '__shape') return '{{js:ed.sh_key}}';
   const m = /^(.*?)(Left|Right)$/.exec(k), base = m ? m[1] : k, side = m ? (m[2] === 'Left' ? '{{js:ed.key_left}}' : '{{js:ed.key_right}}') : '';
   return (KEYL[base] ? KEYL[base] + side : k) + ' — ' + k;
 }
@@ -3075,6 +3099,9 @@ const scFall = (d, R) => { const t = d / R; return t >= 1 ? 0 : (1 - t * t) * (1
 // the keys that move a point the same way are made shorter by as much (a blink still closes where it did), as
 // face_edits.py does on saving.
 const REST_KEY = '__basis';
+// «Персонаж → Форма» (the page opened with mode=shape): the body's shape at rest (a nose made smaller, bumps smoothed),
+// a layer of its own: the whole skin, not the face's mesh only; every key kept as it is (they are shifts)
+const SHAPE_KEY = '__shape', isRestKey = (k) => k === REST_KEY || k === SHAPE_KEY;
 function scRest(m) {
   if (!SC.rest) SC.rest = new Map();
   let r = SC.rest.get(m.uuid);
@@ -3086,13 +3113,14 @@ function scRest(m) {
   return r;
 }
 function scFaceMeshes(key) {   // the face's primitives carrying the key: the mesh with the most keys (not the teeth)
+  if (key === SHAPE_KEY) return shSkinMeshes();
   const ms = poseMeshes.filter((m) => m.morphTargetDictionary && (key in m.morphTargetDictionary || key === REST_KEY) && m.userData.gref);
   const most = Math.max(0, ...ms.map((m) => Object.keys(m.morphTargetDictionary).length));
   return ms.filter((m) => Object.keys(m.morphTargetDictionary).length === most);
 }
 function scBuild(key) {
   SC.items = scFaceMeshes(key).map((m) => {
-    const t = m.morphTargetDictionary[key], g = m.geometry, pa = g.attributes.position, na = g.attributes.normal, rest = key === REST_KEY ? scRest(m) : null;
+    const t = m.morphTargetDictionary ? m.morphTargetDictionary[key] : undefined, g = m.geometry, pa = g.attributes.position, na = g.attributes.normal, rest = isRestKey(key) ? scRest(m) : null;
     const arr = rest ? rest.off : g.morphAttributes.position[t].array, narr = rest ? rest.noff : g.morphAttributes.normal ? g.morphAttributes.normal[t].array : null;
     const it = { m, t, arr, narr, base0: rest ? rest.base : pa.array.slice(), nbase0: rest ? rest.nbase : na ? na.array.slice() : null, mw: m.matrixWorld.clone(),
                  inv3: new THREE.Matrix3().setFromMatrix4(m.matrixWorld).invert(), index: g.index ? g.index.array : null, rest: !!rest };
@@ -3165,6 +3193,7 @@ function scMirrorOf(id) {   // the point across the face's middle (-1: none near
   SCN.mirror[id] = best; return best;
 }
 function scMove(id, dw) {   // a point moved by a world vector: every vertex it is, in the key and in the drawn mesh
+  if (SC.mask && SC.mask[id] > 0) { if (SC.mask[id] >= 1) return; dw = dw.clone().multiplyScalar(1 - SC.mask[id]); }   // «Маска»: held
   const st = SC.stroke, o = SCN.owner[id];
   for (let k = 0; k < o.length; k += 2) {
     const it = SC.items[o[k]], i = o[k + 1], code = o[k] * 1e7 + i;
@@ -3181,6 +3210,7 @@ function scMove(id, dw) {   // a point moved by a world vector: every vertex it 
 }
 function scFlush() { for (const it of SC.items) if (it.dirty) { it.m.geometry.attributes.position.needsUpdate = true; it.dirty = false; } }
 function scLight(codes) {   // the normals' displacement turned as the surface turned (the same as face_edits.py)
+  if (SC.key === SHAPE_KEY) return shLight(codes);   // (the shape: normals from the surface itself, see there)
   const vn = (it, i, get) => {
     const n = new V3(), a = new V3(), b = new V3(), c = new V3(), ix = it.index;
     for (const f of it.vtri[i]) {
@@ -3243,7 +3273,7 @@ function scEvenPass(ids, s, weight) {
     if (l1 < 1e-30 || n0.dot(n1) / (l0 * l1) < .3 || l1 > 4 * l0) { bad.add(a); bad.add(b); bad.add(c); }
   }
   const near = new Set(bad); for (const id of bad) for (const j of SCN.nb[id]) near.add(j);   // with a ring around
-  const moves = [], key = SC.key !== REST_KEY;   // a key: its shift (pos - rest); the rest: the places
+  const moves = [], key = !isRestKey(SC.key);   // a key: its shift (pos - rest); the rest: the places
   const at = (j, e) => (key ? p[3 * j + e] - r[3 * j + e] : p[3 * j + e]);
   for (const id of ids) {
     const nb = SCN.nb[id]; if (!nb.length) continue;
@@ -3285,7 +3315,7 @@ function scSolveN(H, g) {   // H x = g, n x n, Gaussian elimination with partial
 // under the old skin's edge, where the eye was set in - stays that hair under it, never on it (they flickered).
 // A key: its shift inside drawn to the rim's
 function scFlatPass(Q, n, R, s) {
-  const p = SCN.pos, r = SCN.rest, key = SC.key !== REST_KEY, rim = [], inner = [];
+  const p = SCN.pos, r = SCN.rest, key = !isRestKey(SC.key), rim = [], inner = [];
   for (const [id] of scNear(Q, R * 1.3)) {
     const d = Math.hypot(p[3 * id] - Q.x, p[3 * id + 1] - Q.y, p[3 * id + 2] - Q.z);
     if (d >= R * .8) rim.push(id);
@@ -3332,16 +3362,47 @@ function scFlatPass(Q, n, R, s) {
   return moves.length;
 }
 function scDab(P, N) {   // «Поднять» / «Вдавить» / «Сгладить» / «Выровнять» / «По краю» at P (and mirrored)
+  if (SC.key === SHAPE_KEY) N = shOut(N, P);   // (the shape: «Поднять» out of the body whichever way the mesh is wound)
   const R = scR(), s = scS(), spots = [[P, N, false]];
   if ($('scMirror').checked) spots.push([new V3(2 * SCN.mid - P.x, P.y, P.z), new V3(-N.x, N.y, N.z), true]);
   for (const [Q, n] of spots) {
     const near = scNear(Q, R);
     if (SC.mode === 'even') { scEvenPass(near.map(([id]) => id), s * .8, new Map(near)); continue; }
     if (SC.mode === 'flat') { scFlatPass(Q, n, R, s); continue; }
+    if (SC.mode === 'mask') { shMaskDab(near, s); continue; }
+    if (SC.mode === 'inflate' || SC.mode === 'deflate') {   // each point along its own normal (a nose made thinner)
+      const k = (SC.mode === 'deflate' ? -1 : 1) * s * R * .04, N0 = shNormals(near.map(([id]) => id), n);
+      for (const [id, w] of near) { const v = N0.get(id); if (v) scMove(id, v.multiplyScalar(k * w)); }
+      continue;
+    }
+    if (SC.mode === 'pinch') {   // toward the brush's middle along the surface: a fold or an edge made sharper
+      const p = SCN.pos, moves = [];
+      for (const [id, w] of near) {
+        const v = new V3(Q.x - p[3 * id], Q.y - p[3 * id + 1], Q.z - p[3 * id + 2]);
+        v.sub(n.clone().multiplyScalar(v.dot(n)));
+        moves.push([id, v.multiplyScalar(w * s * .25)]);
+      }
+      for (const [id, d] of moves) scMove(id, d);
+      continue;
+    }
+    if (SC.mode === 'smooth' && SC.key === SHAPE_KEY) {   // the shape: Taubin's two steps (in, then out a little more) -
+      // bumps go, the volume stays (plain averaging shrank a nose, a finger with every pass)
+      for (const lam of [.5, -.53]) {
+        const p = SCN.pos, moves = [];
+        for (const [id, w] of near) {
+          const nb = SCN.nb[id]; if (!nb.length) continue;
+          const avg = new V3(); for (const j of nb) avg.x += p[3 * j], avg.y += p[3 * j + 1], avg.z += p[3 * j + 2];
+          avg.multiplyScalar(1 / nb.length).sub(new V3(p[3 * id], p[3 * id + 1], p[3 * id + 2]));
+          moves.push([id, avg.multiplyScalar(lam * w * s)]);
+        }
+        for (const [id, d] of moves) scMove(id, d);
+      }
+      continue;
+    }
     if (SC.mode === 'smooth') {
       // a key: its shift evened with the neighbours'; the rest has no shift - there the places themselves (the skin's
       // bumps and folds; on the rest it changed nothing at all)
-      const p = SCN.pos, r = SCN.rest, moves = [], o = SC.key === REST_KEY ? 0 : 1;
+      const p = SCN.pos, r = SCN.rest, moves = [], o = isRestKey(SC.key) ? 0 : 1;
       for (const [id, w] of near) {
         const nb = SCN.nb[id]; if (!nb.length) continue;
         const avg = new V3(); for (const j of nb) avg.x += p[3 * j] - o * r[3 * j], avg.y += p[3 * j + 1] - o * r[3 * j + 1], avg.z += p[3 * j + 2] - o * r[3 * j + 2];
@@ -3367,9 +3428,22 @@ function scShowRing(h) {
 canvas.addEventListener('pointerdown', (e) => {
   if (!SC.on || LC.on || e.button !== 0) return;   // the lip cage: its nodes, not the brush
   const h = scHit(e); if (!h) return;   // off the face: the view turns as always
-  e.stopImmediatePropagation(); orbit.enabled = false; canvas.setPointerCapture(e.pointerId);
-  SC.stroke = { old: new Map(), ids: new Set(), P0: h.point.clone(), last: h.point.clone(), applied: new Map(), grab: null };
-  if (SC.mode === 'grab') {   // the points under the brush (and their mirror) follow the mouse in the view's plane
+  e.stopImmediatePropagation();
+  if (SH.on && (SH.before || shPosed())) { shRestNow(); return; }   // «Форма»: the brush works on the body at rest
+  orbit.enabled = false; canvas.setPointerCapture(e.pointerId);
+  SC.stroke = { old: new Map(), ids: new Set(), P0: h.point.clone(), last: h.point.clone(), applied: new Map(), grab: null, erase: e.altKey };
+  if (SC.mode === 'scale') {   // «Масштаб»: the part under the brush bigger or smaller round a middle under the skin (half
+    // the radius in: a nose clicked on its tip gets shorter as well as narrower), by dragging up / down
+    const R = scR(), g = new Map(), p = SCN.pos, n = shOut(scNormal(h), h.point);
+    const add = (P, nn) => {   // the points round P, each with the middle it shrinks toward
+      const C = P.clone().sub(nn.clone().multiplyScalar(R * .5));
+      for (const [id, w] of scNear(P, R)) { const pr = g.get(id); if (!pr || pr.w < w) g.set(id, { w, C, p0: new V3(p[3 * id], p[3 * id + 1], p[3 * id + 2]) }); }
+    };
+    add(h.point.clone(), n);
+    if ($('scMirror').checked && Math.abs(h.point.x - SCN.mid) > R * .25)   // the other side's: its normal mirrored
+      add(new V3(2 * SCN.mid - h.point.x, h.point.y, h.point.z), new V3(-n.x, n.y, n.z));
+    SC.stroke.scale = g; SC.stroke.y0 = e.clientY;
+  } else if (SC.mode === 'grab') {   // the points under the brush (and their mirror) follow the mouse in the view's plane
     const R = scR(), g = new Map();
     for (const [id, w] of scNear(h.point, R)) g.set(id, { w, mx: 1 });
     if ($('scMirror').checked) for (const [id, w] of scNear(new V3(2 * SCN.mid - h.point.x, h.point.y, h.point.z), R)) {
@@ -3382,6 +3456,14 @@ canvas.addEventListener('pointermove', (e) => {
   if (!SC.on || LC.on) return;
   if (!SC.stroke) { scShowRing(scHit(e)); return; }
   e.stopImmediatePropagation();
+  if (SC.stroke.scale) {   // «Масштаб»: up - bigger, down - smaller (the strength: how fast)
+    const f = Math.exp((SC.stroke.y0 - e.clientY) / 300 * (.3 + scS()));
+    for (const [id, g] of SC.stroke.scale) {
+      const want = g.p0.clone().sub(g.C).multiplyScalar((f - 1) * g.w), had = SC.stroke.applied.get(id) || new V3();
+      scMove(id, want.clone().sub(had)); SC.stroke.applied.set(id, want);
+    }
+    scFlush(); scRing.visible = false; $('scSt').textContent = '{{js:ed.sh_scale_now}}'.replace('{0}', Math.round(f * 100)); return;
+  }
   if (SC.mode === 'grab') {
     const rc = canvas.getBoundingClientRect();
     ndc.set(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(ndc, camera);
@@ -3428,14 +3510,23 @@ function scChanges() {   // {key: [{mesh, prim, v: [[i, rest x, y, z, offset x, 
     const groups = [];
     for (const m of poseMeshes) {
       const o = per.get(m.uuid); if (!o) continue;
-      const rest = key === REST_KEY ? scRest(m) : null;
+      const rest = isRestKey(key) ? scRest(m) : null;
       const arr = rest ? rest.off : m.geometry.morphAttributes.position[m.morphTargetDictionary[key]].array,
         b = rest ? rest.base : SC.key === key && SC.on ? SC.items.find((it) => it.m === m).base0 : m.geometry.attributes.position.array, v = [];
+      const was = rest ? o.arr : null;   // (the rest: a point is where the model on disk has it - as loaded plus what was saved since)
       for (let i = 0; i < arr.length / 3; i++) {
         const dx = arr[3 * i] - o.arr[3 * i], dy = arr[3 * i + 1] - o.arr[3 * i + 1], dz = arr[3 * i + 2] - o.arr[3 * i + 2];
-        if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 1e-9) v.push([i, b[3 * i], b[3 * i + 1], b[3 * i + 2], dx, dy, dz].map((x, k) => (k ? +x.toPrecision(7) : x)));
+        if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 1e-9) v.push([i, b[3 * i] + (was ? was[3 * i] : 0), b[3 * i + 1] + (was ? was[3 * i + 1] : 0),
+          b[3 * i + 2] + (was ? was[3 * i + 2] : 0), dx, dy, dz].map((x, k) => (k ? +x.toPrecision(7) : x)));
       }
-      if (v.length) groups.push({ mesh: m.userData.gref.mesh, prim: m.userData.gref.prim, v });
+      // the shape: the normals as shown (shLight), the whole of each changed one - what is seen is what is saved
+      const nn = [], ra = key === SHAPE_KEY && rest.noff && o.narr ? rest.noff : null;
+      if (ra) for (let i = 0; i < ra.length / 3; i++) {
+        if (Math.abs(ra[3 * i] - o.narr[3 * i]) + Math.abs(ra[3 * i + 1] - o.narr[3 * i + 1]) + Math.abs(ra[3 * i + 2] - o.narr[3 * i + 2]) < 1e-6) continue;
+        nn.push([i, b[3 * i] + was[3 * i], b[3 * i + 1] + was[3 * i + 1], b[3 * i + 2] + was[3 * i + 2],
+          rest.nbase[3 * i] + ra[3 * i], rest.nbase[3 * i + 1] + ra[3 * i + 1], rest.nbase[3 * i + 2] + ra[3 * i + 2]].map((x, k) => (k ? +x.toPrecision(7) : x)));
+      }
+      if (v.length || nn.length) groups.push({ mesh: m.userData.gref.mesh, prim: m.userData.gref.prim, v, ...(nn.length ? { n: nn } : {}) });
     }
     if (groups.length) out[key] = groups;
   }
@@ -3921,6 +4012,7 @@ async function scSend(extra, wait) {
   return js;
 }
 $('scSave').onclick = async () => {
+  if (SH.on) { await shSaveBrush(); return; }   // «Форма»: its own route (/api/char/shape/save)
   const changes = scChanges(); if (!Object.keys(changes).length) { scStatus(); return; }
   const js = await scSend({ changes }, '{{js:ed.sc_saving}}');
   if (js && js.ok) {   // what is saved is the new start: the next save sends only what changes after it
@@ -5978,6 +6070,15 @@ $('mcClose').onclick = () => { $('mcBox').hidden = true; };
 // in work/status/<model>/ (<stem>_wear_<item>.wear.json, <stem>_wardrobe.wear.json for the Godot fitting room)
 async function wearSend(action, extra, wait, out = $('wStatus')) {   // out: where the progress and the answer are shown
   const req = Object.assign({ id: Date.now(), action, rigged: DATA.rigged }, extra);
+  let bridge = null; try { bridge = window.parent.document.querySelector('#' + DATA.wear_target + ' textarea'); } catch (e) { /* another origin */ }
+  if (!bridge && ['face_edit', 'tex_edit', 'mesh_edit'].includes(action)) {   // no field of the shell for it (the web UI's
+    // «Форма», «Поза»): a light request the server answers at once (web/shape_api.py)
+    out.textContent = wait;
+    try {
+      const js = await (await fetch('/api/char/edit_now', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) })).json();
+      out.textContent = js.log || ''; return js;
+    } catch (e) { out.textContent = '{{js:ed.could_not_send_to_sf3d}}' + e.message; return null; }
+  }
   try {
     const ta = window.parent.document.querySelector('#' + DATA.wear_target + ' textarea');
     ta.value = JSON.stringify(req); ta.dispatchEvent(new Event('input', { bubbles: true }));
@@ -6183,6 +6284,366 @@ addEventListener('keydown', (e) => {   // G / R / S like the joints
   else if (e.key === 'Delete' && wear.sel >= 0) $('wDel').onclick();
 });
 
+// ---------------------------------------------------------------- «Персонаж → Форма» (mode=shape): the body's shape
+// by hand on the built character, its skeleton kept, nothing added or taken away. «Кисти»: the expression brush's own
+// on the whole skin at rest (layer __shape: every key stays as it is) - «Тянуть», «Сгладить» (Taubin's: bumps go, the
+// volume stays), «Надуть» / «Сдуть» along each point's own normal, «Выровнять», «По краю», «Сжать» toward the brush's
+// middle, «Масштаб» (a part bigger or smaller round a middle half the radius under the skin: drag up / down), «Маска»
+// (painted points are held; Alt rubs it off), «[» «]» the radius (Shift: the strength). «Длина кости»: a bone made longer
+// or shorter along itself, the skin by its weights and every bone below following (the same sums as face_edits.
+// bones_apply), made the skeleton's rest by «Применить». «Удалить лишнее»: the mesh tool («▦ Сетка»: cut, patch).
+// Saved through /api/char/shape/save into <stem>_face_edits.json and laid again after a rebuild; the pieces' masks
+// follow the skin (face_edits.remask) and the pieces over what changed are named (fit them again).
+const SH = { on: false, tab: 'brush', id: new URLSearchParams(location.search).get('id') || '', before: false, delta: [], saved: [],
+             had: new Map(), edit: new Map(), tails: new Map(), snap: null, bone: null, busy: false, raf: 0 };
+function shSkinMeshes() {   // the skin: every primitive of the glTF mesh with the most vertices (the fitting room's rule)
+  const tot = new Map();
+  for (const m of poseMeshes) if (m.userData.gref && m.isSkinnedMesh) tot.set(m.userData.gref.mesh, (tot.get(m.userData.gref.mesh) || 0) + m.geometry.attributes.position.count);
+  let best = null, n = -1; for (const [k, v] of tot) if (v > n) { n = v; best = k; }
+  return poseMeshes.filter((m) => m.isSkinnedMesh && m.userData.gref && m.userData.gref.mesh === best);
+}
+const shOut = (n, P) => (n.dot(camera.position.clone().sub(P)) < 0 ? n.clone().negate() : n.clone());   // out of the body: toward the eye
+function shPtri() {   // the triangles of each point (CSR), once per build
+  if (!SCN.ptri) {
+    const T = SCN.tris, cnt = new Int32Array(SCN.n + 1);
+    for (let t = 0; t < T.length; t++) cnt[T[t] + 1]++;
+    for (let i = 0; i < SCN.n; i++) cnt[i + 1] += cnt[i];
+    const list = new Int32Array(T.length), at = cnt.slice(0, SCN.n);
+    for (let t = 0; t < T.length; t += 3) for (let e = 0; e < 3; e++) list[at[T[t + e]]++] = t;
+    SCN.ptri = { off: cnt, list };
+  }
+  return SCN.ptri;
+}
+function shNormals(ids, out) {   // each point's normal (its triangles', area-weighted, only those facing `out`'s way)
+  const { off, list } = shPtri(), p = SCN.pos, T = SCN.tris, res = new Map();
+  for (const id of ids) {   // (a layer wound the other way at the same place - a skirt's lining - left out; a mesh
+    // wound inward altogether: its triangles turned)
+    const n = new V3(), back = new V3();
+    for (let k = off[id]; k < off[id + 1]; k++) { const t = list[k], f = scTriN(p, T[t], T[t + 1], T[t + 2]); if (!out || f.dot(out) >= 0) n.add(f); else back.add(f); }
+    if (n.lengthSq() < 1e-30) n.copy(back).negate();
+    if (n.lengthSq() < 1e-30) continue;
+    res.set(id, n.normalize());
+  }
+  return res;
+}
+function shLight(codes) {   // the shape's light: the moved points' normals made from the surface as it is now (the
+  // model's own normals can carry a crease the shape never had - a skirt's fold smoothed away stayed dark with them
+  // turned only), half way on the ring round them; each the way the vertex's normal pointed (a mesh wound inward)
+  // Only the triangles facing the vertex's own way count: a skirt made of two layers at one place (its outside and
+  // its lining, wound the other way) gave sums of nothing - normals of chance (face_edits._side_normals the same)
+  const moved = new Set(), ring = new Set();
+  for (const code of codes.keys()) moved.add(SC.items[Math.floor(code / 1e7)].node[code % 1e7]);
+  for (const id of moved) for (const j of SCN.nb[id]) if (!moved.has(j)) ring.add(j);
+  // The vertex's own triangles say which layer it is (a lining's vertex is on the lining's triangles); the place's
+  // triangles facing that way are summed; the way the model's normals go against the triangles' winding once for all
+  const { off, list } = shPtri(), p = SCN.pos, T = SCN.tris, fnOf = new Map();
+  const fn = (t) => { let v = fnOf.get(t); if (!v) { v = scTriN(p, T[t], T[t + 1], T[t + 2]); fnOf.set(t, v); } return v; };
+  const own = (it, i) => {
+    const n = new V3(), ix = it.index;
+    for (const f of it.vtri[i]) n.add(scTriN(p, it.node[ix ? ix[f] : f], it.node[ix ? ix[f + 1] : f + 1], it.node[ix ? ix[f + 2] : f + 2]));
+    return n;
+  };
+  if (!SCN.wind) {   // +1: the normals go the triangles' way; -1: a mesh wound inward, its normals out
+    let s = 0;
+    for (const it of SC.items) if (it.nbase0) for (let i = 0; i < it.node.length; i += 5) {
+      const n = own(it, i); s += n.x * it.nbase0[3 * i] + n.y * it.nbase0[3 * i + 1] + n.z * it.nbase0[3 * i + 2];
+    }
+    SCN.wind = s < 0 ? -1 : 1;
+  }
+  for (const it of SC.items) {
+    if (!it.narr || !it.nbase0) continue;
+    const na = it.m.geometry.attributes.normal; let hit = false;
+    for (let i = 0; i < it.node.length; i++) {
+      const id = it.node[i]; if (!(moved.has(id) || ring.has(id))) continue;
+      const o = new V3(it.nbase0[3 * i] + it.narr[3 * i], it.nbase0[3 * i + 1] + it.narr[3 * i + 1], it.nbase0[3 * i + 2] + it.narr[3 * i + 2]);
+      const mine = own(it, i), w = new V3();
+      for (let k = off[id]; k < off[id + 1]; k++) { const f = fn(list[k]); if (f.dot(mine) > 0) w.add(f); }
+      if (w.lengthSq() < 1e-30) w.copy(mine);
+      if (w.lengthSq() < 1e-30) continue;
+      w.normalize().multiplyScalar(SCN.wind);
+      if (ring.has(id)) w.add(o.clone().normalize()).normalize();
+      for (let e = 0; e < 3; e++) { it.narr[3 * i + e] = w.getComponent(e) - it.nbase0[3 * i + e]; if (na) na.array[3 * i + e] = w.getComponent(e); }
+      hit = true;
+    }
+    if (hit && na) na.needsUpdate = true;
+  }
+}
+function shMaskDab(near, s) {   // «Маска»: painted (Alt: rubbed off) softly, as strong as the brush
+  if (!SC.mask || SC.mask.length !== SCN.n) SC.mask = new Float32Array(SCN.n);
+  const sg = SC.stroke && SC.stroke.erase ? -1 : 1;
+  for (const [id, w] of near) SC.mask[id] = Math.min(1, Math.max(0, SC.mask[id] + sg * w * Math.max(s, .3) * .8));
+  shMaskShow();
+}
+function shMaskShow() {   // the held points darker and bluer on the model (a vertex value read by the skin's own material)
+  for (const it of SC.items) {
+    const g = it.m.geometry, n = it.node.length;
+    let a = g.getAttribute('scMask');
+    if (!a) { a = new THREE.BufferAttribute(new Float32Array(n), 1); g.setAttribute('scMask', a); shMaskMat(it.m); }
+    for (let i = 0; i < n; i++) a.array[i] = SC.mask ? SC.mask[it.node[i]] : 0;
+    a.needsUpdate = true;
+  }
+}
+function shMaskMat(m) {
+  for (const mt of [].concat(m.material)) {
+    if (!mt || mt.userData.scMask) continue;
+    mt.userData.scMask = true;
+    const prev = mt.onBeforeCompile, key = mt.customProgramCacheKey.bind(mt);
+    mt.onBeforeCompile = (sh, r) => {
+      if (prev) prev.call(mt, sh, r);
+      sh.vertexShader = 'attribute float scMask;\nvarying float vScMask;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vScMask = scMask;');
+      sh.fragmentShader = 'varying float vScMask;\n' + sh.fragmentShader.replace('#include <dithering_fragment>',
+        '#include <dithering_fragment>\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.12, .22, .55), .6 * vScMask);');
+    };
+    mt.customProgramCacheKey = () => key() + '|scmask';
+    mt.needsUpdate = true;
+  }
+}
+$('shMaskClear').onclick = () => { if (!SC.on) return; SC.mask = null; shMaskShow(); };
+$('shMaskInvert').onclick = () => {
+  if (!SC.on) return;
+  if (!SC.mask || SC.mask.length !== SCN.n) SC.mask = new Float32Array(SCN.n);
+  for (let i = 0; i < SC.mask.length; i++) SC.mask[i] = 1 - SC.mask[i];
+  shMaskShow();
+};
+// the brush works on the body at rest: a pose, a played clip, an emotion or «До» are put away first (one click)
+const shPosed = () => playing || [...REST].some(([b, q]) => b.quaternion.angleTo(q) > .02)   // (float noise of a reset pose ~5e-4)
+  || poseMeshes.some((m) => m.morphTargetInfluences && m.morphTargetInfluences.some((v) => v > 1e-4));
+function shRestNow() {
+  if (SH.before) shBefore(false);
+  if (shPosed()) { poseReset(); if ($('pEmo').value) { $('pEmo').value = ''; applyEmotion(); } poseHighlight(); }
+  $('scSt').textContent = '{{js:ed.sh_rest_now}}';
+}
+const shDecode = (b64, T) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new T(u.buffer); };
+function shBefore(on) {   // «До / после»: the skin as built (no shape, no bones' lengths) or as it is now with what is unsaved
+  if (!SC.on) return;
+  if (on && shPosed()) { poseReset(); poseHighlight(); }
+  SH.before = on; $('shBefore').classList.toggle('on', on);
+  for (const it of SC.items) {
+    const pa = it.m.geometry.attributes.position, na = it.m.geometry.attributes.normal, g = it.m.userData.gref, o = SC.orig.get(SHAPE_KEY) && SC.orig.get(SHAPE_KEY).get(it.m.uuid);
+    // (before: as loaded - as built wherever nothing was saved -, the saved shifts taken off below; after: with the session's)
+    for (let i = 0; i < pa.array.length; i++) pa.array[i] = it.base0[i] + (on ? 0 : it.arr[i]);
+    if (na && it.nbase0 && it.narr) for (let i = 0; i < na.array.length; i++) na.array[i] = it.nbase0[i] + (on ? 0 : it.narr[i]);
+    const d = on && SH.delta.find((x) => x.mesh === g.mesh && x.prim === g.prim);
+    if (d) {   // as built = where the model on disk has it (as loaded plus what was saved since) minus its shift from as built
+      const I = shDecode(d.i, Uint32Array), D = shDecode(d.d, Float32Array);
+      for (let k = 0; k < I.length; k++) for (let e = 0; e < 3; e++) { const q = 3 * I[k] + e; pa.array[q] = it.base0[q] + (o ? o.arr[q] : 0) - D[3 * k + e]; }
+      if (na && d.ni) {   // and its light as built (a fold the model's own normals carried shows again)
+        const NI = shDecode(d.ni, Uint32Array), N = shDecode(d.n, Float32Array);
+        for (let k = 0; k < NI.length; k++) for (let e = 0; e < 3; e++) na.array[3 * NI[k] + e] = N[3 * k + e];
+      }
+    }
+    pa.needsUpdate = true; if (na) na.needsUpdate = true; it.m.geometry.computeBoundingSphere();
+  }
+  $('scSt').textContent = on ? '{{js:ed.sh_before_on}}' : ''; if (!on) scStatus();
+}
+$('shBefore').onclick = () => shBefore(!SH.before);
+function shClay(on) {   // «Глина»: the skin without its pictures, one even grey - bumps of the mesh, not of the paint
+  SH.clay = on; $('shClay').classList.toggle('on', on);
+  for (const m of shSkinMeshes()) for (const mt of [].concat(m.material)) {
+    if (!mt) continue;
+    if (on && !mt.userData.clay) {
+      mt.userData.clay = { map: mt.map, color: mt.color ? mt.color.clone() : null, rough: mt.roughness, metal: mt.metalness, nmap: mt.normalMap };
+      mt.map = null; mt.normalMap = null; if (mt.color) mt.color.set(0xb9b2aa); mt.roughness = .62; mt.metalness = 0; mt.needsUpdate = true;
+    } else if (!on && mt.userData.clay) {
+      const c = mt.userData.clay; mt.map = c.map; mt.normalMap = c.nmap; if (c.color) mt.color.copy(c.color); mt.roughness = c.rough; mt.metalness = c.metal;
+      delete mt.userData.clay; mt.needsUpdate = true;
+    }
+  }
+}
+$('shClay').onclick = () => shClay(!SH.clay);
+async function shState() {   // the bones' lengths kept and the skin's shift from as built (for «До»)
+  try {
+    const js = await (await fetch('/api/char/shape/state?id=' + encodeURIComponent(SH.id) + '&t=' + Date.now())).json();
+    SH.delta = js.delta || []; SH.saved = js.bones || [];
+  } catch (e) { SH.delta = []; }
+}
+async function shPost(body, wait) {
+  if (wait) $(SH.tab === 'bone' ? 'bnInfo' : 'scSt').textContent = wait;
+  try {
+    const r = await fetch('/api/char/shape/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: SH.id, ...body }) });
+    return r.ok ? await r.json() : { ok: false, log: (await r.text()).slice(0, 400) };
+  } catch (e) { return { ok: false, log: String(e) }; }
+}
+async function shSaveBrush() {   // what the brushes moved since the last save; the masks and the pieces over it told
+  const ch = scChanges()[SHAPE_KEY]; if (!ch) { scStatus(); return true; }
+  const js = await shPost({ changes: ch }, '{{js:ed.sc_saving}}');
+  if (!js || !js.ok) { $('scSt').textContent = (js && js.log) || '{{js:ed.could_not_send_to_sf3d}}'; return false; }
+  for (const m of poseMeshes) {
+    const o = SC.orig.get(SHAPE_KEY) && SC.orig.get(SHAPE_KEY).get(m.uuid);
+    if (o) { o.arr = scRest(m).off.slice(); if (o.narr && scRest(m).noff) o.narr = scRest(m).noff.slice(); }
+  }
+  if (js.v) DATA.rigged_v = js.v;
+  await shState();
+  scStatus(); $('scSt').textContent = js.log;
+  return true;
+}
+$('shReset').onclick = async () => {   // the shape and the bones' lengths as the build made them (the page opens anew)
+  if (!confirm('{{js:ed.sh_reset_confirm}}')) return;
+  const js = await shPost({ reset: true }, '{{js:ed.sc_saving}}');
+  if (js && js.ok) location.reload(); else $('scSt').textContent = (js && js.log) || '';
+};
+addEventListener('keydown', (e) => {   // «[» «]»: the brush's radius (Shift: its strength), as in ZBrush / Blender
+  if (!SC.on || e.ctrlKey || e.metaKey || e.altKey || (e.target.tagName === 'INPUT' && e.target.type !== 'range') || e.target.tagName === 'SELECT') return;
+  if (e.code !== 'BracketLeft' && e.code !== 'BracketRight') return;
+  const el = e.shiftKey ? $('scS') : $('scR'), d = e.code === 'BracketLeft' ? -1 : 1;
+  el.value = String(Math.max(+el.min, Math.min(+el.max, Math.round(+el.value * (1 + .15 * d) + d)))); scLabels(); e.preventDefault();
+});
+// the tabs: leaving the brushes saves what they did (the bones' and the mesh tool's sums start from the model on disk)
+async function shTab(t) {
+  if (SH.busy || t === SH.tab) return;
+  SH.busy = true;
+  try {
+    if (SH.tab === 'brush' && SC.on) {
+      if (SH.before) shBefore(false);
+      if (scChanges()[SHAPE_KEY] && !(await shSaveBrush())) return;
+      scExit();
+    }
+    if (SH.tab === 'bone') shBoneLeave();
+    if (SH.tab === 'cut' && MX.on) mxExit();
+    SH.tab = t;
+    for (const b of $('shTabs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.t === t);
+    $('sculptBox').classList.toggle('bone', t === 'bone'); $('boneBox').hidden = t !== 'bone';
+    if (skelHelp) skelHelp.visible = t === 'bone';   // (the bones' lines only where bones are picked: not over the skin being shaped)
+    if (t === 'brush') { scEnter(SHAPE_KEY); $('scKey').textContent = '{{js:ed.sh_title}}'; }
+    else if (t === 'bone') { $('sculptBox').hidden = false; shBoneEnter(); }
+    else { $('sculptBox').hidden = true; mxEnter(); }
+  } finally { SH.busy = false; }
+}
+for (const b of $('shTabs').querySelectorAll('button')) b.onclick = () => shTab(b.dataset.t);
+$('mxDone').addEventListener('click', () => { if (SH.on && SH.tab === 'cut') { SH.tab = 'none'; shTab('brush'); } });
+// ---- «Длина кости»
+const SH_SIDED = ['upleg', 'leg', 'foot', 'shoulder', 'arm', 'forearm', 'hand'], SH_MID = ['spine', 'spine1', 'spine2', 'neck', 'head'];
+const SH_BL = { upleg: '{{js:ed.sh_b_upleg}}', leg: '{{js:ed.sh_b_leg}}', foot: '{{js:ed.sh_b_foot}}', shoulder: '{{js:ed.sh_b_shoulder}}', arm: '{{js:ed.sh_b_arm}}',
+  forearm: '{{js:ed.sh_b_forearm}}', hand: '{{js:ed.sh_b_hand}}', spine: '{{js:ed.sh_b_spine}}', spine1: '{{js:ed.sh_b_spine1}}', spine2: '{{js:ed.sh_b_spine2}}',
+  neck: '{{js:ed.sh_b_neck}}', head: '{{js:ed.sh_b_head}}' };
+function shBoneIds() {
+  const out = [];
+  for (const s of SIDES) {
+    for (const b of SH_SIDED) out.push(b + '_' + s);
+    for (const f of FINGERS) for (let k = 1; k <= 3; k++) out.push(`${f}${k}_${s}`);
+  }
+  return out.concat(SH_MID).filter((id) => PB[id] && PBNAME[id] && SH.tails.has(id));
+}
+function shBoneLabel(id) {
+  const side = /_L$/.test(id) ? ' {{js:ed.l}}' : /_R$/.test(id) ? ' {{js:ed.r}}' : '', f = /^(thumb|index|middle|ring|pinky)([1-3])_/.exec(id);
+  return (f ? `${FN[f[1]]}{{js:ed.sh_b_phalanx}}${f[2]}` : SH_BL[id.replace(/_[LR]$/, '')] || id) + side;
+}
+const shTwin = (id) => (/_L$/.test(id) ? id.replace(/_L$/, '_R') : /_R$/.test(id) ? id.replace(/_R$/, '_L') : null);
+function shBoneEnter() {   // the model as it is now kept aside: the preview is always that plus the lengths asked for
+  hoverId = null; poseReset();
+  SH.tails.clear();
+  for (const [id, i] of Object.entries(PINFO)) if (i.tailLocal && !i.meta && PB[id]) SH.tails.set(id, i.tailLocal.clone());
+  const meshes = poseMeshes.filter((m) => m.isSkinnedMesh), invs = new Set();
+  SH.snap = { meshes: meshes.map((m) => ({ m, pos: m.geometry.attributes.position.array.slice() })), inv: [], bones: [...RESTP].map(([b, p]) => [b, p.clone()]) };
+  for (const m of meshes) if (!invs.has(m.skeleton.boneInverses)) { invs.add(m.skeleton.boneInverses); SH.snap.inv.push([m.skeleton.boneInverses, m.skeleton.boneInverses.map((x) => x.clone())]); }
+  const ids = shBoneIds();
+  $('bnSel').innerHTML = ids.map((id) => `<option value="${id}">${shBoneLabel(id)}</option>`).join('');
+  if (!SH.bone || !ids.includes(SH.bone)) SH.bone = ids.find((id) => /^index1_L$/.test(id)) || ids[0] || null;
+  $('bnSel').value = SH.bone || ''; shBoneUi(); shBonePreview();
+}
+function shBoneLeave() {   // what was not applied goes: the model as it was
+  if ([...SH.edit].some(([id, s]) => Math.abs(s - (SH.had.get(id) || 1)) > 1e-5)) {
+    SH.edit = new Map(SH.had); shBonePreview(); $('scSt').textContent = '{{js:ed.sh_bone_dropped}}';
+  }
+  SH.snap = null; hoverId = null; poseHighlight();
+}
+function shBoneUi() {
+  const id = SH.bone, s = id ? SH.edit.get(id) || 1 : 1, L = id && SH.tails.get(id) ? PB[id].localToWorld(SH.tails.get(id).clone()).distanceTo(PB[id].getWorldPosition(new V3)) : 0;
+  $('bnS').value = String(Math.round(s * 100)); $('bnSv').textContent = Math.round(s * 100) + '%';
+  const had = id ? SH.had.get(id) || 1 : 1, built = L / had;   // (L: the length the model had when the tab opened)
+  $('bnInfo').textContent = id ? '{{js:ed.sh_bone_info}}'.replace('{0}', shBoneLabel(id)).replace('{1}', (built * 1000).toFixed(1)).replace('{2}', (built * s * 1000).toFixed(1)) : '';
+  const changed = [...SH.edit].filter(([i, v]) => Math.abs(v - (SH.had.get(i) || 1)) > 1e-5).length;
+  $('bnApply').disabled = !changed; $('bnApply').textContent = changed ? '{{js:ed.sh_bone_apply}}' + ' (' + changed + ')' : '{{js:ed.sh_bone_apply}}';
+  hoverId = id; poseHighlight();
+}
+$('bnSel').onchange = () => { SH.bone = $('bnSel').value; shBoneUi(); };
+$('bnS').oninput = () => {
+  if (!SH.bone) return;
+  const s = +$('bnS').value / 100; SH.edit.set(SH.bone, s);
+  const tw = shTwin(SH.bone); if ($('bnMirror').checked && tw && SH.tails.has(tw)) SH.edit.set(tw, s);
+  $('bnSv').textContent = Math.round(s * 100) + '%';
+  cancelAnimationFrame(SH.raf); SH.raf = requestAnimationFrame(() => { shBonePreview(); shBoneUi(); });
+};
+$('bnOne').onclick = () => {   // this bone (and its twin) as built
+  if (!SH.bone) return;
+  for (const id of [SH.bone, $('bnMirror').checked ? shTwin(SH.bone) : null]) if (id) SH.edit.set(id, 1);
+  shBonePreview(); shBoneUi();
+};
+$('bnAll').onclick = () => { for (const id of SH.edit.keys()) SH.edit.set(id, 1); shBonePreview(); shBoneUi(); };
+$('bnApply').onclick = async () => {   // every length asked for, as built's bone-local tail, to the server; the page anew
+  const bones = [], known = new Set();
+  for (const [id, s] of SH.edit) {
+    known.add(PBNAME[id]);
+    if (Math.abs(s - 1) < 1e-4 || !SH.tails.has(id)) continue;
+    bones.push({ bone: PBNAME[id], s: +s.toFixed(4), tail: SH.tails.get(id).clone().multiplyScalar(1 / (SH.had.get(id) || 1)).toArray() });
+  }
+  for (const b of SH.saved) if (!known.has(b.bone)) bones.push(b);   // (a bone the page does not offer: kept as it was)
+  const js = await shPost({ bones }, '{{js:ed.sh_bone_applying}}');
+  if (js && js.ok) location.reload(); else $('bnInfo').textContent = (js && js.log) || '';
+};
+canvas.addEventListener('pointerdown', (e) => {   // the bone tab: a click picks the bone under the cursor (no posing)
+  if (!SH.on || SH.tab !== 'bone' || e.button !== 0) return;
+  const id = pickLink(e) || pickBone(e); if (!id || !SH.tails.has(id)) return;
+  e.stopImmediatePropagation(); SH.bone = id; $('bnSel').value = id; shBoneUi();
+}, true);
+const shDepth = (b) => { let d = 0; for (let o = b.parent; o; o = o.parent) d++; return d; };
+function shBonePreview() {   // the snapshot, then each bone's change from what the model has, parents first
+  const S0 = SH.snap; if (!S0) return;
+  for (const x of S0.meshes) x.m.geometry.attributes.position.array.set(x.pos);
+  for (const [arr, keep] of S0.inv) arr.forEach((m, k) => m.copy(keep[k]));
+  for (const [b, p] of S0.bones) { b.position.copy(p); RESTP.set(b, p.clone()); }
+  for (const [b, q] of REST) b.quaternion.copy(q);
+  poseRoot.updateMatrixWorld(true);
+  const ops = [...SH.edit].map(([id, s]) => [id, s / (SH.had.get(id) || 1)]).filter(([id, r]) => Math.abs(r - 1) > 1e-5 && PB[id] && SH.tails.has(id))
+    .sort((a, b) => shDepth(PB[a[0]]) - shDepth(PB[b[0]]));
+  for (const [id, r] of ops) shStretch(id, r);
+  for (const x of S0.meshes) { x.m.geometry.attributes.position.needsUpdate = true; x.m.geometry.computeBoundingSphere(); }
+  for (const [b] of S0.bones) RESTP.set(b, b.position.clone());
+}
+function shStretch(id, r) {   // face_edits.bones_apply's sums on the drawn model: the skin under the bone stretched along
+  // it by its weights (head to tail), the skin and the joints below moved on, the inverse binds made anew
+  const b = PB[id], Gb = b.matrixWorld.clone(), J = new V3().setFromMatrixPosition(Gb);
+  const a = b.localToWorld(SH.tails.get(id).clone()).sub(J), L = a.length(); if (L < 1e-9) return; a.multiplyScalar(1 / L);
+  const below = new Set(); b.traverse((o) => { if (o !== b && o.isBone) below.add(o); });
+  const d = a.clone().multiplyScalar((r - 1) * L), M = new THREE.Matrix4(), M3 = new THREE.Matrix3(), p = new V3(), dv = new V3();
+  for (const x of SH.snap.meshes) {
+    const m = x.m, g = m.geometry, pa = g.attributes.position.array, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, bones = m.skeleton.bones;
+    const isB = bones.map((bb) => bb === b), isD = bones.map((bb) => below.has(bb));
+    if (!isB.some(Boolean) && !isD.some(Boolean)) continue;
+    const B = bones.map((bb, k) => new THREE.Matrix4().multiplyMatrices(bb.matrixWorld, m.skeleton.boneInverses[k]).multiply(m.bindMatrix));
+    for (let i = 0, n = pa.length / 3; i < n; i++) {
+      let wb = 0, wd = 0, ws = 0;
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (!w) continue; const j = si.getComponent(i, k); ws += w; if (isB[j]) wb += w; else if (isD[j]) wd += w; }
+      if (!(wb > 0 || wd > 0) || ws <= 0) continue;
+      const e = M.elements; e.fill(0);
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k) / ws; if (!w) continue; const be = B[si.getComponent(i, k)].elements; for (let q = 0; q < 16; q++) e[q] += w * be[q]; }
+      p.set(pa[3 * i], pa[3 * i + 1], pa[3 * i + 2]).applyMatrix4(M);
+      const t = Math.min(L, Math.max(0, p.sub(J).dot(a)));
+      dv.copy(a).multiplyScalar(wb / ws * (r - 1) * t).addScaledVector(d, wd / ws).applyMatrix3(M3.setFromMatrix4(M).invert());
+      pa[3 * i] += dv.x; pa[3 * i + 1] += dv.y; pa[3 * i + 2] += dv.z;
+    }
+  }
+  if (!below.size) return;
+  const lin = new THREE.Matrix3().setFromMatrix4(Gb).invert(), oldW = new Map();
+  for (const c of below) oldW.set(c, c.matrixWorld.clone());
+  for (const c of b.children) if (c.isBone) c.position.add(d.clone().applyMatrix3(lin));
+  poseRoot.updateMatrixWorld(true);
+  for (const [arr] of SH.snap.inv) {
+    const bones = poseMeshes.find((m) => m.isSkinnedMesh && m.skeleton.boneInverses === arr).skeleton.bones;
+    bones.forEach((bb, k) => { if (below.has(bb)) arr[k].copy(bb.matrixWorld.clone().invert().multiply(oldW.get(bb)).multiply(arr[k])); });
+  }
+}
+async function shStart() {   // the page opened on «Форма»: the brushes on the skin at once
+  SH.on = true; $('scR').max = '150';
+  $('scMirror').parentElement.lastChild.textContent = ' {{js:ed.sh_mirror}}';
+  await shState();
+  const byName = new Map(Object.entries(PBNAME).map(([id, n]) => [n, id]));
+  for (const b of SH.saved) { const id = byName.get(b.bone); if (id) { SH.had.set(id, b.s); SH.edit.set(id, b.s); } }
+  SH.tab = 'none'; await shTab('brush');
+  $('scSt').textContent = SH.saved.length || SH.delta.length ? '{{js:ed.sh_has_edits}}' : '{{js:ed.sh_hello}}';
+}
+window.sf3dShape = { SH, shTab, shBefore, shClay, shStretch, shBonePreview, shState, shSkinMeshes };   // for the tests
+
 // ---------------------------------------------------------------- start
 (async () => {
   try {
@@ -6218,6 +6679,10 @@ addEventListener('keydown', (e) => {   // G / R / S like the joints
       if (!$('sayBig').hidden) playLine();
     }
     else if (DATA.mode === 'pose' && DATA.rigged) await setPose(true);
+    else if (DATA.mode === 'shape' && DATA.rigged) {   // «Персонаж → Форма»: the brushes on the built character at once
+      document.body.classList.add('viewonly', 'shape'); $('guide').hidden = true; await setPose(true); $('guide').hidden = true;
+      await shStart();
+    }
   } catch (e) { $('msg').textContent = '{{js:ed.could_not_open_the_model}}' + e.message; }
 })();
 new ResizeObserver(resize).observe(canvas);

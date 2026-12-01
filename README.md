@@ -13,7 +13,7 @@ Pictures in, game-ready 3D for Godot 4 out: models, skeletons, animations, armou
 | Section | What you get |
 |---|---|
 | **Models** | A picture or 1–4 views → a GLB with real scale, collision and an icon (SF3D, Hunyuan3D-2, TRELLIS.2, Pixal3D). Check it, bring it closer to its pictures, release it |
-| **Character** | A skeleton by landmarks or by UniRig, a face (mouth, eyelids, lip sync), hair, 12 own clips in the character's manner, Mixamo clips, a clip editor with fix layers (bones, IK of hands and feet), the Godot fitting room |
+| **Character** | A skeleton by landmarks or by UniRig, a face (mouth, eyelids, lip sync), hair, 12 own clips in the character's manner, Mixamo clips, a clip editor with fix layers (bones, IK of hands and feet), the shape by brushes (a nose, bumps, a finger's length), the Godot fitting room |
 | **Equipment** | Armour, clothes, helmets, gloves, boots and belt items built on the character's own skin with sliders, or a ready GLB fitted on; a check in motion |
 | **Creatures** | Skeletons by template (quadruped, bird, snake), gaits, colour variants |
 | **Environment** | Seamless surfaces, VFX flipbooks, dungeon kits, destructible props, vegetation with wind |

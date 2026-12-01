@@ -122,6 +122,18 @@ An auto-rigged skeleton (`<character>_rigged.glb`, «Make the skeleton» on the 
 |---|---|
 | ![Pose mode](images/en/01_pose.jpg) | ![Check pose](images/en/02_pose_check.jpg) |
 
+### The character's shape by brushes
+
+Character → Shape: brushes on the built character, as in ZBrush. For example, make the nose smaller, smooth bumps away, make a finger longer or wipe off a stray part. The skeleton, weights, expression keys and UVs stay: the edit is a layer of its own beside the character (`<character>_face_edits.json`) and goes onto the model again after the skeleton is rebuilt.
+
+- **Brushes** work on the whole skin at rest: «Grab», «Raise» / «Press», «Smooth» (no shrinking), «Even», «Flat», «Inflate» / «Deflate» along each point's own normal, «Pinch» toward the brush's middle, «Scale» (press on a part and drag down to shrink it, up to grow it), «Mask» (what is painted blue the brushes leave alone; Alt rubs it off; «Invert»). «Symmetry», radius and strength; `[` and `]` change the radius, with Shift the strength. «Before / after» shows the model as built, «Clay» the shape without its texture, «Back to the original shape» takes every shape edit away.
+- **Bone length**: click a bone (a finger, a shin, the neck) or pick it in the list; the slider changes its length along the bone. The skin stretches by its weights, everything below moves on; «Both sides» does the twin too. «Apply» makes it the new rest pose: the joints and the inverse bind matrices are written anew.
+- **Remove extra**: the «Mesh» tool — brush stray triangles away and patch the hole.
+
+After saving, the pieces' masks follow the skin by themselves. The pieces over the changed skin are named in the line under the buttons: fit them again; for weapons, check the grip. The gallery clips are retargeted onto the new skeleton the next time the fitting room opens.
+
+![The nose before and after «Scale»](images/shape_nose.jpg)
+
 ### Armour: place, put on, check
 
 **Armour** opens the fitting panel; the «Equipment: fitting a piece» tab opens it at once on the current character. Choose the piece's GLB: a piece without its own skeleton gets its body part from the file name (cuisse → thigh, chest → torso, …), or choose it yourself. The piece is placed and fitted to the skin by its whole inner wall at once. The dots are the nodes of the inner wall: red — under the skin, green — on it, blue — air.
