@@ -129,6 +129,9 @@ MIXAMO = ROOT.parent / "Animations" / "Mixamo"
 PACKS = {"Great Sword": ("two_handed_sword", GS), "Sword and Shield": ("sword_and_shield", SS),
          "Axe": ("axe", ["axe"]), "Longbow": ("bow_and_throwing", ["bow"]), "Magic": ("magic", []),
          "Male unarmed": ("unarmed_male", []), "Female unarmed": ("unarmed_female", []), "Creatures": ("creatures", [])}
+# the user's own FreeMoCap recordings turned into FBX (freemocap_link.py): a group of their own, feet put on the floor
+FREEMOCAP = ROOT.parent / "Animations" / "FreeMoCap"
+
 REPLACES = {"Great Sword": "twohand", "Sword and Shield": "shield"}
 _LOOPS = ("idle", "walk", "walking", "run", "running", "strafe", "loop", "breathing")
 _ONCE = ("stop", "turn", "land", "draw", "equip", "disarm", "to ")
@@ -147,6 +150,10 @@ def _mixamo():
             label = re.sub(r"^(great sword|sword and shield|two handed sword|standing|mutant)\s+", "", low).strip() or low
             loop = any(re.search(rf"\b{w}\b", low) for w in _LOOPS) and not any(w in low for w in _ONCE)
             out.append((group, "mixamo_" + pack, stem, label, loop, weapons, str(f)))
+    for f in sorted(FREEMOCAP.glob("*.fbx")) if FREEMOCAP.is_dir() else []:
+        low = f.stem.lower()
+        loop = any(re.search(rf"\b{w}\b", low) for w in _LOOPS) and not any(w in low for w in _ONCE)
+        out.append(("freemocap", "freemocap", f.stem, f.stem.replace("_", " "), loop, [], str(f)))
     return out
 
 
@@ -197,7 +204,9 @@ def _spec(clips, srcs):
     spec = {}
     for group, source, clip, label, loop, weapons, fbx in clips:
         k = _key(group, source, clip)
-        spec[k] = ({"name": k, "loop": loop, "fbx": fbx} if fbx else
+        # (a recording's clip made again under its name: its time in the spec, so the block is made again)
+        mocap = {"ground": "mocap", "stamp": int(Path(fbx).stat().st_mtime)} if source == "freemocap" else {}
+        spec[k] = ({"name": k, "loop": loop, "fbx": fbx, **mocap} if fbx else
                    {"name": k, "loop": loop, "glb": srcs[source], "action": clip, **({"bones": "ue"} if source in SRC else {})})
     return json.dumps(spec, ensure_ascii=False, indent=1)
 

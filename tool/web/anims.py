@@ -1,6 +1,6 @@
 """«Character → Animations» in the web UI: the 12 procedural clips (hanim), Mixamo FBX motions retargeted (fbxanim),
-the clip check (clipcheck) and the clip viewer (viewer_anim.html) - the app's own functions, long ones as
-tasks of the shared queue."""
+FreeMoCap recordings made into FBX clips (freemocap_link), the clip check (clipcheck) and the clip viewer
+(viewer_anim.html) - the app's own functions, long ones as tasks of the shared queue."""
 import json
 from pathlib import Path
 
@@ -115,3 +115,28 @@ def viewer_page(value: str, kind: str, weapon: str = "") -> str:
         raise ValueError(_t("cc.none"))
     rows = FA.table_rows(Path(UI._fbx_dir())) if kind == "fbx" and Path(UI._fbx_dir()).exists() else None
     return inject(FA.viewer_html(glb, {"clips": _meta(glb)}, rows, weapon if weapon in FA.WEAPON_SETS else _t("fbx.none")))
+
+
+def freemocap_list(extra: str = "") -> dict:
+    """The FreeMoCap recordings with 3D points (newest first) and the folder their clips go to."""
+    import freemocap_link as FL
+    return {"recordings": FL.recordings(extra or None), "clips_dir": str(FL.CLIPS)}
+
+
+def freemocap_task(value: str, rec: str, name: str, start, end, smooth):
+    """A recording's piece -> Animations/FreeMoCap/<name>.fbx (a Mixamo-named skeleton): the Mixamo table then carries
+    it onto the character (its feet put on the floor), the fitting room shows it in the block «Own recordings»."""
+    def run(task):
+        import re
+        import freemocap_link as FL
+        cfg = T.load_config()
+        stem = re.sub(r"[^0-9A-Za-z_-]+", "_", (name or "").strip()).strip("_") or Path(rec).name
+        out = FL.CLIPS / f"{stem}.fbx"
+        task.set_lines([_t("web.fmc_running", Path(rec).name)])
+        info = FL.to_fbx(cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe", rec, out, stem,
+                         float(start) if start not in (None, "") else None, float(end) if end not in (None, "") else None,
+                         float(smooth) if smooth not in (None, "") else 2.0)
+        task.set_lines([_t("web.fmc_done", out.name, info["frames"], round(info["frames"] / info["fps"], 1),
+                           ", ".join(info.get("hands") or []) or "-")])
+        return {"fbx": str(out), "folder": str(FL.CLIPS), "info": info}
+    return run

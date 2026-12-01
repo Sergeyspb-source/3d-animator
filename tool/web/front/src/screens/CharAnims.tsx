@@ -1,5 +1,6 @@
 // Character → Animations: watch the character's clips (own procedural ones, Mixamo's), with a weapon in hand and the
-// clip check; make the 12 procedural clips in a chosen manner; carry Mixamo FBX motions onto the skeleton.
+// clip check; make the 12 procedural clips in a chosen manner; carry Mixamo FBX motions onto the skeleton; make a clip
+// of a FreeMoCap recording (an FBX beside them, carried on the same way).
 import { useEffect, useState } from 'react';
 import { Button, Checkbox, Group, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Table, Text, TextInput,
   useMantineColorScheme } from '@mantine/core';
@@ -14,6 +15,7 @@ import { ZoomImage } from '../components/Zoom';
 type Mode = 'watch' | 'procedural' | 'mixamo';
 interface Opts { clips: { id: string; label: string }[]; manners: { id: string; key: string }[]; deaths: { id: string; key: string }[]; weapons: string[]; fbx_dir: string }
 interface ClipFile { path: string; when: number; clips: string[] }
+interface Rec { path: string; name: string; frames: number; seconds: number; fps: number; when: number }
 type Row = [string, string, boolean, number, boolean, string];
 
 export default function CharAnims() {
@@ -37,6 +39,13 @@ export default function CharAnims() {
   const [folder, setFolder] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   const [tableLog, setTableLog] = useState('');
+  const [recs, setRecs] = useState<Rec[]>([]);
+  const [fmcDir, setFmcDir] = useState('');
+  const [rec, setRec] = useLocalStorage<string | null>({ key: 'sf3d.fmc_rec', defaultValue: null });
+  const [fname, setFname] = useState('');
+  const [fStart, setFStart] = useState<number | string>('');
+  const [fEnd, setFEnd] = useState<number | string>('');
+  const [smooth, setSmooth] = useLocalStorage<number>({ key: 'sf3d.fmc_smooth', defaultValue: 2 });
 
   useEffect(() => { get<Opts>('/api/anim/options').then((o) => { setOpt(o); setFolder((f) => f || o.fbx_dir); setWeapon((w) => w ?? o.weapons[0]); }); }, []);
   useEffect(() => { if (id) get<typeof st>(`/api/anim/state?id=${encodeURIComponent(id)}`).then(setSt).catch(() => setSt(null)); }, [id, finished]);
@@ -48,14 +57,19 @@ export default function CharAnims() {
     if (tk.meta?.what === 'anim') { setShots(tk.result?.shots || []); }
     if (tk.meta?.what === 'fbx') { setKind('fbx'); setMode('watch'); }
     if (tk.meta?.what === 'clipcheck') setCheck(tk.result?.md || '');
+    if (tk.meta?.what === 'freemocap' && tk.result?.folder) { setFolder(tk.result.folder); readFolder(tk.result.folder); }
     notifications.show({ color: 'patina', message: tk.title });
   }), [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const readFolder = async () => {
-    const r = await get<{ rows: Row[]; log: string }>(`/api/anim/fbx_table?folder=${encodeURIComponent(folder)}`);
+  const readFolder = async (dir?: string) => {
+    const r = await get<{ rows: Row[]; log: string }>(`/api/anim/fbx_table?folder=${encodeURIComponent(dir ?? folder)}`);
     setRows(r.rows); setTableLog(r.log);
   };
+  const readRecs = () => get<{ recordings: Rec[]; clips_dir: string }>('/api/anim/freemocap_list')
+    .then((r) => { setRecs(r.recordings); setFmcDir(r.clips_dir); }).catch(() => setRecs([]));
   useEffect(() => { if (mode === 'mixamo' && opt && !rows.length) readFolder(); }, [mode, opt]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (mode === 'mixamo') readRecs(); }, [mode]);
+  const recNow = recs.find((r) => r.path === rec) || null;
   const setCell = (i: number, j: number, v: unknown) => setRows(rows.map((r, k) => (k === i ? (r.map((c, m) => (m === j ? v : c)) as Row) : r)));
 
   if (!id) return <div className="placeholder"><Text c="ember.3">{t('web.need_character')}</Text></div>;
@@ -142,12 +156,28 @@ export default function CharAnims() {
             <div className="panel-title">{t('web.anim_mixamo')}</div>
             <TextInput size="sm" label={t('ui.folder_with_fbx')} value={folder} onChange={(e) => setFolder(e.currentTarget.value)} />
             <Group grow>
-              <Button variant="default" onClick={readFolder}>{t('ui.read_the_folder')}</Button>
+              <Button variant="default" onClick={() => readFolder()}>{t('ui.read_the_folder')}</Button>
               <Button variant="default" disabled={!rows.length} onClick={async () => { const r = await post<{ log: string }>('/api/anim/fbx_save', { folder, rows }); notifications.show({ message: r.log }); }}>{t('ui.save_the_settings')}</Button>
             </Group>
             <div className="field-note">{tableLog}</div>
             <Select size="sm" label={t('ui.weapons_in_hand_only_for_viewing')} data={opt.weapons} value={weapon} onChange={setWeapon} allowDeselect={false} />
             <Button disabled={running || !rows.length || !cur?.rigged} onClick={() => post('/api/anim/fbx', { id, folder, rows, weapon })}>{t('ui.retarget_onto_the_model')}</Button>
+            <div className="panel-title" style={{ marginTop: 12 }}>{t('web.fmc_title')}</div>
+            <div className="field-note">{t('web.fmc_note')}</div>
+            <Group gap="xs" align="flex-end" wrap="nowrap">
+              <Select size="sm" style={{ flex: 1 }} label={t('web.fmc_recording')} placeholder={t(recs.length ? 'web.fmc_pick' : 'web.fmc_none')} value={rec} onChange={setRec}
+                data={recs.map((r) => ({ value: r.path, label: `${r.name} · ${r.seconds} ${t('web.fmc_sec')}` }))} nothingFoundMessage={t('web.fmc_none')} />
+              <Button size="sm" variant="default" onClick={readRecs}>↻</Button>
+            </Group>
+            {recNow && <div className="field-note">{recNow.path} · {recNow.frames} · {recNow.fps} fps</div>}
+            <TextInput size="sm" label={t('web.fmc_name')} placeholder={recNow?.name || ''} value={fname} onChange={(e) => setFname(e.currentTarget.value)} />
+            <Group grow>
+              <NumberInput size="sm" label={t('web.fmc_start')} min={0} step={0.5} decimalScale={2} value={fStart} onChange={setFStart} />
+              <NumberInput size="sm" label={t('web.fmc_end')} min={0} step={0.5} decimalScale={2} value={fEnd} onChange={setFEnd} placeholder={recNow ? String(recNow.seconds) : ''} />
+            </Group>
+            <NumberInput size="sm" label={t('web.fmc_smooth')} description={t('web.fmc_smooth_info')} min={0} max={6} step={0.5} decimalScale={1} value={smooth} onChange={(v) => setSmooth(Number(v) || 0)} />
+            <Button disabled={running || !rec} onClick={() => post('/api/anim/freemocap', { id, recording: rec, name: fname || recNow?.name || '', start: fStart, end: fEnd, smooth })}>{t('web.fmc_make')}</Button>
+            {fmcDir && <div className="field-note">{t('web.fmc_where', fmcDir)}</div>}
           </Stack>
         </ScrollArea>
       </div>

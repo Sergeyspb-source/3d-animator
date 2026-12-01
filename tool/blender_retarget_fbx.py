@@ -134,6 +134,23 @@ def import_glb(path):
     return _glb_cache[path]
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    import anim_ground
+    GROUND_OK = True
+except ImportError:
+    GROUND_OK = False
+_ground = []
+
+
+def ground():   # the feet-on-the-floor helper for this character (made once: it reads the soles off the skin at rest)
+    if not _ground:
+        nm = anim_ground.roles(gob)
+        up, fwd, height = anim_ground.frame_of(gob, nm)
+        _ground.append(anim_ground.Ground(gob, nm, up, fwd, height))
+    return _ground[0]
+
+
 def partner(name):
     """the same bone on the other side (Mixamo names: LeftArm <-> RightArm), itself for the middle ones"""
     if "Left" in name:
@@ -212,6 +229,13 @@ for stem, spec in CLIPS.items():
     n = max(2, int(round((f1 - f0 + 1) / speed)))
     if spec.get("loop") and n > 8:
         n -= 1                 # a loop starts again at its first pose: drop the duplicate closing frame
+    frames = []                # each frame's turns and hips place, keyed after the clip is put on the ground
+    # a mocap clip: how high the source's lower foot is over its floor in each frame (its feet joints against their
+    # rest heights, the lowest), in the character's units - the character's feet are put as high (anim_ground air)
+    feet_f = [tr(PREFIX + nm) for nm in ("LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase")]
+    feet_f = [x for x in feet_f if x in names_f] if spec.get("ground") == "mocap" else []
+    feet_rest = {x: (Wf @ af.data.bones[x].head_local).z for x in feet_f}   # (the source's own units, as hips_f)
+    air, air_eps = [], .03 * hips_f   # (under it: standing, MediaPipe's shake)
     for fi in range(n):
         ff = f0 + fi * speed
         f = int(math.floor(ff))
@@ -219,6 +243,7 @@ for stem, spec in CLIPS.items():
         f = f0 + fi
         bpy.context.view_layer.update()
         tot = {}
+        fq = {}
         for b in order:
             nm = b.name
             # a bone the source lacks (the jaw, the eyes, a helper) follows its parent as it is at rest: kept still in
@@ -262,7 +287,7 @@ for stem, spec in CLIPS.items():
             m = M[nm]
             pg = gob.pose.bones[nm]
             pg.rotation_quaternion = (m.inverted() @ rc @ m).to_quaternion()
-            pg.keyframe_insert("rotation_quaternion", frame=f - f0 + 1)
+            fq[nm] = pg.rotation_quaternion.copy()
         pf_h = af.pose.bones[tr(HIPS)]
         delta = rv((Wf @ pf_h.head) - rest_head_f) * k
         if spec.get("inplace", True):
@@ -271,7 +296,28 @@ for stem, spec in CLIPS.items():
             delta = Vector((first_delta.x, first_delta.y, delta.z))     # hips keep their height, not their ground travel
         pg_h = gob.pose.bones[HIPS]
         pg_h.location = M[HIPS].inverted() @ (Wg.inverted() @ delta)
-        pg_h.keyframe_insert("location", frame=f - f0 + 1)
+        frames.append({"q": fq, "loc": pg_h.location.copy()})
+        if feet_f:
+            h = min((Wf @ af.pose.bones[x].head).z - feet_rest[x] for x in feet_f)
+            air.append(max(0.0, h - air_eps) * k / gob.matrix_world.to_scale().z)
+    gstats = {}
+    if spec.get("ground") and GROUND_OK:
+        # a mocap clip: its feet put on the character's floor as the procedural clips' are (anim_ground.py): the
+        # standing foot still, its sole flat, no foot in the floor; the whole clip first settled onto the floor
+        ad.action = None
+        ground().run(frames, bool(spec.get("loop")), down=spec.get("ground") == "down",
+                     settle=spec.get("ground") == "mocap" and not air, gap=2 if spec.get("ground") == "mocap" else 0,
+                     stats=gstats, air=air or None, ease_n=5 if spec.get("ground") == "mocap" else 2,
+                     exact=spec.get("ground") == "mocap", soft=.02 if spec.get("ground") == "mocap" else 0.0)
+        ad.action = act
+    for fi, fr in enumerate(frames):
+        for nm, q in fr["q"].items():
+            pg = gob.pose.bones[nm]
+            pg.rotation_quaternion = q
+            pg.keyframe_insert("rotation_quaternion", frame=fi + 1)
+        pg_h = gob.pose.bones[HIPS]
+        pg_h.location = fr["loc"]
+        pg_h.keyframe_insert("location", frame=fi + 1)
     act.use_frame_range = True
     act.frame_start, act.frame_end = 1, n
     tr = ad.nla_tracks.new()
@@ -282,7 +328,7 @@ for stem, spec in CLIPS.items():
     if not spec.get("glb"):
         bpy.data.objects.remove(af)
     done.append(dict(name=spec["name"], frames=n, seconds=round(n / FPS, 3), loop=bool(spec.get("loop")),
-                     missing=missing))
+                     missing=missing, **({"ground": gstats} if gstats else {})))
     print("RETARGET_CLIP", spec["name"], n, "frames", "missing bones:" if missing else "", len(missing))
 
 for pb in gob.pose.bones:

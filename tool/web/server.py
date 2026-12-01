@@ -779,10 +779,19 @@ async def anim_check(req: Request):
     return _char_task("web.task_clipcheck", v, AN.check_task(v, kind), "clipcheck")
 
 
+def _fbx_folder(path: str) -> Path:
+    """a folder of FBX clips: under export / work / input, or the clips made from FreeMoCap recordings"""
+    import freemocap_link as FL
+    p = Path(path).resolve()
+    if p == FL.CLIPS.resolve():
+        return p
+    return _allowed(path)
+
+
 @app.get("/api/anim/fbx_table")
 def anim_fbx_table(folder: str = ""):
     if folder:
-        _allowed(folder)
+        _fbx_folder(folder)
     return AN.fbx_table(folder)
 
 
@@ -790,7 +799,7 @@ def anim_fbx_table(folder: str = ""):
 async def anim_fbx_save(req: Request):
     p = await req.json()
     if p.get("folder"):
-        _allowed(p["folder"])
+        _fbx_folder(p["folder"])
     return AN.fbx_save(p.get("folder") or "", p.get("rows") or [])
 
 
@@ -799,8 +808,37 @@ async def anim_fbx(req: Request):
     p = await req.json()
     v = _char(p.get("id") or "")
     if p.get("folder"):
-        _allowed(p["folder"])
+        _fbx_folder(p["folder"])
     return _char_task("web.task_fbx", v, AN.fbx_task(v, p.get("folder") or "", p.get("rows") or [], p.get("weapon") or ""), "fbx")
+
+
+def _fmc_allowed(path: str) -> Path:
+    """a FreeMoCap recording (only its output_data is read): under export / work / input or FreeMoCap's own folders"""
+    import freemocap_link as FL
+    try:
+        p = Path(path).resolve()
+    except (OSError, ValueError):
+        raise HTTPException(400, "bad path")
+    roots = _roots() + [r.resolve() for r in FL.ROOTS]
+    if not any(p == r or r in p.parents for r in roots):
+        raise HTTPException(403, "outside export / work / input / FreeMoCap recordings")
+    return p
+
+
+@app.get("/api/anim/freemocap_list")
+def anim_freemocap_list(extra: str = ""):
+    if extra:
+        _fmc_allowed(extra)
+    return AN.freemocap_list(extra)
+
+
+@app.post("/api/anim/freemocap")
+async def anim_freemocap(req: Request):
+    p = await req.json()
+    v = _char(p.get("id") or "")
+    rec = str(_fmc_allowed(p.get("recording") or ""))
+    return _char_task("web.task_freemocap", v, AN.freemocap_task(v, rec, p.get("name") or "", p.get("start"), p.get("end"),
+                                                                  p.get("smooth")), "freemocap")
 
 
 @app.get("/editor/clips")

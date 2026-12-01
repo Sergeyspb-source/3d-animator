@@ -76,8 +76,22 @@ def rows_to_map(rows):
     return out
 
 
+def mocap_ground(folder, stem):
+    """'mocap' when the FBX was made from a FreeMoCap recording (freemocap_link.py writes <stem>.json beside it): the
+    retarget then puts its feet on the character's floor as the procedural clips' are; else None"""
+    side = Path(folder) / f"{stem}.json"
+    try:
+        return "mocap" if json.loads(side.read_text(encoding="utf-8")).get("source") == "freemocap" else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def save_map(folder, rows):
     m = rows_to_map(rows)
+    for stem, spec in m.items():
+        g = mocap_ground(folder, stem)
+        if g:
+            spec["ground"] = g
     (Path(folder) / "map.json").write_text(json.dumps(m, indent=1, ensure_ascii=False), encoding="utf-8")
     return m
 
