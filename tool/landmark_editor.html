@@ -1948,12 +1948,17 @@ function nextFinger() {
   if (!S.sym && s === 'L' && FINGERS.some((f) => S.fmarks[`${f}_R`] === undefined)) { const b = fingerMode.base; fingerMode = null; startFingers('R'); fingerMode.base = b; return; }
   fingerMode = null; phDrop(); refreshAll(); sync();
 }
-// depth along the view ray: middle of the first body part the ray goes through
+// depth along the view ray: middle of the first body part the ray goes through - but no deeper than the finger's radius
+// there, measured across the ray. (Seen along the finger, in a free view at an angle, that middle lay up to half a finger
+// back from the tip and jumped as the mouse moved: the ghost joints bunched up into a ball before the tip.)
 function hitAlongView(n) {
   ray.setFromCamera(n, camera);
   const hits = []; for (const h of ray.intersectObjects(meshes, false)) if (!hits.length || h.distance - hits[hits.length - 1].distance > 1e-6 * H) hits.push(h);
   if (!hits.length) return null;
-  return hits.length > 1 ? hits[0].point.clone().lerp(hits[1].point, .5) : hits[0].point.clone();
+  if (hits.length < 2) return hits[0].point.clone();
+  const a = hits[0].point.clone(), v = ray.ray.direction.clone().normalize(), half = a.distanceTo(hits[1].point) / 2;
+  const r = fingerMode ? crossSection(phTarget(fingerMode.side), a.clone().addScaledVector(v, half), v, 2 * half).rmed : half;
+  return a.addScaledVector(v, Math.min(half, r));
 }
 function placeFinger(n) {
   const p = hitAlongView(n);
