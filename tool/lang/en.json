@@ -4241,5 +4241,6 @@
  "af.as_loop_tip": "The clip repeats: the check looks for a jump at the seam",
  "af.mirrored": "mirrored",
  "af.mirror_no_edit": "The clip is shown mirrored: the gizmo is off (untick «Mirrored», fix, tick it again)",
- "af.time_info": "The game gets {} frames ({} s)"
+ "af.time_info": "The game gets {} frames ({} s)",
+ "af.k_fist": "The character's fist"
 }

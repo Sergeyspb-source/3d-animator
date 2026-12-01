@@ -103,6 +103,7 @@ TEXTS = {
     "af.k_floor": ("Прижать к полу", "Press to the floor"),
     "af.k_grip": ("Кисть держится", "Hand holds"),
     "af.k_fingers": ("Пальцы", "Fingers"),
+    "af.k_fist": ("Кулак персонажа", "The character's fist"),
     "af.k_seam": ("Склейка цикла", "Loop seam"),
     "af.side_of": ("Сторона", "Side"), "af.left": ("левая", "left"), "af.right": ("правая", "right"),
     "af.add": ("+ Слой", "+ Layer"),

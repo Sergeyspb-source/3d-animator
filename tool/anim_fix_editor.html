@@ -134,7 +134,7 @@
       <div class="note" id="layNote">{{af.layers_note}}</div>
       <div class="row" id="addRow">
         <select id="sAdd" aria-label="{{af.add_kind}}"><option value="lock">{{af.k_lock}}</option><option value="floor">{{af.k_floor}}</option>
-          <option value="grip">{{af.k_grip}}</option><option value="fingers">{{af.k_fingers}}</option><option value="seam">{{af.k_seam}}</option></select>
+          <option value="grip">{{af.k_grip}}</option><option value="fist">{{af.k_fist}}</option><option value="fingers">{{af.k_fingers}}</option><option value="seam">{{af.k_seam}}</option></select>
         <select id="sAddSide" aria-label="{{af.side_of}}"><option value="L">{{af.left}}</option><option value="R">{{af.right}}</option></select>
         <button type="button" id="bAdd" title="{{af.add_tip}}">{{af.add}}</button>
       </div>
@@ -258,6 +258,8 @@ new ResizeObserver(resize).observe(canvas.parentElement);
 
 const tc = new TransformControls(camera, canvas);
 tc.setSize(0.8); tc.setSpace('local'); scene.add(tc);
+// no «turn freely» ball in the gizmo's middle: it covered the joints next to the picked one (a hand's fingers)
+{ const gz = tc._gizmo; if (gz && gz.picker && gz.gizmo) for (const grp of [gz.picker.rotate, gz.gizmo.rotate]) if (grp) grp.children.filter((o) => o.name === 'XYZE').forEach((o) => grp.remove(o)); }
 const proxy = new THREE.Object3D(); scene.add(proxy);
 const overlay = new THREE.Group(); scene.add(overlay);   // joints, sticks, IK handles: drawn over the model
 
@@ -451,14 +453,17 @@ function placeMarkers() {
 // ---------------------------------------------------------------- picking
 const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || tc.axis || !rig) return;
+  if (e.button !== 0 || !rig) return;
   const r = canvas.getBoundingClientRect();
   ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ptr, camera);
   const hit = ray.intersectObjects([...Object.values(handles), ...marks].filter((m) => m.visible), false)[0];
   if (!hit) return;
+  // another joint wins over the gizmo's rings (the next finger); the picked one's own place still turns by its gizmo
+  const ud = hit.object.userData, same = ud.limb ? sel.bone < 0 && sel.limb === ud.limb : sel.bone === ud.joint;
+  if (tc.axis && same) return;
   e.stopImmediatePropagation();
-  if (hit.object.userData.limb) pickLimb(hit.object.userData.limb); else pickBone(hit.object.userData.joint);
+  if (ud.limb) pickLimb(ud.limb); else pickBone(ud.joint);
 }, { capture: true });
 function pickBone(j) {
   sel = { bone: j, limb: null, layer: (layers().slice().reverse().find((L) => L.kind === 'bone' && L.bone === rig.names[j]) || {}).id || null };
@@ -484,8 +489,12 @@ function selUi() {
   $('gizMode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === gizMode));
   $('selInfo').textContent = clip && tm().mirror ? T('af.mirror_no_edit') : s.bone >= 0 ? T('af.sel_bone', boneLabel(s.bone)) : s.limb ? T('af.sel_limb', limbLabel(s.limb)) : T('af.pick_note');
   if (clip && tm().mirror) tc.detach();
-  else if (s.bone >= 0) { tc.setMode(gizMode); tc.setSpace(gizMode === 'translate' ? 'world' : spaceSel); tc.attach(proxy); }
-  else if (s.limb) { tc.setMode('translate'); tc.setSpace('world'); tc.attach(proxy); }
+  else if (s.bone >= 0) {   // (a finger's gizmo small: the neighbours stay clickable)
+    const nm = rig.names[s.bone];
+    tc.setSize(FINGER.test(nm) || FACE.test(nm) ? 0.4 : /(Hand|Foot|Toe\w*)$/.test(nm) ? 0.6 : 0.8);
+    tc.setMode(gizMode); tc.setSpace(gizMode === 'translate' ? 'world' : spaceSel); tc.attach(proxy);
+  }
+  else if (s.limb) { tc.setSize(0.7); tc.setMode('translate'); tc.setSpace('world'); tc.attach(proxy); }
   else tc.detach();
   layersUi(); propsUi();
 }
@@ -674,7 +683,8 @@ $('bAdd').addEventListener('click', () => {
     vel: C.groundVel(rig, clip, ls, s) });
   else if (kind === 'floor') Object.assign(L, { limb: 'foot_' + s, band: 0 });
   else if (kind === 'grip') Object.assign(L, { limb: 'hand_' + s, to: rig.names[rig.sem['hand_' + (s === 'L' ? 'R' : 'L')]], ref: f });
-  else if (kind === 'fingers') Object.assign(L, { side: s, pose: 'fist', amount: 1 });
+  else if (kind === 'fingers') Object.assign(L, { side: s, pose: 'curl', amount: 1 });
+  else if (kind === 'fist') Object.assign(L, { kind: 'fingers', side: s, pose: 'fist', amount: 1 });   // (the fist remembered in the markup)
   else if (kind === 'seam') Object.assign(L, { from: t.start, a: t.end, b: t.end, ein: Math.max(3, Math.min(12, Math.round((t.end - t.start) / 4))), eout: 0, key: t.end });
   if (L.limb && !rig.limbs[L.limb]) { status(T('af.no_limb'), true); return; }
   if (kind === 'lock') { const v = L.vel, sp = Math.hypot(v[0], v[2]); if (sp < 0.003 * H) L.vel = [0, 0, 0]; }
