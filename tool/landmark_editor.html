@@ -2482,7 +2482,7 @@ function setHinge(id, a) {
 let say = null;   // { audio, clip }
 const fileUrl = (p) => new URL('/file=' + p, window.parent.location.href).href;
 async function playLine() {
-  if (say) { say.audio.pause(); say = null; $('pSay').textContent = '{{js:ed.line}}'; $('sayBig').textContent = '{{js:ed.line}}'; for (const m of poseMeshes) if (m.morphTargetInfluences) m.morphTargetInfluences.fill(0); return; }
+  if (say) { say.audio.pause(); sayTurn(null); say = null; $('pSay').textContent = '{{js:ed.line}}'; $('sayBig').textContent = '{{js:ed.line}}'; for (const m of poseMeshes) if (m.morphTargetInfluences) m.morphTargetInfluences.fill(0); return; }
   const c = DATA.clips[+$('pClipFace').value || 0];
   const clip = await (await fetch(fileUrl(c.clip))).json();
   const audio = new Audio(fileUrl(c.audio));
@@ -2494,7 +2494,43 @@ $('sayBig').onclick = () => playLine();
 function sayFrame() {
   if (!say) return;
   const { clip, audio } = say, f = Math.max(0, Math.min(clip.frames - 1, Math.round((audio.currentTime + clip.lead_in) * clip.fps)));
-  for (const [k, arr] of Object.entries(clip.curves)) setMorph(k, arr[f]);
+  const turn = {};
+  for (const [k, arr] of Object.entries(clip.curves)) if (TURNS.includes(k)) turn[k] = arr[f]; else setMorph(k, arr[f]);
+  if (Object.keys(turn).length) sayTurn(turn);
+}
+// a line's angle curves (degrees; a face recording's head and gaze, the lip-sync's nods): headPitch / headYaw / headRoll
+// turn the neck (a third) and the head, eyeYaw / eyePitch the eyes inside it, on top of the pose - signs + = to the
+// character's left / up, a roll + = the top of the head to its left shoulder (godot/face_curves_bones.gd the same)
+const TURNS = ['headPitch', 'headYaw', 'headRoll', 'eyeYaw', 'eyePitch'];
+function turnQ(pitch, yaw, roll, F) {   // a turn in the character's axes (x its left, y up, z its front) -> the scene's
+  const q = new Q().setFromAxisAngle(new V3(0, 1, 0), rad(yaw)).multiply(new Q().setFromAxisAngle(new V3(1, 0, 0), rad(-pitch)))
+    .multiply(new Q().setFromAxisAngle(new V3(0, 0, 1), rad(-roll)));
+  return F.clone().multiply(q).multiply(F.clone().invert());
+}
+function turnBone(b, D) {   // bone b turned by D (world) about its own origin
+  const pq = b.parent.getWorldQuaternion(new Q()), wq = b.getWorldQuaternion(new Q());
+  b.quaternion.copy(pq.invert().multiply(D).multiply(wq)); b.updateMatrixWorld(true);
+}
+function sayTurn(v) {   // v: curve -> degrees at this frame; null: the bones back as they were
+  if (!say || !PB.head) return;
+  if (!say.base) {
+    say.base = new Map(); for (const id of ['neck', 'head', 'eye_L', 'eye_R']) if (PB[id]) say.base.set(PB[id], PB[id].quaternion.clone());
+    const w = (id) => PB[id] && PB[id].getWorldPosition(new V3());
+    const up = PB.hips ? w('head').sub(w('hips')).normalize() : new V3(0, 1, 0);
+    let left = PB.eye_L && PB.eye_R ? w('eye_L').sub(w('eye_R')) : new V3(1, 0, 0);
+    left = left.sub(up.clone().multiplyScalar(left.dot(up))).normalize();
+    say.F = new Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(left, up, left.clone().cross(up)));
+    say.headQ = PB.head.getWorldQuaternion(new Q());
+  }
+  for (const [b, q] of say.base) b.quaternion.copy(q);
+  poseRoot.updateMatrixWorld(true);
+  if (!v) return;
+  const H = turnQ(v.headPitch || 0, v.headYaw || 0, v.headRoll || 0, say.F);
+  if (PB.neck) { turnBone(PB.neck, new Q().slerp(H, .35)); turnBone(PB.head, new Q().slerp(H, .65)); } else turnBone(PB.head, H);
+  if (!('eyeYaw' in v || 'eyePitch' in v)) return;
+  const carry = PB.head.getWorldQuaternion(new Q()).multiply(say.headQ.clone().invert());
+  const G = carry.clone().multiply(turnQ(v.eyePitch || 0, v.eyeYaw || 0, 0, say.F)).multiply(carry.clone().invert());
+  for (const id of ['eye_L', 'eye_R']) if (PB[id]) turnBone(PB[id], G);
 }
 $('pSay').onclick = () => playLine();
 // the shape keys in words: «Рот открыт — jawOpen» (the ARKit name kept: the game and the lip sync use it)

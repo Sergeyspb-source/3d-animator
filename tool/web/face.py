@@ -25,11 +25,15 @@ def state(value: str) -> dict:
     r = rigged_of(value)
     src = LM.source_path(None, value, T.load_config()["export_dir"])
     lm = LM.output_paths(src, T.load_config()["export_dir"])[0] if src and src.exists() else None
+    clips = [c["name"] for c in LM.face_clips(lm)] if lm and lm.exists() else []
+    import face_mocap as FM
+    cfg = T.load_config()
+    videos = {c: v.as_posix() for c in clips if (v := FM.source_of(cfg, c))}
     return {"rigged": r.as_posix() if r else None, "landmark": bool(r and LM.is_landmark_rig(r)),
             "auto": bool(r and LM.is_rig(r) and not LM.is_landmark_rig(r)),
             "summary": LM.rig_summary(r) if r else {},
             "speech_model": lm.as_posix() if lm and lm.exists() else None,
-            "clips": [c["name"] for c in LM.face_clips(lm)] if lm and lm.exists() else []}
+            "clips": clips, "videos": videos}
 
 
 # ------------------------------------------------------------------ the face on an auto-rig
@@ -149,5 +153,41 @@ def lipsync_task(value: str, audio: str, text: str, lang: str):
             else:
                 lines.append(str(step))
             task.set_lines(lines)
+        return res
+    return run
+
+
+# ------------------------------------------------------------------ a face recorded from a video (face_mocap)
+def _speech_model(value: str) -> Path:
+    cfg = T.load_config()
+    src = LM.source_path(None, value, cfg["export_dir"])
+    rigged = LM.output_paths(src, cfg["export_dir"])[0] if src else None
+    if not rigged or not rigged.exists():
+        raise ValueError(_t("lm.build_the_skeleton_from_the_markup"))
+    return rigged
+
+
+def mocap_task(value: str, video: str, name: str, sound: bool, strength: float, rest: float):
+    """A video (a file, or the camera recorded in the page) -> <stem>.face.json + its sound beside the model."""
+    def run(task):
+        import face_mocap as FM
+        rigged = _speech_model(value)
+        lines, res = [], None
+        for step in FM.make_clip(Path(video), rigged, T.load_config(), name, sound, strength, rest):
+            if isinstance(step, dict):
+                res = {"clip": Path(step["clip"]).name[:-len(".face.json")], "qa": step["qa"]}
+                task.result = res
+            else:
+                lines.append(str(step))
+            task.set_lines(lines)
+        return res
+    return run
+
+
+def godot_task(value: str, clip: str):
+    """The fitting room in Godot with the face lines, `clip` said from the start (landmarks.wardrobe)."""
+    def run(task):
+        res = LM.wardrobe(T.load_config(), _speech_model(value), face=clip)
+        task.set_lines(str(res.get("log") or "").splitlines())
         return res
     return run

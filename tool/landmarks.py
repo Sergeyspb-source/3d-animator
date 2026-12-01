@@ -787,17 +787,19 @@ def _layer_hide(cfg, pieces, proj: Path) -> None:
         out.write_text("{}", encoding="utf-8")
 
 
-def wardrobe(cfg, rigged: Path) -> dict:
+def wardrobe(cfg, rigged: Path, face: str = "", open_window: bool = True) -> dict:
     """A small Godot project (work_dir/wardrobe/<stem>) with the character, every fitted piece put on through
-    SF3DEquip (godot/sf3d_equip.gd) and godot/sf3d_wardrobe.gd: clips to play, pieces on/off, an orbiting camera.
-    Godot imports it headless, then opens it."""
+    SF3DEquip (godot/sf3d_equip.gd) and godot/sf3d_wardrobe.gd: clips to play, pieces on/off, an orbiting camera,
+    the face lines (lip-sync, face recordings: res://face, said by godot/face_curves_player.gd). Godot imports it
+    headless, then opens it (with `face`: that line said from the start)."""
     import shutil
     godot = cfg.get("godot_exe")
     if not godot or not Path(godot).exists():
         raise RuntimeError(_t("lm.godot_not_found_set_godot_exe_in_the"))
     stem = _stem(rigged)
     pieces = WF.pieces(rigged)
-    if not pieces:
+    lines = face_clips(rigged)
+    if not pieces and not lines:   # (nothing on, no face lines: nothing to try)
         raise RuntimeError(_t("lm.no_piece_is_put_on_yet_fit_a_piece"))
     proj = Path(cfg["work_dir"]) / "wardrobe" / _slug(stem)
     proj.mkdir(parents=True, exist_ok=True)
@@ -836,6 +838,7 @@ def wardrobe(cfg, rigged: Path) -> dict:
         (proj / "fist.json").unlink(missing_ok=True)
     for gd in ("sf3d_equip.gd", "sf3d_wardrobe.gd"):   # the texts in the interface language
         (proj / gd).write_text(i18n.fill((ROOT / "godot" / gd).read_text(encoding="utf-8")), encoding="utf-8")
+    _face_lines_to(proj, lines)
     (proj / "project.godot").write_text(f"""config_version=5
 
 [application]
@@ -866,9 +869,36 @@ pieces = Array[PackedScene]([{", ".join(f'ExtResource("{i + 3}")' for i in range
                        encoding="utf-8", errors="replace", timeout=600, creationflags=flags)
     if not (proj / ".godot" / "imported").exists():
         raise RuntimeError(_t("lm.godot_did_not_import_the_models") + (r.stdout + r.stderr)[-600:])
+    if not open_window:
+        return {"ok": True, "project": str(proj), "log": ""}
     gui = Path(godot).with_name(Path(godot).name.replace("_console", ""))   # the window build, without a console
-    subprocess.Popen([str(gui if gui.exists() else godot), "--path", str(proj)], cwd=str(proj))
-    return {"ok": True, "log": _t("lm.the_fitting_room_is_open_in_godot", len(names), model.name, proj) + note}
+    say = ["--", f"--face={face}"] if face and any(c["name"] == face for c in lines) else []
+    subprocess.Popen([str(gui if gui.exists() else godot), "--path", str(proj), *say], cwd=str(proj))
+    return {"ok": True, "log": _t("lm.the_fitting_room_is_open_in_godot", len(names), model.name, proj) + note
+            + (_t("lm.face_lines_in_fitting_room", len(lines)) if lines else "")}
+
+
+def _face_lines_to(proj: Path, lines: list) -> None:
+    """The face lines (face_clips) into res://face of a fitting room, with face_curves_{clip,player,bones}.gd that say
+    them; a line deleted since is taken out."""
+    import shutil
+    face = proj / "face"
+    want = {}
+    for c in lines:
+        want[Path(c["clip"]).name] = Path(c["clip"])
+        want[Path(c["audio"]).name] = Path(c["audio"])
+    if want:
+        face.mkdir(exist_ok=True)
+    for old in (face.iterdir() if face.exists() else []):
+        if old.suffix != ".import" and old.name not in want:
+            old.unlink()
+            Path(str(old) + ".import").unlink(missing_ok=True)
+    for name, src in want.items():
+        dst = face / name
+        if not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime or dst.stat().st_size != src.stat().st_size:
+            shutil.copy2(src, dst)
+    for gd in ("face_curves_clip.gd", "face_curves_player.gd", "face_curves_bones.gd"):
+        (proj / gd).write_bytes((ROOT / "godot" / gd).read_bytes())
 
 
 def godot_scene(glb: Path) -> Path | None:

@@ -101,6 +101,9 @@ func is_speaking() -> bool:
 func _process(delta: float) -> void:
 	if blink_max <= 0.0 or _blink_meshes.is_empty():
 		return
+	if is_speaking() and _player != null and _player.get("clip") != null and bool(_player.get("clip").get("own_blinks")):
+		_blink_t = -1.0   # a face recording blinks by itself: the timer waits for its end
+		return
 	if _blink_t < 0.0:
 		_next_blink -= delta
 		if _next_blink <= 0.0:

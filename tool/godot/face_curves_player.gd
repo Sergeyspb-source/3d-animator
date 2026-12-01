@@ -2,12 +2,18 @@ class_name FaceCurvesPlayer
 extends Node
 ## Drives blend shapes of every MeshInstance3D under `face_root` from a FaceCurvesClip, clocked by the voice
 ## AudioStreamPlayer3D (never by frame counts, so lips do not drift on hitches). Curves whose names match a blend
-## shape on a mesh drive it; others are ignored. Starts with the voice, holds the clip tail after it, then rests.
+## shape on a mesh drive it; the angle curves (headPitch / headYaw / headRoll, eyeYaw / eyePitch, degrees) turn the
+## head, neck and eyes of the Skeleton3D under `face_root` through face_curves_bones.gd beside this script (when it is
+## there); others are ignored. Starts with the voice, holds the clip tail after it, then rests.
 
 @export var audio: AudioStreamPlayer3D
 @export var face_root: Node3D
 ## res:// path of a face-curves/1 JSON clip that matches the audio stream.
 @export_file("*.json") var clip_path: String = ""
+## The skeleton the angle curves turn (empty: the first Skeleton3D under face_root).
+@export var skeleton: Skeleton3D
+
+const ANGLES: Array[StringName] = [&"headPitch", &"headYaw", &"headRoll", &"eyeYaw", &"eyePitch"]
 
 var clip: FaceCurvesClip
 ## Audio time of the current evaluation; < 0 means idle (face at rest).
@@ -20,6 +26,8 @@ var _meshes: Array[MeshInstance3D] = []
 ## Per mesh: blend shape index -> its "<name>_arc" helper (SF3D's eyelids: a blink is a straight line from open to
 ## closed, through the eyeball half way; the helper at 4v(1-v) bends it back onto the arc over the ball).
 var _arcs: Array[Dictionary] = []
+## face_curves_bones.gd under the skeleton, when the clip has angle curves (freed with this player).
+var _bones: Node
 
 
 # GPT: load the clip and resolve blend-shape indices once; the face starts at rest.
@@ -46,6 +54,7 @@ func _ready() -> void:
 			_targets.append(map)
 			_arcs.append(_arc_helpers(mi, map))
 	assert(not _meshes.is_empty(), "no blend shape under %s matches the face clip" % face_root.name)
+	_make_bones()
 	_apply_rest()
 
 
@@ -78,6 +87,12 @@ func _process(delta: float) -> void:
 ## Pose the face at audio time `t` (also usable from tests and offline renders).
 func evaluate(t: float) -> void:
 	var values: Dictionary[StringName, float] = clip.sample(t)
+	if _bones != null:
+		var turn: Dictionary = {}
+		for key: StringName in ANGLES:
+			if values.has(key):
+				turn[key] = values[key]
+		_bones.set("angles", turn)
 	for m: int in _meshes.size():
 		var map: Dictionary = _targets[m]
 		for key: StringName in map:
@@ -89,6 +104,8 @@ func evaluate(t: float) -> void:
 
 
 func _apply_rest() -> void:
+	if _bones != null:
+		_bones.set("angles", {})
 	for m: int in _meshes.size():
 		for indices: Array in _targets[m].values():
 			for index: int in indices:
@@ -109,3 +126,29 @@ func _arc_helpers(mi: MeshInstance3D, map: Dictionary) -> Dictionary:
 			if a >= 0:
 				arcs[index] = a
 	return arcs
+
+
+# The head / neck / eye turns of the angle curves: face_curves_bones.gd (a SkeletonModifier3D: applied after the
+# animation every frame, never kept) under the skeleton, when the clip has them and the file is beside this script.
+func _make_bones() -> void:
+	var has_angles: bool = false
+	for key: StringName in ANGLES:
+		has_angles = has_angles or clip.curves.has(key)
+	if not has_angles:
+		return
+	var sk: Skeleton3D = skeleton
+	if sk == null:
+		var found: Array[Node] = face_root.find_children("*", "Skeleton3D", true, false)
+		sk = found[0] as Skeleton3D if not found.is_empty() else null
+	var path: String = (get_script() as Script).resource_path.get_base_dir().path_join("face_curves_bones.gd")
+	if sk == null or not ResourceLoader.exists(path):
+		return
+	_bones = (load(path) as GDScript).new()
+	_bones.name = "FaceCurvesBones"
+	sk.add_child(_bones)
+
+
+func _exit_tree() -> void:
+	if _bones != null and is_instance_valid(_bones):
+		_bones.queue_free()
+		_bones = null

@@ -11,8 +11,11 @@ var lead_in: float = 0.0
 var tail: float = 0.0
 var duration: float = 0.0
 var frames: int = 0
-## Curve name -> samples (0..1), all of length `frames`.
+## Curve name -> samples (0..1; the angle curves headPitch / headYaw / headRoll / eyeYaw / eyePitch in degrees), all
+## of length `frames`.
 var curves: Dictionary[StringName, PackedFloat32Array] = {}
+## The clip blinks by itself (a face recording, "mocap": {"own_blinks": true}): a character's blink timer waits.
+var own_blinks: bool = false
 
 
 ## Load and validate a clip; returns null and reports the file/field on any error.
@@ -44,6 +47,7 @@ static func from_dict(d: Dictionary, path: String = "<dict>") -> FaceCurvesClip:
 	clip.tail = float(d.tail)
 	clip.duration = float(d.duration)
 	clip.frames = int(d.frames)
+	clip.own_blinks = d.get("mocap") is Dictionary and bool((d.mocap as Dictionary).get("own_blinks", false))
 	if clip.fps <= 0.0 or clip.frames < 2:
 		push_error("%s: fps must be > 0 and frames >= 2" % path)
 		return null

@@ -736,6 +736,22 @@ async def face_lipsync(req: Request):
     return _char_task("web.task_lipsync", v, FC.lipsync_task(v, audio, p.get("text") or "", p.get("lang") or "ru"), "lipsync")
 
 
+@app.post("/api/face/mocap")
+async def face_mocap(req: Request):
+    p = await req.json()
+    v = _char(p.get("id") or "")
+    video = str(_allowed(p.get("video") or ""))
+    return _char_task("web.task_mocap", v, FC.mocap_task(v, video, (p.get("name") or "").strip(), bool(p.get("sound", True)),
+                                                         float(p.get("strength") or 1.0), float(p.get("rest") or 1.0)), "mocap")
+
+
+@app.post("/api/face/godot")
+async def face_godot(req: Request):
+    p = await req.json()
+    v = _char(p.get("id") or "")
+    return _char_task("web.task_wardrobe", v, FC.godot_task(v, (p.get("clip") or "").strip()), "wardrobe")
+
+
 # ------------------------------------------------------------------ «Character → Animations»
 @app.get("/api/anim/options")
 def anim_options():

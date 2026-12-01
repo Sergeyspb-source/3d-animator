@@ -12,6 +12,8 @@
 ## A picture, then quit: godot --path <project> -- --shot=out.png [--anim=walk | --anim=two_handed_sword/twohand_idle_loop] [--at=0.5] [--yaw=30] [--zoom=2] [--off=item,item]
 ## [--nolayers] [--nokeep] [--keepflex=30] [--pitch=-0.5] [--rise=0.3] (the look down, the point looked at raised by that share of the height)
 ## [--focus=RightHand] (the point looked at: that bone, where the clip has it when the picture is taken)
+## [--face=<line> [--face_at=1.5]] (a face line said from the start: a lip-sync or a face recording copied to res://face;
+## --face_at holds its face at that moment, without the sound - for a picture)
 extends Node3D
 
 const Equip = preload("sf3d_equip.gd")
@@ -43,6 +45,11 @@ const THROW_AT := 0.56   # where in a throwing clip the spear leaves the hand (b
 var _flying := {}   # a thrown spear's mesh -> {copy: its flying copy, v: its velocity}
 const NOCK := [0.22, 0.7]   # where in a shooting clip the arrow is on the string, the string drawn (blender_humanoid_anim.BOW_SHOOT)
 var _bows := {}   # a bow's mesh -> {surf: its string's surface, tips: [the string's ends, in the mesh], string: [2 drawn halves], arrow}
+const FACE_DIR := "res://face"   # the character's face lines (<stem>.face.json + its sound), copied by landmarks.wardrobe()
+var _faces := PackedStringArray()
+var _face: Node   # the FaceCurvesPlayer of the line being said (face_curves_player.gd beside this script)
+var _voice: AudioStreamPlayer3D
+var _face_hold := -1.0   # a line's face held at this moment (a picture), else < 0
 
 
 func _ready() -> void:
@@ -79,6 +86,7 @@ func _ready() -> void:
 		_player = players[0]
 		_player.animation_finished.connect(func(n): if _repeat: _player.play(n))
 	_gallery()
+	_faces = _face_lines()
 	_stage(box)
 	_ui()
 	_place_camera()
@@ -107,6 +115,8 @@ func _ready() -> void:
 			_list.select(clip)
 			_list.ensure_current_is_visible()
 			_play(_list.get_item_metadata(clip))
+	if args.has("face"):
+		_say(String(args["face"]), float(args.get("face_at", "-1")))
 	if args.has("shot") or args.has("yaw"):   # (the view also for a recording: godot ... --write-movie f.png -- --yaw=..)
 		_yaw = deg_to_rad(float(args.get("yaw", "0")))
 		_dist /= float(args.get("zoom", "1"))
@@ -122,6 +132,8 @@ func _ready() -> void:
 # a spear thrown (a clip with «throw» in its name): at the release it leaves the hand - a copy of it, not skinned, flies
 # on from where it was along its way and falls; it is back in the hand when the clip starts again
 func _process(dt: float) -> void:
+	if _face_hold >= 0.0 and is_instance_valid(_face):
+		_face.call("evaluate", _face_hold)
 	if _player == null:
 		return
 	_wait_blocks(dt)
@@ -625,6 +637,23 @@ func _ui() -> void:
 	speed.value = 1.0
 	speed.value_changed.connect(func(v): if _player: _player.speed_scale = v)
 	box.add_child(speed)
+	if not _faces.is_empty():   # the face lines: picked = said (the sound with it), ▶ again
+		box.add_child(_label("{{js:gd.face_lines}}"))
+		var lines := OptionButton.new()
+		lines.fit_to_longest_item = false
+		lines.custom_minimum_size = Vector2(230, 0)
+		lines.clip_text = true
+		for f in _faces:
+			lines.add_item(f)
+		var pick := String(_args.get("face", ""))
+		if pick in _faces:
+			lines.select(_faces.find(pick))
+		lines.item_selected.connect(func(i): _say(_faces[i]))
+		box.add_child(lines)
+		var again := Button.new()
+		again.text = "{{js:gd.face_say}}"
+		again.pressed.connect(func(): if lines.selected >= 0: _say(_faces[lines.selected]))
+		box.add_child(again)
 	box.add_child(_label("{{js:gd.pieces}}"))
 	var boxes := _boxes
 	for name in _worn:
@@ -748,3 +777,48 @@ func _shoot(path: String, at: float, focus := "") -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
 	get_tree().quit()
+
+
+# the face lines beside the character (landmarks.wardrobe() copies <stem>.face.json + <stem>.ogg|mp3|wav to res://face)
+func _face_lines() -> PackedStringArray:
+	var out := PackedStringArray()
+	if not DirAccess.dir_exists_absolute(FACE_DIR):
+		return out
+	for f in DirAccess.get_files_at(FACE_DIR):
+		if f.ends_with(".face.json") and _face_sound(f.trim_suffix(".face.json")) != "":
+			out.append(f.trim_suffix(".face.json"))
+	return out
+
+
+func _face_sound(stem: String) -> String:
+	for ext in [".ogg", ".mp3", ".wav"]:
+		if ResourceLoader.exists(FACE_DIR.path_join(stem + ext)):
+			return FACE_DIR.path_join(stem + ext)
+	return ""
+
+
+# a line said: its sound from the character, its face (blend shapes, and the head / eyes for its angle curves) by the
+# project's FaceCurvesPlayer, on top of the clip playing; at >= 0: the face held at that moment, no sound
+func _say(stem: String, at := -1.0) -> void:
+	var sound := _face_sound(stem)
+	if sound == "" or not ResourceLoader.exists("res://face_curves_player.gd"):
+		return
+	if is_instance_valid(_face):
+		_face.queue_free()
+	if _voice == null:
+		_voice = AudioStreamPlayer3D.new()
+		_voice.name = "Voice"
+		_voice.position = Vector3(0, _h * 0.9, 0)
+		_model.add_child(_voice)
+	_voice.stop()
+	_voice.stream = load(sound)
+	_face = Node.new()
+	_face.set_script(load("res://face_curves_player.gd"))
+	_face.name = "FaceCurves"
+	_face.set("audio", _voice)
+	_face.set("face_root", _model)
+	_face.set("clip_path", FACE_DIR.path_join(stem + ".face.json"))
+	add_child(_face)
+	_face_hold = at
+	if at < 0.0:
+		_voice.play()

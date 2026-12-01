@@ -456,6 +456,22 @@ In Godot: copy `tool\godot\face_curves_clip.gd` and `face_curves_player.gd` into
 `FaceCurvesPlayer` node (`audio` = the voice `AudioStreamPlayer3D`, `face_root` = the character, `clip_path` = the
 `.face.json`). It drives the blend shapes of the character's mouth plate (`jawOpen`, `mouthSmile`, …) from the audio clock.
 
+### 4c. Face from a video (optional, Character → Face → Speech → «Face from a video»)
+
+A video file or a recording from the webcam (recorded in the page; the browser asks for the camera on the first press)
+becomes a face clip of the same `.face.json` kind: MediaPipe Face Landmarker (Apache-2.0, `tool\face_mocap_detect.py`,
+in the environment of `facemark_python`, model `facemark_model` from `tool\config.json`) reads the 52 ARKit-named scores,
+the head's turn and the face's points on every frame; `tool\face_mocap.py` measures them from the calm face of the first
+second, smooths them (One Euro: no trembling, the blinks kept), puts them on the character's own keys (keys it lacks are
+folded into near ones or left out), adds the head's turn and the gaze as angle curves (`headPitch/Yaw/Roll`,
+`eyeYaw/Pitch`, degrees) and takes the video's sound (or silence of the same length). About one second of work per
+second of video on the CPU. Options: the clip's name, the video's sound, «Expression strength», the calm face's length.
+The tab shows the source video under the panel and «Open in Godot» (the fitting room saying that line). Command line:
+`D:\conda\envs\sf3d\python.exe -I tool\face_mocap.py <video> <character>_landmarks_rigged.glb --name <clip> [--rest 1] [--strength 1]`
+(or `--camera 0 --seconds 15`). In Godot copy `face_curves_bones.gd` beside the player too: it turns the head, neck and
+eyes by the angle curves on top of the body's animation. For speech lines the mouth is cleaner from the lip sync; the
+video is for acting — brows, blinks, smiles, the head and the gaze. Write-up: `docs/Solve problems/2026-12-01_face-from-video`.
+
 ### 5. Hunyuan3D-2 environment (`hunyuan`): multi-view models and texturing
 
 ```powershell
