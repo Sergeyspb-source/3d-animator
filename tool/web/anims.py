@@ -110,11 +110,19 @@ def fbx_task(value: str, folder: str, rows: list, weapon: str):
 
 
 def viewer_page(value: str, kind: str, weapon: str = "") -> str:
+    """the clips as the game gets them: the ones fixed in the clip editor (anim_fix) in place of their originals, marked
+    ✎; the new ones (a mirrored copy under its own name) added"""
+    import anim_fix as AF
     glb = _files(value).get(kind)
     if not glb:
         raise ValueError(_t("cc.none"))
+    shown, marks = AF.viewed(glb)
+    clips = [dict(c, label=("✎ " + c["name"]) if marks.get(c.get("name")) == "fixed" else c["name"]) for c in _meta(glb)]
+    loops = {m["name"]: bool(m.get("loop")) for m in AF._fixed_meta(glb)}
+    clips += [{"name": n, "label": "✎ " + n, "loop": loops.get(n.removesuffix("_loop"), n.endswith("_loop"))}
+              for n, k in marks.items() if k == "added"]
     rows = FA.table_rows(Path(UI._fbx_dir())) if kind == "fbx" and Path(UI._fbx_dir()).exists() else None
-    return inject(FA.viewer_html(glb, {"clips": _meta(glb)}, rows, weapon if weapon in FA.WEAPON_SETS else _t("fbx.none")))
+    return inject(FA.viewer_html(shown, {"clips": clips}, rows, weapon if weapon in FA.WEAPON_SETS else _t("fbx.none")))
 
 
 def freemocap_list(extra: str = "") -> dict:

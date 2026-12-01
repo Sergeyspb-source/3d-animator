@@ -397,12 +397,13 @@ export function touched(rig, L) {
   if (L.kind === 'bone') { const i = rig.byName.get(L.bone); return i === undefined ? [] : [i]; }
   if (L.kind === 'fingers') return fingerBones(rig, L.side === 'R' ? 'R' : 'L');
   if (L.kind === 'seam') return [...rig.joints];
+  if (L.kind === 'ground') return ['foot_L', 'foot_R'].flatMap((k) => { const c = rig.limbs[k]; return c ? [c.upper, c.lower, c.end] : []; });
   const c = rig.limbs[L.limb]; return c ? [c.upper, c.lower, c.end] : [];
 }
 // the nodes whose places a layer may move (the hips' shift, the seam's travel, the fist's knuckles)
 export function moved(rig, L) {
   if (L.kind === 'bone' && L.pos && V.len(L.pos) > 0) { const i = rig.byName.get(L.bone); return i === undefined ? [] : [i]; }
-  if (L.kind === 'seam') return rig.sem.hips !== undefined ? [rig.sem.hips] : [];
+  if (L.kind === 'seam' || L.kind === 'ground') return rig.sem.hips !== undefined ? [rig.sem.hips] : [];
   if (L.kind === 'fingers') return FINGERS.map((f) => rig.sem[`${f}1_${L.side === 'R' ? 'R' : 'L'}`]).filter((i) => i !== undefined);
   return [];
 }
@@ -418,6 +419,7 @@ export function applyLayers(rig, P, f, layers, upto = layers.length, clip = null
       if (L.pos) P.t[i] = V.add(P.t[i], V.mul(L.pos, w));
     } else if (L.kind === 'ik') ikLayer(rig, P, L, w);
     else if (L.kind === 'floor') floorLayer(rig, P, L, w);
+    else if (L.kind === 'ground') groundLayer(rig, P, L, w);
     else if (L.kind === 'lock' && clip) lockLayer(rig, P, L, w, f, clip, layers, k);
     else if (L.kind === 'grip' && clip) gripLayer(rig, P, L, w, clip, layers, k);
     else if (L.kind === 'fingers') fingersLayer(rig, P, L, w);
@@ -479,6 +481,28 @@ function floorLayer(rig, P, L, w) {
   if (lift < 0 && -lift > (L.band || 0) * rig.height) return;
   if (Math.abs(lift) < 1e-9) return;
   ikTo(rig, P, c, V.add(W.pos[c.end], [0, lift * w, 0]), 0, null);
+}
+// «To the ground» (gravity): the body settles - the hips down or up - until the lower foot stands on the floor, as
+// long as it is within `band` of the height of it (higher: a jump, left alone); then each foot within `stick` of the
+// floor is put onto it by its leg's IK. Last of all the layers: any turn of a foot before it is stood on the ground.
+function groundLayer(rig, P, L, w) {
+  const sk = rig.skin, h = rig.sem.hips; if (!sk || !sk.ok || h === undefined) return;
+  const H = rig.height, band = (L.band ?? 0.05) * H, stick = (L.stick ?? 0.015) * H;
+  let W = rig.world(P);
+  const dy = sk.floor - Math.min(sk.lowest(W, 'L'), sk.lowest(W, 'R'));   // (+: under the floor, -: above it)
+  if (dy < 0 && -dy > band) return;
+  if (Math.abs(dy) > 1e-9) {
+    const p = rig.parent[h], pr = p < 0 ? [0, 0, 0, 1] : W.rot[p], ps = p < 0 ? [1, 1, 1] : W.scl[p];
+    P.t[h] = V.add(P.t[h], V.cmul(Q.rot(Q.conj(pr), [0, dy * w, 0]), ps.map((x) => 1 / x)));
+  }
+  if (L.feet === false) return;
+  for (const s of ['L', 'R']) {
+    const c = rig.limbs['foot_' + s]; if (!c) continue;
+    W = rig.world(P);
+    const lift = sk.floor - sk.lowest(W, s);
+    if (Math.abs(lift) < 1e-9 || (lift < 0 && -lift > stick)) continue;
+    ikTo(rig, P, c, V.add(W.pos[c.end], [0, lift * w, 0]), 0, null);
+  }
 }
 // «the foot stands»: the foot kept where (and as) it is at frame ref, moved on by vel a frame (the ground's own
 // travel in an in-place clip)
@@ -825,8 +849,9 @@ export function groundVel(rig, clip, layers, side) {
 // new layers into the list: «press to the floor» stays last (it measures the feet after everything else), the others
 // go in before the first of them
 export function addLayers(layers, adds) {
-  const out = layers.slice(), at = () => { const i = out.findIndex((L) => L.kind === 'floor'); return i < 0 ? out.length : i; };
-  for (const L of adds) { if (L.kind === 'floor') out.push(L); else out.splice(at(), 0, L); }
+  const last = (L) => L.kind === 'floor' || L.kind === 'ground';   // (they measure the feet after everything else)
+  const out = layers.slice(), at = () => { const i = out.findIndex(last); return i < 0 ? out.length : i; };
+  for (const L of adds) { if (last(L)) out.push(L); else out.splice(at(), 0, L); }
   return out;
 }
 // «Fix everything»: the fixes of every problem added, the clip checked again, the new ones fixed (a turned foot that
@@ -926,4 +951,116 @@ export function packGLB(json, bin) {
   dv.setUint32(12, js.length, true); dv.setUint32(16, 0x4E4F534A, true); out.set(js, 20);
   if (bin.length) { const o = 20 + js.length; dv.setUint32(o, bin.length, true); dv.setUint32(o + 4, 0x004E4942, true); out.set(bin, o + 8); }
   return out;
+}
+
+// ---------------------------------------------------------------- one file from two
+// the model's glTF (mesh, skin) with the clips of another file of the same skeleton (a gallery block: no mesh, maybe a
+// second armature) - channels re-aimed by node name, one buffer; -> {json, bin} as readGLB gives
+export function mergeClips(gm, gc) {
+  const J = JSON.parse(JSON.stringify(gm.json)), C2 = gc.json;
+  const byName = new Map(); (J.nodes || []).forEach((n, i) => { if (!byName.has(n.name)) byName.set(n.name, i); });
+  const off = gm.bin.length + ((4 - (gm.bin.length % 4)) % 4);
+  const bin = new Uint8Array(off + gc.bin.length); bin.set(gm.bin); bin.set(gc.bin, off);
+  J.bufferViews = J.bufferViews || []; J.accessors = J.accessors || [];
+  const bvBase = J.bufferViews.length, acBase = J.accessors.length;
+  for (const bv of C2.bufferViews || []) J.bufferViews.push({ ...bv, buffer: 0, byteOffset: (bv.byteOffset || 0) + off });
+  for (const a of C2.accessors || []) J.accessors.push({ ...a, ...(a.bufferView !== undefined ? { bufferView: a.bufferView + bvBase } : {}) });
+  J.animations = (C2.animations || []).map((an) => {
+    const seen = new Set(), channels = [];
+    for (const c of an.channels || []) {
+      const t = byName.get((C2.nodes[c.target.node] || {}).name), key = t + ':' + c.target.path;
+      if (t === undefined || seen.has(key)) continue;   // (a node the model lacks; a second armature's twin)
+      seen.add(key); channels.push({ sampler: c.sampler, target: { node: t, path: c.target.path } });
+    }
+    return { name: an.name, channels, samplers: an.samplers.map((s) => ({ ...s, input: s.input + acBase, output: s.output + acBase })) };
+  });
+  J.buffers = [{ byteLength: bin.length }];
+  return { json: J, bin };
+}
+
+// the clips of fix (a fixed clips GLB: by node names) put into target (a GLB with the body and its clips): a clip of
+// the same name - or that name + «_loop», the importer's looping mark - replaced in place under the target's own name,
+// a new one added (+ «_loop» when it loops and the target names its loops so); the rest of the target as it was; the
+// buffer rebuilt without the replaced clips' data. loops: the names that loop. -> {glb, replaced, added}
+export function injectClips(gt, gf, loops = new Set()) {
+  const J = JSON.parse(JSON.stringify(gt.json)), F2 = gf.json;
+  const used = (J.extensionsUsed || []).filter((e) => /draco|meshopt|quantization/i.test(e));
+  if (used.length) throw new Error('packed GLB (' + used.join(', ') + '): unpack it first');
+  const anims = J.animations || [], names = anims.map((a) => a.name);
+  const loopMark = names.some((n) => /[_-]loop$/.test(n));
+  const slotOf = (n) => { let i = names.indexOf(n); if (i < 0) i = names.indexOf(n + '_loop'); if (i < 0) i = names.indexOf(n + '-loop'); return i; };
+  const fixes = (F2.animations || []).map((a) => ({ a, slot: slotOf(a.name) }));
+  const dropped = new Set(fixes.map((x) => x.slot).filter((i) => i >= 0));
+  // the accessors and views still used (everything but the replaced clips)
+  const useAcc = new Set(), useView = new Set();
+  for (const m of J.meshes || []) for (const p of m.primitives || []) {
+    for (const v of Object.values(p.attributes || {})) useAcc.add(v);
+    if (p.indices !== undefined) useAcc.add(p.indices);
+    for (const t of p.targets || []) for (const v of Object.values(t)) useAcc.add(v);
+  }
+  for (const s of J.skins || []) if (s.inverseBindMatrices !== undefined) useAcc.add(s.inverseBindMatrices);
+  anims.forEach((a, i) => { if (!dropped.has(i)) for (const s of a.samplers) { useAcc.add(s.input); useAcc.add(s.output); } });
+  for (const i of useAcc) {
+    const a = J.accessors[i];
+    if (a.bufferView !== undefined) useView.add(a.bufferView);
+    if (a.sparse) { useView.add(a.sparse.indices.bufferView); useView.add(a.sparse.values.bufferView); }   // (shape keys: Blender writes them sparse)
+  }
+  for (const im of J.images || []) if (im.bufferView !== undefined) useView.add(im.bufferView);
+  // the new buffer: the views kept, then the fixed clips' data
+  const parts = [], views = [], viewMap = new Map();
+  let size = 0;
+  const put = (bytes, extra = {}) => {
+    const pad = (4 - (size % 4)) % 4; if (pad) { parts.push(new Uint8Array(pad)); size += pad; }
+    views.push({ buffer: 0, byteOffset: size, byteLength: bytes.byteLength, ...extra }); parts.push(bytes); size += bytes.byteLength;
+    return views.length - 1;
+  };
+  [...useView].sort((x, y) => x - y).forEach((v) => {
+    const bv = J.bufferViews[v], o = bv.byteOffset || 0;
+    const extra = {}; for (const k of ['byteStride', 'target', 'name']) if (bv[k] !== undefined) extra[k] = bv[k];
+    viewMap.set(v, put(gt.bin.subarray(o, o + bv.byteLength), extra));
+  });
+  const accs = [], accMap = new Map();
+  [...useAcc].sort((x, y) => x - y).forEach((i) => {
+    const a = JSON.parse(JSON.stringify(J.accessors[i]));
+    if (a.bufferView !== undefined) a.bufferView = viewMap.get(a.bufferView);
+    if (a.sparse) { a.sparse.indices.bufferView = viewMap.get(a.sparse.indices.bufferView); a.sparse.values.bufferView = viewMap.get(a.sparse.values.bufferView); }
+    accMap.set(i, accs.length); accs.push(a);
+  });
+  const re = (i) => accMap.get(i);
+  for (const m of J.meshes || []) for (const p of m.primitives || []) {
+    for (const k of Object.keys(p.attributes || {})) p.attributes[k] = re(p.attributes[k]);
+    if (p.indices !== undefined) p.indices = re(p.indices);
+    for (const t of p.targets || []) for (const k of Object.keys(t)) t[k] = re(t[k]);
+  }
+  for (const s of J.skins || []) if (s.inverseBindMatrices !== undefined) s.inverseBindMatrices = re(s.inverseBindMatrices);
+  for (const im of J.images || []) if (im.bufferView !== undefined) im.bufferView = viewMap.get(im.bufferView);
+  const outAnims = anims.map((a, i) => (dropped.has(i) ? null : { ...a, samplers: a.samplers.map((s) => ({ ...s, input: re(s.input), output: re(s.output) })) }));
+  // the fixed clips, by node names
+  const byName = new Map(); (J.nodes || []).forEach((n, i) => { if (!byName.has(n.name)) byName.set(n.name, i); });
+  const fixAcc = new Map();
+  const addAcc = (i, mm) => {
+    if (fixAcc.has(i)) return fixAcc.get(i);
+    const a = F2.accessors[i], arr = accessor(gf, i), n = NCOMP[a.type];
+    const v = put(new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength));
+    accs.push({ bufferView: v, componentType: 5126, count: arr.length / n, type: a.type, ...(mm ? minmax(arr, n) : {}) });
+    fixAcc.set(i, accs.length - 1); return accs.length - 1;
+  };
+  const replaced = [], added = [];
+  for (const { a, slot } of fixes) {
+    const samplers = [], channels = [], sMap = new Map(), seen = new Set();
+    for (const c of a.channels || []) {
+      const t = byName.get((F2.nodes[c.target.node] || {}).name), key = t + ':' + c.target.path;
+      if (t === undefined || seen.has(key)) continue;
+      seen.add(key);
+      if (!sMap.has(c.sampler)) { const s = a.samplers[c.sampler]; samplers.push({ input: addAcc(s.input, true), output: addAcc(s.output, false), interpolation: s.interpolation || 'LINEAR' }); sMap.set(c.sampler, samplers.length - 1); }
+      channels.push({ sampler: sMap.get(c.sampler), target: { node: t, path: c.target.path } });
+    }
+    if (slot >= 0) { outAnims[slot] = { name: names[slot], channels, samplers }; replaced.push(names[slot]); }
+    else { const nm = a.name + (loopMark && loops.has(a.name) ? '_loop' : ''); outAnims.push({ name: nm, channels, samplers }); added.push(nm); }
+  }
+  J.animations = outAnims.filter(Boolean);
+  J.accessors = accs; J.bufferViews = views;
+  const bin = new Uint8Array(size + ((4 - (size % 4)) % 4)); let o = 0; for (const p of parts) { bin.set(p, o); o += p.byteLength; }
+  J.buffers = [{ byteLength: bin.length }];
+  return { glb: packGLB(J, bin), replaced, added };
 }

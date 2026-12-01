@@ -194,8 +194,12 @@ def _weapons_json(weapon_set):
         tmp = Path(tempfile.gettempdir()) / f"viewer_{src.name}"
         tmp.write_bytes(src.read_bytes())
         set_metallic(tmp, 0.25, 0.85)
+        goblin = weapon_set in (_t("anim.goblin_sword_and_shield"), _t("anim.goblin_two_handed_sword"))
         out.append(dict(bone=w["bone"], scale=w["scale"], rot=w["rot"], grip=w["grip"], offset=w.get("offset", [0, 0, 0]),
-                        palm=bool(w.get("palm")), glb=base64.b64encode(shrink_glb(tmp, 512)).decode()))
+                        palm=bool(w.get("palm")), glb=base64.b64encode(shrink_glb(tmp, 512)).decode(),
+                        # the goblin's presets put by this character's own hand (the gallery page does so too): a blade
+                        # across the palm, a shield on the back of the forearm; sized from goblin_hero, 1 unit tall
+                        **(dict(fit="forearm" if w["bone"].endswith("ForeArm") else "grip", ref_height=1.0) if goblin else {})))
     return json.dumps(out)
 
 
@@ -206,7 +210,7 @@ def viewer_html(glb, info, map_rows=None, weapon_set=None):
     clips = []
     for c in info["clips"]:
         s = by_name.get(c["name"], {})
-        clips.append(dict(id=c["name"], label=c["name"], group=s.get("group", _t("fbx.other")), loop=bool(c.get("loop"))))
+        clips.append(dict(id=c["name"], label=c.get("label") or c["name"], group=s.get("group", _t("fbx.other")), loop=bool(c.get("loop"))))
     clips.sort(key=lambda c: ([g for _, g in GROUPS].index(c["group"]) if c["group"] in [g for _, g in GROUPS] else 99))
     tpl = i18n.fill((ROOT / "viewer_anim.html").read_text(encoding="utf-8"))
     data = base64.b64encode(shrink_glb(glb)).decode()

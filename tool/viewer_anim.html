@@ -167,9 +167,10 @@ function fitPlace(item, bone, w, k, root) {
   return true;
 }
 // k: the presets were set on a character DATA.ref_height tall; another size scales them by its own height
-async function addWeapons(root, k = 1) {
+async function addWeapons(root, k = 1, tall = 1) {
   const list = JSON.parse($('d-weapons').textContent || '[]');
-  for (const w of list) {
+  for (const w0 of list) {
+    const w = w0, kk = w.ref_height ? tall / w.ref_height : k;   // (a preset set on a rig of its own height: scaled by this one's)
     let bone = null;
     root.traverse((o) => { if (o.isBone && o.name.endsWith(w.bone)) bone = o; });
     if (!bone) continue;
@@ -178,12 +179,12 @@ async function addWeapons(root, k = 1) {
     const drop = []; g.scene.traverse((o) => { if (o.isMesh && /col/i.test(o.name)) drop.push(o); });
     drop.forEach((o) => o.parent.remove(o));
     const item = g.scene;
-    if (w.fit && fitPlace(item, bone, w, k, root)) { bone.add(item); held.push({ id: w.id, item }); continue; }
-    item.scale.setScalar(w.scale * k);
+    if (w.fit && fitPlace(item, bone, w, kk, root)) { bone.add(item); held.push({ id: w.id, item }); continue; }
+    item.scale.setScalar(w.scale * kk);
     item.rotation.set(...w.rot.map((d) => d * Math.PI / 180), 'YXZ');
     item.updateMatrix();
-    const pos = new THREE.Vector3(...w.grip).applyQuaternion(item.quaternion).multiplyScalar(-w.scale * k);
-    pos.add(new THREE.Vector3(...(w.offset || [0, 0, 0])).multiplyScalar(k));
+    const pos = new THREE.Vector3(...w.grip).applyQuaternion(item.quaternion).multiplyScalar(-w.scale * kk);
+    pos.add(new THREE.Vector3(...(w.offset || [0, 0, 0])).multiplyScalar(kk));
     if (w.palm) {
       const fing = bone.children.find((c) => c.isBone && c.name.endsWith('Middle1'));
       let dir, len = 0.075;
@@ -201,7 +202,7 @@ async function load() {
   root = gltf.scene; scene.add(root);
   root.updateMatrixWorld(true);
   const tall = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y;
-  await addWeapons(root, DATA.ref_height ? tall / DATA.ref_height : 1);
+  await addWeapons(root, DATA.ref_height ? tall / DATA.ref_height : 1, tall);
   $('weapRow').hidden = !held.length;
   root.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
   mixer = new THREE.AnimationMixer(root);

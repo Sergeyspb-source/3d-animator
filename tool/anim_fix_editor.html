@@ -133,7 +133,7 @@
       <div class="layers" id="layers"></div>
       <div class="note" id="layNote">{{af.layers_note}}</div>
       <div class="row" id="addRow">
-        <select id="sAdd" aria-label="{{af.add_kind}}"><option value="lock">{{af.k_lock}}</option><option value="floor">{{af.k_floor}}</option>
+        <select id="sAdd" aria-label="{{af.add_kind}}"><option value="ground">{{af.k_ground}}</option><option value="lock">{{af.k_lock}}</option><option value="floor">{{af.k_floor}}</option>
           <option value="grip">{{af.k_grip}}</option><option value="fist">{{af.k_fist}}</option><option value="fingers">{{af.k_fingers}}</option><option value="seam">{{af.k_seam}}</option></select>
         <select id="sAddSide" aria-label="{{af.side_of}}"><option value="L">{{af.left}}</option><option value="R">{{af.right}}</option></select>
         <button type="button" id="bAdd" title="{{af.add_tip}}">{{af.add}}</button>
@@ -161,6 +161,10 @@
       <div id="pLock" class="grid2">
         <span></span><label><input type="checkbox" id="pTurn"> {{af.lock_turn}}</label><span></span>
         <span></span><label title="{{af.lock_vel_tip}}"><input type="checkbox" id="pVel"> {{af.lock_vel}}</label><span class="note" id="pVelV"></span>
+      </div>
+      <div id="pGround" class="grid2">
+        <span>{{af.g_band}}</span><input type="range" id="pGBand" min="0" max="20" step="0.5"><span class="note" id="pGBandV"></span>
+        <span>{{af.g_stick}}</span><input type="range" id="pGStick" min="0" max="5" step="0.1"><span class="note" id="pGStickV"></span>
       </div>
       <div id="pFloor" class="grid2">
         <span>{{af.band}}</span><input type="range" id="pBand" min="0" max="3" step="0.1"><span class="note" id="pBandV"></span>
@@ -204,6 +208,11 @@
         <button type="button" id="bRevert" title="{{af.revert_tip}}">{{af.revert}}</button>
       </div>
       <div class="status" id="status"></div>
+      <div class="row" title="{{af.game_tip}}">
+        <input type="text" id="gTarget" placeholder="{{af.game_ph}}" style="flex:1" aria-label="{{af.game_file}}">
+        <button type="button" id="bGame">{{af.to_game}}</button>
+      </div>
+      <div class="note" id="gNote">{{af.game_note}}</div>
     </div>
   </div>
 </div>
@@ -290,6 +299,7 @@ const trim = () => C.timeOf(clip, tm());
 const layers = () => FIX[clip.name];
 let sel = { bone: -1, limb: null, layer: null };
 let gizMode = 'rotate';
+let limbMode = 'translate';   // (a hand's / foot's diamond: «Move» pulls it by IK, «Turn» turns the hand / foot itself)
 let lastPose = null, lastW = null, basePose = null;
 let scan = { bad: [], under: [], before: null };
 
@@ -484,17 +494,20 @@ function pickLayer(id) {
 const isRoot = (j) => j === rig.sem.hips || rig.parent[j] < 0 || !rig.joints.has(rig.parent[j]);
 function selUi() {
   const s = sel;
-  $('gizMode').hidden = !(s.bone >= 0 && isRoot(s.bone));
-  if (!(s.bone >= 0 && isRoot(s.bone))) gizMode = 'rotate';
-  $('gizMode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === gizMode));
-  $('selInfo').textContent = clip && tm().mirror ? T('af.mirror_no_edit') : s.bone >= 0 ? T('af.sel_bone', boneLabel(s.bone)) : s.limb ? T('af.sel_limb', limbLabel(s.limb)) : T('af.pick_note');
+  const root = s.bone >= 0 && isRoot(s.bone), onLimb = s.bone < 0 && !!s.limb;
+  $('gizMode').hidden = !(root || onLimb);
+  if (s.bone >= 0 && !root) gizMode = 'rotate';
+  const mode = onLimb ? limbMode : gizMode;
+  $('gizMode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === mode));
+  $('selInfo').textContent = clip && tm().mirror ? T('af.mirror_no_edit') : s.bone >= 0 ? T('af.sel_bone', boneLabel(s.bone))
+    : s.limb ? T(limbMode === 'rotate' ? 'af.sel_limb_turn' : 'af.sel_limb', limbLabel(s.limb)) : T('af.pick_note');
   if (clip && tm().mirror) tc.detach();
   else if (s.bone >= 0) {   // (a finger's gizmo small: the neighbours stay clickable)
     const nm = rig.names[s.bone];
     tc.setSize(FINGER.test(nm) || FACE.test(nm) ? 0.4 : /(Hand|Foot|Toe\w*)$/.test(nm) ? 0.6 : 0.8);
     tc.setMode(gizMode); tc.setSpace(gizMode === 'translate' ? 'world' : spaceSel); tc.attach(proxy);
   }
-  else if (s.limb) { tc.setSize(0.7); tc.setMode('translate'); tc.setSpace('world'); tc.attach(proxy); }
+  else if (s.limb) { tc.setSize(limbMode === 'rotate' ? 0.6 : 0.7); tc.setMode(limbMode); tc.setSpace(limbMode === 'rotate' ? spaceSel : 'world'); tc.attach(proxy); }
   else tc.detach();
   layersUi(); propsUi();
 }
@@ -503,7 +516,8 @@ const limbLabel = (k) => T('af.limb_' + k);
 function placeProxy() {
   if (!lastW) return;
   if (sel.bone >= 0) { proxy.position.fromArray(lastW.pos[sel.bone]); proxy.quaternion.fromArray(lastW.rot[sel.bone]); }
-  else if (sel.limb) { proxy.position.fromArray(lastW.pos[rig.limbs[sel.limb].end]); proxy.quaternion.set(0, 0, 0, 1); }
+  else if (sel.limb) { const e = rig.limbs[sel.limb].end; proxy.position.fromArray(lastW.pos[e]);
+    if (limbMode === 'rotate') proxy.quaternion.fromArray(lastW.rot[e]); else proxy.quaternion.set(0, 0, 0, 1); }
   proxy.updateMatrixWorld(true);
 }
 
@@ -526,10 +540,10 @@ function layerForEdit() {
       : { kind: 'ik', limb: sel.limb, off: [0, 0, 0], space: sel.limb.startsWith('foot') ? 'world' : 'body', twist: 0, keep: true };   // (a foot against the floor: in the world)
     Object.assign(L, { id: 'l' + Math.random().toString(36).slice(2, 8), on: true, a: 0, b: F - 1, ein: 0, eout: 0, key: Math.round(frame),
       color: COLORS[ls.length % COLORS.length] });
-    ls.push(L); k = ls.length - 1;
+    FIX[clip.name] = C.addLayers(ls, [L]); k = layers().indexOf(L);   // («press to the floor» stays last)
     status(T('af.new_layer', L.kind === 'bone' ? boneLabel(sel.bone) : limbLabel(sel.limb)));
   }
-  const L = ls[k];
+  const L = layers()[k];
   if (L.on === false) L.on = true;
   if (frame < L.a) L.a = Math.round(frame); else if (frame > L.b) L.b = Math.round(frame);
   L.key = Math.round(frame);
@@ -558,6 +572,13 @@ function editFromProxy(k) {
     L.rot = Q.norm(Q.mul(Q.mul(Q.conj(pre.r[i]), local), Q.conj(post)));
   } else {
     const c = rig.limbs[L.limb], Wp = rig.world(pre);
+    if (limbMode === 'rotate') {   // the hand's / foot's own turn after its IK (the layer's rot): to the gizmo's turn
+      const upto = ls.slice(0, k + 1); upto[k] = { ...L, rot: undefined };
+      const P0 = C.evaluate(rig, clip, frame, upto), W0 = rig.world(P0);
+      const local = Q.mul(Q.conj(rig.parentRot(W0, c.end)), proxy.quaternion.toArray());
+      L.rot = Q.norm(Q.mul(Q.conj(P0.r[c.end]), local));
+      return;
+    }
     let off = V.sub(proxy.position.toArray(), Wp.pos[c.end]);
     if (L.space !== 'world') off = Q.rot(Q.conj(rig.bodyRot(Wp)), off);
     L.off = off;
@@ -598,6 +619,7 @@ function layerName(L) {
   if (L.kind === 'grip') return `🔗 ${limbLabel(L.limb)} → ${(L.to || '').replace(/^.*:/, '')}`;
   if (L.kind === 'fingers') return `✋ ${T('af.k_fingers')} ${T(L.side === 'R' ? 'af.right' : 'af.left')}: ${T('af.pose_' + (L.pose || 'fist'))}`;
   if (L.kind === 'seam') return `⟲ ${T('af.k_seam')}`;
+  if (L.kind === 'ground') return `⏚ ${T('af.k_ground')}`;
   return L.kind;
 }
 function delLayer(id) {
@@ -613,8 +635,12 @@ function propsUi() {
   $('pA').max = $('pB').max = F - 1;
   $('pBone').hidden = L.kind !== 'bone'; $('pIk').hidden = L.kind !== 'ik';
   $('pRefBox').hidden = !(L.kind === 'lock' || L.kind === 'grip'); $('pLock').hidden = L.kind !== 'lock'; $('pFloor').hidden = L.kind !== 'floor';
-  $('pGrip').hidden = L.kind !== 'grip'; $('pFing').hidden = L.kind !== 'fingers';
-  $('pNote').textContent = L.kind === 'seam' ? T('af.seam_note', L.from ?? 0, L.b) : L.kind === 'floor' ? T('af.floor_note') : L.kind === 'lock' ? T('af.lock_note')
+  $('pGrip').hidden = L.kind !== 'grip'; $('pFing').hidden = L.kind !== 'fingers'; $('pGround').hidden = L.kind !== 'ground';
+  if (L.kind === 'ground') {
+    $('pGBand').value = ((L.band ?? 0.05) * 100).toFixed(1); $('pGBandV').textContent = `${num((L.band ?? 0.05) * 100, 1)}%`;
+    $('pGStick').value = ((L.stick ?? 0.015) * 100).toFixed(1); $('pGStickV').textContent = `${num((L.stick ?? 0.015) * 100, 1)}%`;
+  }
+  $('pNote').textContent = L.kind === 'seam' ? T('af.seam_note', L.from ?? 0, L.b) : L.kind === 'floor' ? T('af.floor_note') : L.kind === 'ground' ? T('af.ground_note') : L.kind === 'lock' ? T('af.lock_note')
     : L.kind === 'grip' ? T('af.grip_note') : L.kind === 'fingers' ? T(rig.fist && Object.keys(rig.fist).some((k) => k.endsWith('_' + (L.side || 'L'))) ? 'af.fist_own' : 'af.fist_plain') : '';
   if (L.kind === 'lock' || L.kind === 'grip') { $('pRef').value = L.ref ?? L.a; $('pRef').max = F - 1; }
   if (L.kind === 'lock') {
@@ -665,6 +691,8 @@ $('bSetRef').addEventListener('click', () => setProp((L) => { L.ref = Math.round
 $('pTurn').addEventListener('change', (e) => setProp((L) => { L.turn = e.target.checked; }));
 $('pVel').addEventListener('change', (e) => setProp((L) => { L.vel = e.target.checked ? C.groundVel(rig, clip, layers().slice(0, layers().indexOf(L)), L.limb.slice(-1)) : [0, 0, 0]; }));
 $('pBand').addEventListener('change', (e) => setProp((L) => { L.band = +e.target.value / 100; }));
+$('pGBand').addEventListener('change', (e) => setProp((L) => { L.band = +e.target.value / 100; }));
+$('pGStick').addEventListener('change', (e) => setProp((L) => { L.stick = +e.target.value / 100; }));
 $('pTo').addEventListener('change', (e) => setProp((L) => { L.to = e.target.value; }));
 $('pSide').addEventListener('change', (e) => setProp((L) => { L.side = e.target.value; }));
 $('pPose').addEventListener('change', (e) => setProp((L) => { L.pose = e.target.value; }));
@@ -675,13 +703,15 @@ $('pAmount').addEventListener('change', () => { amountHist = false; changed(); }
 // a layer of a new kind: «the foot stands» round this frame, «press to the floor» / «the hand holds» / fingers over the
 // clip, the loop's seam on its last frames
 $('sAdd').addEventListener('change', addUi);
-function addUi() { $('sAddSide').hidden = $('sAdd').value === 'seam'; }
+function addUi() { $('sAddSide').hidden = $('sAdd').value === 'seam' || $('sAdd').value === 'ground'; }
+addUi();
 $('bAdd').addEventListener('click', () => {
   const kind = $('sAdd').value, s = $('sAddSide').value, f = Math.round(frame), ls = layers(), t = trim();
   const L = { id: 'l' + Math.random().toString(36).slice(2, 8), kind, on: true, a: 0, b: F - 1, ein: 0, eout: 0, key: f, color: COLORS[ls.length % COLORS.length] };
   if (kind === 'lock') Object.assign(L, { limb: 'foot_' + s, ref: f, a: Math.max(0, f - 4), b: Math.min(F - 1, f + 4), ein: 2, eout: 2, turn: true,
     vel: C.groundVel(rig, clip, ls, s) });
   else if (kind === 'floor') Object.assign(L, { limb: 'foot_' + s, band: 0 });
+  else if (kind === 'ground') Object.assign(L, { band: 0.05, stick: 0.015, feet: true });
   else if (kind === 'grip') Object.assign(L, { limb: 'hand_' + s, to: rig.names[rig.sem['hand_' + (s === 'L' ? 'R' : 'L')]], ref: f });
   else if (kind === 'fingers') Object.assign(L, { side: s, pose: 'curl', amount: 1 });
   else if (kind === 'fist') Object.assign(L, { kind: 'fingers', side: s, pose: 'fist', amount: 1 });   // (the fist remembered in the markup)
@@ -882,7 +912,10 @@ for (const id of ['cFingers', 'cFace', 'cBones']) $(id).addEventListener('change
 let spaceSel = 'local';
 $('gizSpace').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
   spaceSel = b.dataset.s; $('gizSpace').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); selUi(); }));
-$('gizMode').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { gizMode = b.dataset.m; selUi(); show(); }));
+$('gizMode').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+  if (sel.bone < 0 && sel.limb) limbMode = b.dataset.m; else gizMode = b.dataset.m;
+  selUi(); show();
+}));
 
 // ---------------------------------------------------------------- views
 function frameView(which) {
@@ -1029,6 +1062,21 @@ $('bRevert').addEventListener('click', async () => {
     for (const [k, v] of Object.entries(j.baked || {})) BAKED[k] = canon(v) + '|' + canonTime((j.baked_time || {})[k]);
     sel.layer = null; timeUi(); changed(); selUi(); show(); status(T('af.reverted', clip.name));
   } catch (e) { status(T('af.failed', e.message), true); }
+});
+// «To the game»: the baked clips put into the game's GLB of this body (same names replaced, new ones added)
+$('gTarget').value = D.game || '';
+$('bGame').addEventListener('click', async () => {
+  const target = $('gTarget').value.trim();
+  if (!target) { status(T('af.game_need'), true); return; }
+  if (Object.keys(dirtyClips()).length || Object.keys(FIX).some((k) => (FIX[k].length || canonTime(TIME[k]) !== '{}') && BAKED[k] !== stateOf(k))) { status(T('af.game_apply_first'), true); return; }
+  if (!confirm(T('af.game_ask', target))) return;
+  $('bGame').disabled = true; status(T('af.game_busy'));
+  try {
+    const j = await api('/to_game', { target });
+    status(T('af.game_done', j.replaced.length, j.added.length, num(j.bytes / 1048576, 1)) + (j.backup ? ' ' + T('af.game_backup', j.backup) : ''));
+    $('gNote').textContent = T('af.game_list', [...j.replaced, ...j.added].join(', ') || '—');
+  } catch (e) { status(T('af.failed', e.message), true); }
+  $('bGame').disabled = false;
 });
 addEventListener('beforeunload', (e) => { if (Object.keys(dirtyClips()).length) { e.preventDefault(); e.returnValue = ''; } });
 

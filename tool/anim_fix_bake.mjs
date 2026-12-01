@@ -4,11 +4,22 @@
 // clips under their own names - or time.name; the other channels of each clip copied as they are unless its time
 // changed), a line «ANIM_FIX_OK {...}» with the clips' frames and the check before / after. The same code as the
 // editor's preview (anim_fix_core.mjs).
+//   node anim_fix_bake.mjs inject <target.glb> <fixed.glb> <out.glb> [loops.json] - the fixed clips put into the target
+//   (same names replaced, new ones added): «Watch the clips» shows them, «To the game» writes them -> «ANIM_FIX_INJECT {...}»
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
-import { Rig, Skin, readGLB, readClips, bake, writeFixGLB, joints, evaluate, timeOf } from './anim_fix_core.mjs';
+import { Rig, Skin, readGLB, readClips, bake, writeFixGLB, joints, evaluate, timeOf, mergeClips, injectClips } from './anim_fix_core.mjs';
 
+if (process.argv[2] === 'inject') {
+  const [, , , target, fixed, out, loopsF] = process.argv;
+  const loops = new Set(loopsF ? JSON.parse(readFileSync(loopsF, 'utf8')) : []);
+  const r = injectClips(readGLB(readFileSync(target)), readGLB(readFileSync(fixed)), loops);
+  writeFileSync(out + '.part', r.glb); renameSync(out + '.part', out);
+  console.log('ANIM_FIX_INJECT ' + JSON.stringify({ out, replaced: r.replaced, added: r.added, bytes: r.glb.length }));
+  process.exit(0);
+}
 const job = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-const g = readGLB(readFileSync(job.src));
+// a gallery block (clips only) on the character's model: one file of both
+const g = job.model ? mergeClips(readGLB(readFileSync(job.model)), readGLB(readFileSync(job.src))) : readGLB(readFileSync(job.src));
 const rig = new Rig(g.json);
 rig.skin = new Skin(g, rig);
 rig.fist = job.fist || null;

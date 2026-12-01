@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 KINDS = ("anim", "fbx")
-KINDS_L = ("bone", "ik", "floor", "lock", "grip", "fingers", "seam")
+KINDS_L = ("bone", "ik", "floor", "lock", "grip", "fingers", "seam", "ground")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -58,12 +58,15 @@ def load(src) -> dict:
     except (OSError, ValueError):
         d = {}
     clips = d.get("clips") if isinstance(d, dict) and isinstance(d.get("clips"), dict) else {}
-    return {"version": 1, "clips": clips}
+    out = {"version": 1, "clips": clips}
+    if isinstance(d, dict) and isinstance(d.get("game"), str):
+        out["game"] = d["game"]   # (the game's GLB the fixed clips went into last time)
+    return out
 
 
 def _write(src, d: dict) -> None:
     p = fix_json(src)
-    if not d["clips"]:
+    if not d["clips"] and not d.get("game"):
         p.unlink(missing_ok=True)
         return
     tmp = p.with_name(p.name + ".tmp")
@@ -110,6 +113,10 @@ def clean_layers(layers) -> list:
             o["amount"] = _num(L.get("amount"), 1.0, 0.0, 1.0)
         elif L["kind"] == "seam":
             o["travel"] = L.get("travel") is True
+        elif L["kind"] == "ground":
+            o["band"] = _num(L.get("band"), 0.05, 0.0, 0.5)
+            o["stick"] = _num(L.get("stick"), 0.015, 0.0, 0.1)
+            o["feet"] = L.get("feet") is not False
         elif L["kind"] in ("floor", "lock", "grip"):
             if L.get("limb") not in ("hand_L", "hand_R", "foot_L", "foot_R"):
                 continue
@@ -282,6 +289,93 @@ def revert(src, clip: str) -> dict:
     d["clips"].pop(clip, None)
     _write(src, d)
     return bake(src)
+
+
+def _work() -> Path:
+    import sf3d_tool as T
+    w = Path(T.load_config()["work_dir"]) / "anim_fix"
+    w.mkdir(parents=True, exist_ok=True)
+    return w
+
+
+def _inject(target, fixed, out, loops) -> dict:
+    """the fixed clips put into target (anim_fix_bake.mjs inject): same names replaced, new ones added -> {replaced, added}"""
+    with tempfile.TemporaryDirectory(prefix="anim_fix_") as tmp:
+        lf = Path(tmp) / "loops.json"
+        lf.write_text(json.dumps(sorted(loops)), encoding="utf-8")
+        r = subprocess.run([_node(), str(ROOT / "anim_fix_bake.mjs"), "inject", str(target), str(fixed), str(out), str(lf)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW)
+    line = next((x for x in r.stdout.splitlines() if x.startswith("ANIM_FIX_INJECT ")), None)
+    if r.returncode or not line:
+        raise RuntimeError("inject failed: " + (r.stdout + r.stderr)[-800:])
+    return json.loads(line[len("ANIM_FIX_INJECT "):])
+
+
+def _fixed_meta(src) -> list:
+    try:
+        return json.loads(Path(str(fix_glb(src)) + ".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def viewed(src):
+    """the clip file as «Watch the clips» shows it: the fixed clips in place of their originals, the new ones added
+    (a copy in work_dir/anim_fix, made again when the clips or their fixes change) -> (glb, {name: "fixed"|"added"});
+    the clip file itself when nothing is baked"""
+    src = Path(src)
+    fix, meta = fix_glb(src), _fixed_meta(src)
+    if not fix.exists() or not meta:
+        return src, {}
+    out = _work() / f"{src.parent.name}__{src.stem}_view.glb"
+    note = Path(str(out) + ".json")
+    newest = max(src.stat().st_mtime, fix.stat().st_mtime, (ROOT / "anim_fix_core.mjs").stat().st_mtime)
+    if not out.exists() or not note.exists() or out.stat().st_mtime < newest:
+        r = _inject(src, fix, out, {c["name"] for c in meta if c.get("loop")})
+        note.write_text(json.dumps({"fixed": r["replaced"], "added": r["added"]}), encoding="utf-8")
+    n = json.loads(note.read_text(encoding="utf-8"))
+    return out, {**{k: "fixed" for k in n.get("fixed", [])}, **{k: "added" for k in n.get("added", [])}}
+
+
+def godot_project(path):
+    """the Godot project a file is in (the folder holding project.godot), or None"""
+    for d in Path(path).resolve().parents:
+        if (d / "project.godot").exists():
+            return d
+    return None
+
+
+def to_game(src, target) -> dict:
+    """«To the game»: the fixed clips put into the game's GLB of this body (the one with its skin and clips - e.g. the
+    archers' assets/models/goblin_archers/bodies/wiry.glb): a clip of the same name replaced under the game's own name
+    (its «_loop» kept), a new one added; the body, the textures and the game's code untouched. A file not there yet is
+    made of the character's whole clip file. The game's old file is kept in work_dir/anim_fix/backups first."""
+    src, target = Path(src), Path(str(target).strip().strip('"'))
+    if target.suffix.lower() != ".glb":
+        raise ValueError("not a .glb: " + str(target))
+    proj = godot_project(target)
+    if proj is None:
+        raise ValueError("not inside a Godot project (no project.godot above it): " + str(target))
+    fix, meta = fix_glb(src), _fixed_meta(src)
+    if not fix.exists() or not meta:
+        raise ValueError("nothing baked yet: «Apply» first")
+    backup = None
+    if target.exists():
+        bdir = _work() / "backups"
+        bdir.mkdir(exist_ok=True)
+        backup = bdir / f"{time.strftime('%Y%m%d_%H%M%S')}_{target.parent.name}_{target.name}"
+        shutil.copy2(target, backup)
+    base = target if target.exists() else src
+    tmp = target.with_name(target.name + ".sf3d_part")
+    try:
+        r = _inject(base, fix, tmp, {c["name"] for c in meta if c.get("loop")})
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+    d = load(src)
+    d["game"] = str(target)
+    _write(src, d)
+    return {"target": str(target), "project": str(proj), "replaced": r["replaced"], "added": r["added"],
+            "bytes": r["bytes"], "backup": str(backup) if backup else None, "new": base == src}
 
 
 def blocks(folder, stem: str) -> list:

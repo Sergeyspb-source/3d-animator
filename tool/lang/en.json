@@ -4242,5 +4242,22 @@
  "af.mirrored": "mirrored",
  "af.mirror_no_edit": "The clip is shown mirrored: the gizmo is off (untick «Mirrored», fix, tick it again)",
  "af.time_info": "The game gets {} frames ({} s)",
- "af.k_fist": "The character's fist"
+ "af.k_fist": "The character's fist",
+ "af.sel_limb_turn": "{}: turn — turn the gizmo's rings (the whole foot, e.g. off tiptoe onto the sole)",
+ "af.k_ground": "To the ground (gravity)",
+ "af.g_band": "Settle from",
+ "af.g_stick": "Stick from",
+ "af.ground_note": "Every frame the body goes down or up until the lower foot stands on the floor (higher than «Settle from»: a jump, left alone), and the feet lower than «Stick from» are put onto the floor. The layer works last: any turn of a foot is stood on the ground at once.",
+ "af.to_game": "To the game",
+ "af.game_file": "The body's GLB in the game",
+ "af.game_ph": "…\\game-project-godot\\assets\\models\\…\\body.glb",
+ "af.game_tip": "The game's file with this character's body and clips (e.g. the archers: assets\\models\\goblin_archers\\bodies\\wiry.glb). The fixed clips replace the ones of the same name, new ones are added; the body, the textures and the game's code stay. The old file is kept in work\\anim_fix\\backups.",
+ "af.game_note": "«Apply» first. Godot imports the file again when the project opens next.",
+ "af.game_need": "Give the body's GLB in the game",
+ "af.game_apply_first": "Some fixes are not baked yet — «Apply» first",
+ "af.game_ask": "Write the fixed clips into {}? The old file is kept in work\\anim_fix\\backups.",
+ "af.game_busy": "Writing into the game…",
+ "af.game_done": "In the game: {} clips replaced, {} added; the file is {} MB.",
+ "af.game_backup": "The old file: {}",
+ "af.game_list": "Clips: {}"
 }

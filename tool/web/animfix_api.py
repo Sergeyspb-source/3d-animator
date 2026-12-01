@@ -36,7 +36,7 @@ def mount(app, allowed, char):
                 "time": {n: e["time"] for n, e in st.items() if e.get("time")},
                 "baked": {n: e["baked"] for n, e in st.items() if e.get("baked") is not None},
                 "baked_time": {n: e["baked_time"] for n, e in st.items() if e.get("baked") is not None},
-                "fist": AF.fist_of(src) or None,
+                "fist": AF.fist_of(src) or None, "game": AF.load(src).get("game") or "",
                 "core": "/editor/animfix/core.mjs", "api": "/api/animfix",
                 "tx": {k: v for k, v in i18n.catalog().items() if k.startswith("af.")}}
         text = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
@@ -84,6 +84,17 @@ def mount(app, allowed, char):
         try:
             res = await asyncio.to_thread(AF.bake, src)
         except RuntimeError as e:
+            return {"error": str(e)}
+        return {"ok": True, **res}
+
+    @app.post("/api/animfix/to_game")
+    async def animfix_to_game(req: Request):
+        import asyncio
+        p = await req.json()
+        src = src_of(p.get("id") or "", p.get("kind") or "fbx")
+        try:
+            res = await asyncio.to_thread(AF.to_game, src, str(p.get("target") or ""))
+        except (ValueError, RuntimeError, OSError) as e:
             return {"error": str(e)}
         return {"ok": True, **res}
 
