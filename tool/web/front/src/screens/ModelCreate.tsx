@@ -1,6 +1,6 @@
 // Models → Create a model: SF3D / Hunyuan3D (fast shape) / TRELLIS.2 / Pixal3D (the exact shape by 4 views, colour
 // from TRELLIS.2), the result straight in the 3D view. It is made as a draft; «Release» puts it into export.
-// Pixal3D is offered once every side is given (or it is the chosen engine); a Pixal3D draft opens in «Improve».
+// Pixal3D is always offered (dimmed with a hint until every side is given); a Pixal3D draft opens in «Improve».
 import { useEffect, useMemo, useState } from 'react';
 import { Accordion, Alert, Button, CloseButton, Group, Kbd, NumberInput, ScrollArea, SegmentedControl, Select, SimpleGrid,
   Slider, Stack, Switch, Text, TextInput } from '@mantine/core';
@@ -122,12 +122,14 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
   useHotkeys([['mod+Enter', submit]], []);
 
   const choices = (list: Choice[] | undefined) => (list || []).map((c) => ({ value: c.id, label: t(c.key) }));
-  // Pixal3D only once every side is given (front, back and a side) - or when it is the chosen engine already;
-  // not installed (it is optional: WSL + its own scripts) -> always there, greyed out, with the reason under the control
+  // Pixal3D is always in the row (hidden until every side was given, the user did not know it was there): installed but
+  // the sides not given yet -> dimmed yet clickable (it opens the view slots), a hint under the row; not installed
+  // (it is optional: WSL + its own scripts) -> greyed out, with the reason under the control
   const p3 = opt?.engines.find((e) => e.id === 'pixal3d');
-  const engineData = useMemo(() => (opt?.engines || []).filter((e) => e.id !== 'pixal3d' || !e.ok || allSides || f.engine === 'pixal3d')
-    .map((e) => ({ value: e.id, disabled: !e.ok,
-      label: { sf3d: 'SF3D', hunyuan: 'Hunyuan3D', trellis: 'TRELLIS.2', pixal3d: 'Pixal3D' }[e.id] || e.id })), [opt, allSides, f.engine]);
+  const p3Dim = !!p3?.ok && !allSides && f.engine !== 'pixal3d';
+  const engineData = useMemo(() => (opt?.engines || []).map((e) => ({ value: e.id, disabled: !e.ok,
+    label: e.id === 'pixal3d' && p3Dim ? <span style={{ opacity: 0.45 }}>Pixal3D</span>
+      : { sf3d: 'SF3D', hunyuan: 'Hunyuan3D', trellis: 'TRELLIS.2', pixal3d: 'Pixal3D' }[e.id] || e.id })), [opt, p3Dim]);
   const preset = cat?.preset || {};
   const running = task && (task.status === 'running' || task.status === 'queued');
 
@@ -166,6 +168,7 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
             <Group gap={4} mt={2} wrap="nowrap"><IconCpu size={13} color="var(--ash)" /><span className="field-note">{t('web.gpu_need', ((opt.gpu_needs[f.engine] || 0) / 1024).toFixed(1))}</span></Group>
             {engine && !engine.ok && <Alert color="red" mt={6} p={6}><Text size="xs">{t('web.engine_missing', engine.why || '')}</Text></Alert>}
             {p3 && !p3.ok && f.engine !== 'pixal3d' && <div className="field-note p3-why" style={{ marginTop: 4 }}>Pixal3D: {p3.why}</div>}
+            {p3Dim && <div className="field-note p3-why" style={{ marginTop: 4 }}>{t('web.p3_needs_sides')}</div>}
           </div>
 
           {usesViews ? (

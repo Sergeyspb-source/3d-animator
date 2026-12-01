@@ -3758,6 +3758,7 @@
  "web.p3_one_view_note": "One picture only: Pixal3D repeats the front exactly but guesses the depth (in the test a knight came out leaning 12°). Give a character its back and side views; one is enough for a flat item like a shield.",
  "web.p3_more_views_note": "Some sides are missing: add the back and at least one side view — Pixal3D is most exact from the side and the back.",
  "web.p3_views_ok": "Every side is here: the shape follows each view. The colour comes from TRELLIS.2, then Improve lays the pictures on.",
+ "web.p3_needs_sides": "Pixal3D: needs the front, back and side views — pick it and the view slots appear",
  "web.p3_options": "Pixal3D options",
  "web.p3_paint_switch": "Colour from TRELLIS.2 (without it a grey model with UVs: Improve paints it from the views)",
  "web.p3_paint_res": "TRELLIS.2 colour detail: 512 is faster, 1024 is the cascade",

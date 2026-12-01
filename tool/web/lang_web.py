@@ -484,6 +484,8 @@ TEXTS = {
     # Pixal3D (tool/pixal3d_engine.py): the exact shape by 4 views, colour from TRELLIS.2
     "web.p3_engine": ("Pixal3D — точная форма по 4 видам (~6–9 мин), цвет с TRELLIS.2",
                       "Pixal3D — the exact shape by 4 views (~6–9 min), colour from TRELLIS.2"),
+    "web.p3_needs_sides": ("Pixal3D: нужны виды спереди, сзади и сбоку — выберите его, и появятся места для видов",
+                           "Pixal3D: needs the front, back and side views — pick it and the view slots appear"),
     "web.p3_one_view_note": ("Только одна картинка: вид спереди Pixal3D повторит точно, а глубину угадает (рыцарь в проверке вышел наклонённым на 12°). Персонажу добавьте виды сзади и сбоку; плоскому предмету вроде щита одной хватает.",
                              "One picture only: Pixal3D repeats the front exactly but guesses the depth (in the test a knight came out leaning 12°). Give a character its back and side views; one is enough for a flat item like a shield."),
     "web.p3_more_views_note": ("Не хватает сторон: добавьте вид сзади и хотя бы один сбоку — сбоку и сзади Pixal3D точнее всего.",
