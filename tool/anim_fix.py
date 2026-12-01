@@ -2,7 +2,8 @@
 character's clip file and the fixed clips baked from them - the clip file itself is never changed.
 
   <stem>_<kind>.glb               the character's clips (kind: anim = the procedural ones, fbx = Mixamo's), as before
-  <stem>_<kind>.fix.json          {"version": 1, "clips": {name: {"layers": [...], "baked": [...]}}}
+  <stem>_<kind>.fix.json          {"version": 1, "clips": {name: {"layers": [...], "time": {start, end, speed, mirror,
+                                  name}, "baked": [...], "baked_time": {...}}}}
   <stem>_<kind>_fix.glb (+ .json) the fixed clips under their own names: the skeleton without a mesh, like a gallery
                                   block; the Godot fitting room lists it as the block «Fixed clips»
 
@@ -11,6 +12,7 @@ baked; the bones' axes and the other channels stay as they were - no Blender rou
 CLI: python anim_fix.py bake <clips.glb> | state <clips.glb> | blocks <folder> <stem>"""
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -21,6 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 KINDS = ("anim", "fbx")
+KINDS_L = ("bone", "ik", "floor", "lock", "grip", "fingers", "seam")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -82,10 +85,10 @@ def clean_layers(layers) -> list:
     """only what a layer can hold (the page's JSON is not trusted blindly)"""
     out = []
     for L in layers if isinstance(layers, list) else []:
-        if not isinstance(L, dict) or L.get("kind") not in ("bone", "ik"):
+        if not isinstance(L, dict) or L.get("kind") not in KINDS_L:
             continue
         o = {"id": str(L.get("id") or f"l{len(out)}")[:24], "kind": L["kind"], "on": L.get("on") is not False}
-        for k in ("a", "b", "ein", "eout", "key"):
+        for k in ("a", "b", "ein", "eout", "key", "ref", "from"):
             if isinstance(L.get(k), (int, float)):
                 o[k] = int(round(L[k]))
         o.setdefault("a", 0)
@@ -101,6 +104,26 @@ def clean_layers(layers) -> list:
                 v = _nums(L.get(k), n)
                 if v:
                     o[k] = v
+        elif L["kind"] == "fingers":
+            o["side"] = "R" if L.get("side") == "R" else "L"
+            o["pose"] = L.get("pose") if L.get("pose") in ("fist", "open", "curl") else "fist"
+            o["amount"] = _num(L.get("amount"), 1.0, 0.0, 1.0)
+        elif L["kind"] == "seam":
+            o["travel"] = L.get("travel") is True
+        elif L["kind"] in ("floor", "lock", "grip"):
+            if L.get("limb") not in ("hand_L", "hand_R", "foot_L", "foot_R"):
+                continue
+            o["limb"] = L["limb"]
+            if L["kind"] == "floor":
+                o["band"] = _num(L.get("band"), 0.0, 0.0, 0.1)
+                o["clear"] = _num(L.get("clear"), 0.0, -0.05, 0.05)
+            elif L["kind"] == "lock":
+                o["vel"] = _nums(L.get("vel"), 3) or [0.0, 0.0, 0.0]
+                o["turn"] = L.get("turn") is not False
+            else:
+                if not isinstance(L.get("to"), str):
+                    continue
+                o["to"] = L["to"][:120]
         else:
             if L.get("limb") not in ("hand_L", "hand_R", "foot_L", "foot_R"):
                 continue
@@ -116,20 +139,77 @@ def clean_layers(layers) -> list:
     return out
 
 
+def _num(v, default, lo, hi):
+    return min(hi, max(lo, float(v))) if isinstance(v, (int, float)) else default
+
+
+def clean_time(t) -> dict:
+    """the clip's time: trim (source frames), speed, mirror, the baked clip's name; {} = as it is"""
+    if not isinstance(t, dict):
+        return {}
+    o = {}
+    for k in ("start", "end"):
+        if isinstance(t.get(k), (int, float)):
+            o[k] = max(0, int(round(t[k])))
+    if isinstance(t.get("speed"), (int, float)) and abs(float(t["speed"]) - 1) > 1e-6:
+        o["speed"] = _num(t["speed"], 1.0, 0.05, 20.0)
+    if t.get("mirror") is True:
+        o["mirror"] = True
+    if isinstance(t.get("name"), str) and t["name"].strip():
+        o["name"] = re.sub(r"[^0-9A-Za-z_.-]+", "_", t["name"].strip())[:80]
+    if t.get("loop") is True:
+        o["loop"] = True
+    return o
+
+
 def state(src) -> dict:
-    """{clip: {"layers": [...], "baked": [...] | None}}"""
-    return {n: {"layers": e.get("layers") or [], "baked": e.get("baked")} for n, e in load(src)["clips"].items()}
+    """{clip: {"layers": [...], "time": {...}, "baked": [...] | None, "baked_time": {...}}}"""
+    return {n: {"layers": e.get("layers") or [], "time": e.get("time") or {}, "baked": e.get("baked"),
+                "baked_time": e.get("baked_time") or {}} for n, e in load(src)["clips"].items()}
 
 
-def save(src, clips: dict) -> dict:
+def save(src, clips: dict, times: dict | None = None) -> dict:
     d = load(src)
-    for name, layers in (clips or {}).items():
+    times = times or {}
+    for name in set(clips or {}) | set(times):
         e = d["clips"].setdefault(str(name), {})
-        e["layers"] = clean_layers(layers)
-        if not e["layers"] and not e.get("baked"):
+        if name in (clips or {}):
+            e["layers"] = clean_layers(clips[name])
+        if name in times:
+            e["time"] = clean_time(times[name])
+        e.setdefault("layers", [])
+        if not e.get("time"):
+            e.pop("time", None)
+        if not e["layers"] and not e.get("time") and not e.get("baked"):
             d["clips"].pop(str(name))
     _write(src, d)
     return state(src)
+
+
+def _wanted(e) -> bool:   # a clip baked: it has layers or its time changed
+    return bool(e.get("layers") or e.get("time"))
+
+
+def rigged_of(src):
+    """the character's skeleton model beside its clip file (<stem>_landmarks_rigged.glb or <stem>_rigged.glb)"""
+    src = Path(src)
+    stem = re.sub(r"_(anim|fbx)$", "", src.stem)
+    for n in (f"{stem}_landmarks_rigged.glb", f"{stem}_rigged.glb"):
+        if (src.parent / n).exists():
+            return src.parent / n
+    return None
+
+
+def fist_of(src) -> dict:
+    """the character's own fist (its markup's «Remember the fist»), as the editor and the bake read it; {} without one"""
+    rig = rigged_of(src)
+    if not rig:
+        return {}
+    try:
+        import landmarks as LM
+        return LM.fist_hand(rig) or {}
+    except Exception:  # noqa: BLE001  (no markup, an old rig: the plain fist)
+        return {}
 
 
 def _node() -> str:
@@ -147,22 +227,22 @@ def bake(src, log=print) -> dict:
     leaves it); the layers baked are remembered per clip (the page shows «baked» while they are unchanged)"""
     src = Path(src)
     d = load(src)
-    todo = [{"name": n, "layers": e["layers"]} for n, e in d["clips"].items() if e.get("layers")]
+    todo = [{"name": n, "layers": e.get("layers") or [], "time": e.get("time") or {}} for n, e in d["clips"].items() if _wanted(e)]
     out = fix_glb(src)
     meta = Path(str(out) + ".json")
     if not todo:
         out.unlink(missing_ok=True)
         meta.unlink(missing_ok=True)
         for n in list(d["clips"]):
-            d["clips"][n].pop("baked", None)
-            d["clips"][n].pop("baked_at", None)
-            if not d["clips"][n].get("layers"):
+            for k in ("baked", "baked_time", "baked_at"):
+                d["clips"][n].pop(k, None)
+            if not _wanted(d["clips"][n]):
                 d["clips"].pop(n)
         _write(src, d)
         return {"file": None, "path": None, "clips": [], "baked": {}}
     with tempfile.TemporaryDirectory(prefix="anim_fix_") as tmp:
         job = Path(tmp) / "job.json"
-        job.write_text(json.dumps({"src": str(src), "out": str(out), "clips": todo}), encoding="utf-8")
+        job.write_text(json.dumps({"src": str(src), "out": str(out), "clips": todo, "fist": fist_of(src) or None}), encoding="utf-8")
         t0 = time.time()
         r = subprocess.run([_node(), str(ROOT / "anim_fix_bake.mjs"), str(job)], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW)
@@ -172,24 +252,28 @@ def bake(src, log=print) -> dict:
     res = json.loads(line[len("ANIM_FIX_OK "):])
     loops = {c["name"]: c["loop"] for c in glb_clips(src)}
     info = [c for c in res["clips"] if not c.get("error")]
+    by = {t["name"]: t for t in todo}
     meta.write_text(json.dumps([{"name": c["name"], "frames": c["frames"], "seconds": c["seconds"],
-                                 "loop": loops.get(c["name"], False), "source": src.name,
-                                 "layers": len(next(t["layers"] for t in todo if t["name"] == c["name"])),
-                                 "bad_before": c["bad_before"], "bad_after": c["bad_after"]} for c in info],
+                                 "loop": bool(loops.get(c["source"], False) or c.get("seam") or by[c["source"]]["time"].get("loop")),
+                                 "source": src.name, "source_clip": c["source"], "layers": len(by[c["source"]]["layers"]),
+                                 "time": by[c["source"]]["time"], "bad_before": c["bad_before"], "bad_after": c["bad_after"],
+                                 "under_before": c.get("under_before"), "under_after": c.get("under_after")} for c in info],
                                ensure_ascii=False, indent=1), encoding="utf-8")
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     for t in todo:
         e = d["clips"][t["name"]]
-        if any(c["name"] == t["name"] for c in info):
+        if any(c["source"] == t["name"] for c in info):
             e["baked"] = t["layers"]
+            e["baked_time"] = t["time"]
             e["baked_at"] = now
-    for n, e in d["clips"].items():   # (a clip with no layers left is no longer in the file)
-        if not e.get("layers"):
-            e.pop("baked", None)
-            e.pop("baked_at", None)
+    for n, e in d["clips"].items():   # (a clip with nothing left to change is no longer in the file)
+        if not _wanted(e):
+            for k in ("baked", "baked_time", "baked_at"):
+                e.pop(k, None)
     _write(src, d)
     log(f"anim_fix: {len(info)} clip(s) -> {out.name} in {time.time() - t0:.1f} s")
-    return {"file": out.name, "path": str(out), "clips": res["clips"], "baked": {t["name"]: t["layers"] for t in todo}}
+    return {"file": out.name, "path": str(out), "clips": res["clips"], "baked": {t["name"]: t["layers"] for t in todo},
+            "baked_time": {t["name"]: t["time"] for t in todo}}
 
 
 def revert(src, clip: str) -> dict:

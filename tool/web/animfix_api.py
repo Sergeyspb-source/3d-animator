@@ -33,7 +33,10 @@ def mount(app, allowed, char):
         st = AF.state(src)
         data = {"id": cid, "kind": "anim" if kind == "anim" else "fbx", "glb": "/file=" + src.as_posix(), "clip": clip,
                 "clips": AF.glb_clips(src), "fix": {n: e["layers"] for n, e in st.items()},
-                "baked": {n: e["baked"] for n, e in st.items() if e.get("baked")},
+                "time": {n: e["time"] for n, e in st.items() if e.get("time")},
+                "baked": {n: e["baked"] for n, e in st.items() if e.get("baked") is not None},
+                "baked_time": {n: e["baked_time"] for n, e in st.items() if e.get("baked") is not None},
+                "fist": AF.fist_of(src) or None,
                 "core": "/editor/animfix/core.mjs", "api": "/api/animfix",
                 "tx": {k: v for k, v in i18n.catalog().items() if k.startswith("af.")}}
         text = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
@@ -60,7 +63,8 @@ def mount(app, allowed, char):
             except HTTPException:
                 continue
             st = AF.state(src)
-            out[kind] = {"clips": {n: {"layers": len(e["layers"]), "baked": bool(e.get("baked")) and e["baked"] == e["layers"]}
+            out[kind] = {"clips": {n: {"layers": len(e["layers"]), "time": bool(e.get("time")),
+                                       "baked": e.get("baked") is not None and e["baked"] == e["layers"] and e["baked_time"] == e["time"]}
                                    for n, e in st.items()},
                          "file": AF.fix_glb(src).name if AF.fix_glb(src).exists() else None}
         return out
@@ -69,14 +73,14 @@ def mount(app, allowed, char):
     async def animfix_save(req: Request):
         p = await req.json()
         src = src_of(p.get("id") or "", p.get("kind") or "fbx")
-        return {"ok": True, "state": AF.save(src, p.get("clips") or {})}
+        return {"ok": True, "state": AF.save(src, p.get("clips") or {}, p.get("times") or {})}
 
     @app.post("/api/animfix/apply")
     async def animfix_apply(req: Request):
         import asyncio
         p = await req.json()
         src = src_of(p.get("id") or "", p.get("kind") or "fbx")
-        AF.save(src, p.get("clips") or {})
+        AF.save(src, p.get("clips") or {}, p.get("times") or {})
         try:
             res = await asyncio.to_thread(AF.bake, src)
         except RuntimeError as e:

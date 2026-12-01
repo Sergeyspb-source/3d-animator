@@ -10,6 +10,11 @@
 //   limb: 'hand_L' | 'hand_R' | 'foot_L' | 'foot_R', off: [x,y,z] pull of the hand / foot (space 'body' = turns with
 //   the hips, 'world'), twist: degrees the elbow / knee swings about the shoulder-to-hand line, keep: the hand / foot
 //   keeps its turn in the world (default), rot: its own turn after the IK}.
+// Stage 2 kinds: 'floor' (limb foot_*: pressed to the floor by its skin every frame; band: also put down from that
+//   share of the height above it), 'lock' (limb foot_*: «the foot stands» where it is at frame ref, vel: the ground's
+//   travel a frame), 'grip' (limb: kept on the bone `to` as at frame ref), 'fingers' (side L/R, pose fist | open | curl,
+//   amount 0..1), 'seam' (the loop's last ein frames led into its first). The clip's time (per clip, beside its layers):
+//   {start, end, speed, mirror, name}.
 
 // ---------------------------------------------------------------- vectors [x,y,z], quaternions [x,y,z,w]
 export const V = {
@@ -107,7 +112,9 @@ export function accessor(g, i) {   // any accessor as floats (normalised integer
 
 // ---------------------------------------------------------------- the skeleton
 // humanoid bones by the names our rigs use (Mixamo's, Godot's humanoid; «mixamorig:» or any «xx:» / «xx_» prefix)
-const SEM = { hips: ['Hips'], spine: ['Spine'], head: ['Head'] };
+const SEM = { hips: ['Hips'], spine: ['Spine'], spine1: ['Spine1', 'Chest'], spine2: ['Spine2', 'UpperChest'], neck: ['Neck'], head: ['Head'] };
+export const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'];
+const GODOT_PHAL = { thumb: ['Metacarpal', 'Proximal', 'Distal'], other: ['Proximal', 'Intermediate', 'Distal'] };
 for (const s of ['L', 'R']) {
   const m = s === 'L' ? 'Left' : 'Right';
   Object.assign(SEM, {
@@ -115,6 +122,20 @@ for (const s of ['L', 'R']) {
     ['hand_' + s]: [m + 'Hand'], ['thigh_' + s]: [m + 'UpLeg', m + 'UpperLeg'], ['shin_' + s]: [m + 'Leg', m + 'LowerLeg'],
     ['foot_' + s]: [m + 'Foot'], ['toe_' + s]: [m + 'ToeBase', m + 'Toes'], ['mid_' + s]: [m + 'HandMiddle1', m + 'MiddleProximal'],
   });
+  for (const f of FINGERS) {
+    const F = f[0].toUpperCase() + f.slice(1), g = (f === 'thumb' ? GODOT_PHAL.thumb : GODOT_PHAL.other);
+    for (let n = 1; n <= 3; n++) SEM[`${f}${n}_${s}`] = [`${m}Hand${F}${n}`, `${m}${f === 'pinky' ? 'Little' : F}${g[n - 1]}`];
+  }
+}
+// left / right in a bone's name (Mixamo's Left/Right, Blender's .L / _L, a leading L_)
+const SIDE_SWAP = [[/Left/g, 'Right', /Right/g, 'Left'], [/([._])L$/, '$1R', /([._])R$/, '$1L'], [/^L([._])/, 'R$1', /^R([._])/, 'L$1'],
+  [/([._])L([._])/, '$1R$2', /([._])R([._])/, '$1L$2']];
+function partnerName(nm) {
+  for (const [a, ra, b, rb] of SIDE_SWAP) {
+    if (a.test(nm)) { a.lastIndex = 0; return nm.replace(a, ra); }
+    if (b.test(nm)) { b.lastIndex = 0; return nm.replace(b, rb); }
+  }
+  return nm;
 }
 export const LIMBS = { hand_L: ['arm_L', 'forearm_L', 'hand_L'], hand_R: ['arm_R', 'forearm_R', 'hand_R'],
   foot_L: ['thigh_L', 'shin_L', 'foot_L'], foot_R: ['thigh_R', 'shin_R', 'foot_R'] };
@@ -170,6 +191,12 @@ export class Rig {
       c.leg = leg;
       this.limbs[k] = c;
     }
+    // the mirror: the body's side axis (a plane through the hips at rest), each joint's partner by its name
+    this.side = V.norm(V.cross([0, 1, 0], this.fwd));
+    this.mid = this.sem.hips !== undefined ? this.rest.pos[this.sem.hips] : [0, 0, 0];
+    this.partner = this.names.map((nm, i) => { const j = this.byName.get(partnerName(nm)); return j !== undefined && this.joints.has(j) ? j : i; });
+    this.skin = null;   // (a Skin, when the file has a skinned mesh: the floor, the feet, an arm inside the body)
+    this.fist = null;   // (the character's own fist from its markup: landmarks.fist_hand)
   }
   isAncestor(a, b) { for (let p = this.parent[b]; p >= 0; p = this.parent[p]) if (p === a) return true; return false; }
   measure() {
@@ -199,6 +226,110 @@ function decompose(m) {   // column-major 4x4 -> t, r, s
   const sx = Math.hypot(m[0], m[1], m[2]), sy = Math.hypot(m[4], m[5], m[6]), sz = Math.hypot(m[8], m[9], m[10]);
   const r = Q.basis([m[0] / sx, m[1] / sx, m[2] / sx], [m[4] / sy, m[5] / sy, m[6] / sy], [m[8] / sz, m[9] / sz, m[10] / sz]);
   return { t, r, s: [sx, sy, sz] };
+}
+function mat(p, q, s) {   // column-major 4x4 of place, turn, scale
+  const [x, y, z, w] = q, xx = x * x, yy = y * y, zz = z * z;
+  return [(1 - 2 * (yy + zz)) * s[0], 2 * (x * y + z * w) * s[0], 2 * (x * z - y * w) * s[0], 0,
+    2 * (x * y - z * w) * s[1], (1 - 2 * (xx + zz)) * s[1], 2 * (y * z + x * w) * s[1], 0,
+    2 * (x * z + y * w) * s[2], 2 * (y * z - x * w) * s[2], (1 - 2 * (xx + yy)) * s[2], 0, p[0], p[1], p[2], 1];
+}
+function mmul(a, b, ao = 0, bo = 0) {
+  const o = new Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    o[c * 4 + r] = a[ao + r] * b[bo + c * 4] + a[ao + 4 + r] * b[bo + c * 4 + 1] + a[ao + 8 + r] * b[bo + c * 4 + 2] + a[ao + 12 + r] * b[bo + c * 4 + 3];
+  }
+  return o;
+}
+
+// ---------------------------------------------------------------- the skin (a few hundred vertices of it, skinned here)
+// sets by the bone that leads a vertex most: feet (foot + toes), arms (forearm, hand, fingers), torso (hips .. neck);
+// floor = the lowest point of the whole skin in its bind pose (where the soles stand)
+export class Skin {
+  constructor(g, rig) {
+    const J = g.json, N = J.nodes || [];
+    this.parts = [];
+    const lead = {};   // node -> set key
+    const S = rig.sem;
+    for (const s of ['L', 'R']) {
+      for (const k of ['foot_', 'toe_']) if (S[k + s] !== undefined) lead[S[k + s]] = 'foot_' + s;
+      for (const k of ['forearm_', 'hand_']) if (S[k + s] !== undefined) lead[S[k + s]] = 'arm_' + s;
+      for (const f of FINGERS) for (let n = 1; n <= 3; n++) if (S[`${f}${n}_${s}`] !== undefined) lead[S[`${f}${n}_${s}`]] = 'arm_' + s;
+    }
+    for (const k of ['hips', 'spine', 'spine1', 'spine2', 'neck']) if (S[k] !== undefined) lead[S[k]] = 'torso';
+    const sets = { foot_L: [], foot_R: [], arm_L: [], arm_R: [], torso: [] };
+    let floor = Infinity;
+    N.forEach((nd, ni) => {
+      if (nd.mesh === undefined || nd.skin === undefined) return;
+      const sk = J.skins[nd.skin], joints = sk.joints;
+      const ibm = sk.inverseBindMatrices !== undefined ? accessor(g, sk.inverseBindMatrices) : null;
+      const meshW = mat(rig.rest.pos[ni], rig.rest.rot[ni], rig.rest.scl[ni]);
+      for (const pr of J.meshes[nd.mesh].primitives || []) {
+        const at = pr.attributes || {};
+        if (at.POSITION === undefined || at.JOINTS_0 === undefined || at.WEIGHTS_0 === undefined) continue;
+        const pos = accessor(g, at.POSITION), jn = accessor(g, at.JOINTS_0), wt = accessor(g, at.WEIGHTS_0);
+        const part = { joints, ibm, pos, jn, wt };
+        const pi = this.parts.length;
+        this.parts.push(part);
+        const n = pos.length / 3, step = Math.max(1, Math.floor(n / 6000));
+        for (let v = 0; v < n; v++) {
+          if (v % step === 0) {   // (the bind pose: the mesh node's own place at rest)
+            const y = meshW[1] * pos[v * 3] + meshW[5] * pos[v * 3 + 1] + meshW[9] * pos[v * 3 + 2] + meshW[13];
+            if (y < floor) floor = y;
+          }
+          let best = -1, bw = 0;
+          for (let k = 0; k < 4; k++) if (wt[v * 4 + k] > bw) { bw = wt[v * 4 + k]; best = jn[v * 4 + k]; }
+          const key = best >= 0 ? lead[joints[best]] : undefined;
+          if (key && (key !== 'torso' || bw > 0.4)) sets[key].push([pi, v]);
+        }
+      }
+    });
+    const cap = { foot_L: 400, foot_R: 400, arm_L: 220, arm_R: 220, torso: 500 };
+    this.sets = Object.fromEntries(Object.entries(sets).map(([k, a]) => { const st = Math.max(1, Math.ceil(a.length / cap[k])); return [k, a.filter((_, i) => i % st === 0)]; }));
+    this.floor = isFinite(floor) ? floor : 0;
+    this.rig = rig;
+  }
+  get ok() { return this.parts.length > 0; }
+  // the skinned places of a set's vertices for the world places of the bones W
+  points(W, key) {
+    const cache = new Map(), out = [];
+    const jm = (part, slot) => {   // joint world x inverse bind
+      const id = part.joints[slot], ck = id + ':' + (part.ibm ? 1 : 0);
+      if (!cache.has(ck)) cache.set(ck, part.ibm ? mmul(mat(W.pos[id], W.rot[id], W.scl[id]), part.ibm, 0, slot * 16) : mat(W.pos[id], W.rot[id], W.scl[id]));
+      return cache.get(ck);
+    };
+    for (const [pi, v] of this.sets[key] || []) {
+      const p = this.parts[pi], x = p.pos[v * 3], y = p.pos[v * 3 + 1], z = p.pos[v * 3 + 2];
+      let ox = 0, oy = 0, oz = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = p.wt[v * 4 + k]; if (w <= 0) continue;
+        const m = jm(p, p.jn[v * 4 + k]);
+        ox += w * (m[0] * x + m[4] * y + m[8] * z + m[12]); oy += w * (m[1] * x + m[5] * y + m[9] * z + m[13]); oz += w * (m[2] * x + m[6] * y + m[10] * z + m[14]);
+      }
+      out.push([ox, oy, oz]);
+    }
+    return out;
+  }
+  lowest(W, side) { let lo = Infinity; for (const p of this.points(W, 'foot_' + side)) if (p[1] < lo) lo = p[1]; return lo; }
+  // arm skin inside the torso: [vertices inside, the deepest (world units), the mean outward direction there]
+  inside(W, side) {
+    const rig = this.rig, S = rig.sem, H = rig.height;
+    const spine = ['hips', 'spine', 'spine1', 'spine2', 'neck'].map((k) => S[k]).filter((i) => i !== undefined);
+    const seg = (p) => { let best = null, bd = Infinity;
+      for (let k = 0; k + 1 < spine.length; k++) { const a = W.pos[spine[k]], b = W.pos[spine[k + 1]], ab = V.sub(b, a);
+        const t = clamp(V.dot(V.sub(p, a), ab) / Math.max(V.dot(ab, ab), 1e-12), 0, 1), q = V.add(a, V.mul(ab, t)), d = V.dist(p, q);
+        if (d < bd) { bd = d; best = q; } }
+      return best; };
+    const tp = this.points(W, 'torso').map((p) => [p, V.norm(V.sub(p, seg(p)))]);
+    let n = 0, deep = 0, out = [0, 0, 0];
+    for (const p of this.points(W, 'arm_' + side)) {
+      let bd = Infinity, bt = null;
+      for (const t of tp) { const d = (p[0] - t[0][0]) ** 2 + (p[1] - t[0][1]) ** 2 + (p[2] - t[0][2]) ** 2; if (d < bd) { bd = d; bt = t; } }
+      if (!bt) break;
+      const s = V.dot(V.sub(p, bt[0]), bt[1]);
+      if (s < -0.008 * H && Math.sqrt(bd) < 0.05 * H) { n++; deep = Math.max(deep, -s); out = V.add(out, bt[1]); }
+    }
+    return [n, deep, V.norm(out)];
+  }
 }
 
 // ---------------------------------------------------------------- clips
@@ -260,13 +391,24 @@ export function weight(L, f) {
   if (f < a) return ei > 0 && f > a - ei ? smooth((f - (a - ei)) / ei) : 0;
   return eo > 0 && f < b + eo ? smooth((b + eo - f) / eo) : 0;
 }
+const fingerBones = (rig, s) => FINGERS.flatMap((f) => [1, 2, 3].map((n) => rig.sem[`${f}${n}_${s}`]).filter((i) => i !== undefined));
 // the nodes a layer changes (what the bake writes anew)
 export function touched(rig, L) {
   if (L.kind === 'bone') { const i = rig.byName.get(L.bone); return i === undefined ? [] : [i]; }
+  if (L.kind === 'fingers') return fingerBones(rig, L.side === 'R' ? 'R' : 'L');
+  if (L.kind === 'seam') return [...rig.joints];
   const c = rig.limbs[L.limb]; return c ? [c.upper, c.lower, c.end] : [];
 }
-// layers [0, upto) put on the pose P (changed in place); IK layers solve on what the layers before them made
-export function applyLayers(rig, P, f, layers, upto = layers.length) {
+// the nodes whose places a layer may move (the hips' shift, the seam's travel, the fist's knuckles)
+export function moved(rig, L) {
+  if (L.kind === 'bone' && L.pos && V.len(L.pos) > 0) { const i = rig.byName.get(L.bone); return i === undefined ? [] : [i]; }
+  if (L.kind === 'seam') return rig.sem.hips !== undefined ? [rig.sem.hips] : [];
+  if (L.kind === 'fingers') return FINGERS.map((f) => rig.sem[`${f}1_${L.side === 'R' ? 'R' : 'L'}`]).filter((i) => i !== undefined);
+  return [];
+}
+// layers [0, upto) put on the pose P (changed in place) at frame f of the clip; each layer works on what the layers
+// before it made (IK on their pose; a lock or a grip reads the pose at its own frame with the layers before it)
+export function applyLayers(rig, P, f, layers, upto = layers.length, clip = null) {
   for (let k = 0; k < upto; k++) {
     const L = layers[k], w = weight(L, f);
     if (w <= 0) continue;
@@ -275,47 +417,199 @@ export function applyLayers(rig, P, f, layers, upto = layers.length) {
       if (L.rot) P.r[i] = Q.norm(Q.mul(P.r[i], Q.pow(L.rot, w)));
       if (L.pos) P.t[i] = V.add(P.t[i], V.mul(L.pos, w));
     } else if (L.kind === 'ik') ikLayer(rig, P, L, w);
+    else if (L.kind === 'floor') floorLayer(rig, P, L, w);
+    else if (L.kind === 'lock' && clip) lockLayer(rig, P, L, w, f, clip, layers, k);
+    else if (L.kind === 'grip' && clip) gripLayer(rig, P, L, w, clip, layers, k);
+    else if (L.kind === 'fingers') fingersLayer(rig, P, L, w);
+    else if (L.kind === 'seam' && clip) seamLayer(rig, P, L, w, clip, layers, k);
   }
   return P;
 }
-export function evaluate(rig, clip, f, layers, upto) { return applyLayers(rig, pose(rig, clip, f), f, layers || [], upto); }
+export function evaluate(rig, clip, f, layers, upto) { return applyLayers(rig, pose(rig, clip, f), f, layers || [], upto ?? (layers || []).length, clip); }
 
-// two-bone IK: the hand / foot pulled by off (scaled by the weight), the elbow / knee kept in its plane (swung by twist)
+// two-bone IK: the end (hand / foot) to the place T, the elbow / knee kept in its plane (swung by tw radians about the
+// shoulder-to-target line), the end turned to endRot in the world (null: it keeps its own turn in the world; false:
+// it follows the lower bone)
+export function ikTo(rig, P, c, T, tw = 0, endRot = null) {
+  let W = rig.world(P);
+  const keep = endRot === null ? W.rot[c.end] : endRot;
+  const A = W.pos[c.upper], B = W.pos[c.lower], C = W.pos[c.end];
+  const body = rig.bodyRot(W);
+  const a = V.dist(A, B), b = V.dist(B, C);
+  const u0 = V.norm(V.sub(C, A));
+  // the bend plane: where the elbow / knee is off the shoulder-hand line (a straight limb: its usual way, by the body)
+  const AB = V.sub(B, A), side = V.perp(AB, u0), sl = V.len(side) / Math.max(a, 1e-9);
+  const usual = V.norm(V.perp(Q.rot(body, c.bendRest), u0));
+  const k = smooth(clamp((sl - 0.02) / 0.06, 0, 1));
+  let v0 = V.norm(V.lerp(usual, V.norm(side), k));
+  if (V.len(v0) < 1e-6) v0 = V.norm(V.perp([0, 0, 1], u0));
+  const alpha0 = Math.atan2(V.dot(AB, v0), V.dot(AB, u0));
+  const AT = V.sub(T, A), dT = V.len(AT);
+  const u = dT > 1e-9 ? V.mul(AT, 1 / dT) : u0;
+  const d = clamp(dT, Math.abs(a - b) + 1e-4 * (a + b), (a + b) * 0.9995);
+  let v = V.norm(V.perp(Q.rot(Q.fromTo(u0, u), v0), u));
+  if (tw) v = Q.rot(Q.axis(u, tw), v);
+  const alpha = Math.acos(clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1));
+  const F0 = Q.basis(u0, v0, V.cross(u0, v0)), n1 = V.cross(u, v), F1 = Q.basis(u, v, n1);
+  const Q1 = Q.mul(Q.axis(n1, alpha - alpha0), Q.mul(F1, Q.conj(F0)));
+  P.r[c.upper] = Q.norm(Q.mul(Q.conj(rig.parentRot(W, c.upper)), Q.mul(Q1, W.rot[c.upper])));
+  W = rig.world(P);
+  const B2 = W.pos[c.lower], C2 = W.pos[c.end], Ct = V.add(A, V.mul(u, d));
+  const Q2 = Q.fromTo(V.sub(C2, B2), V.sub(Ct, B2));
+  P.r[c.lower] = Q.norm(Q.mul(Q.conj(rig.parentRot(W, c.lower)), Q.mul(Q2, W.rot[c.lower])));
+  if (keep !== false) { W = rig.world(P); P.r[c.end] = Q.norm(Q.mul(Q.conj(rig.parentRot(W, c.end)), keep)); }
+}
+// IK layer: the hand / foot pulled by off (scaled by the weight), the elbow / knee swung by twist degrees
 function ikLayer(rig, P, L, w) {
   const c = rig.limbs[L.limb]; if (!c) return;
   const off = L.off || [0, 0, 0], tw = (L.twist || 0) * w * DEG;
-  const moved = Math.abs(off[0]) + Math.abs(off[1]) + Math.abs(off[2]) > 1e-9 || Math.abs(tw) > 1e-9;
-  let W = rig.world(P);
-  const endRot = W.rot[c.end];
-  if (moved) {
-    const A = W.pos[c.upper], B = W.pos[c.lower], C = W.pos[c.end];
-    const body = rig.bodyRot(W);
-    const T = V.add(C, V.mul(L.space === 'world' ? off : Q.rot(body, off), w));
-    const a = V.dist(A, B), b = V.dist(B, C);
-    const u0 = V.norm(V.sub(C, A));
-    // the bend plane: where the elbow / knee is off the shoulder-hand line (a straight limb: its usual way, by the body)
-    const AB = V.sub(B, A), side = V.perp(AB, u0), sl = V.len(side) / Math.max(a, 1e-9);
-    const usual = V.norm(V.perp(Q.rot(body, c.bendRest), u0));
-    const k = smooth(clamp((sl - 0.02) / 0.06, 0, 1));
-    let v0 = V.norm(V.lerp(usual, V.norm(side), k));
-    if (V.len(v0) < 1e-6) v0 = V.norm(V.perp([0, 0, 1], u0));
-    const alpha0 = Math.atan2(V.dot(AB, v0), V.dot(AB, u0));
-    const AT = V.sub(T, A), dT = V.len(AT);
-    const u = dT > 1e-9 ? V.mul(AT, 1 / dT) : u0;
-    const d = clamp(dT, Math.abs(a - b) + 1e-4 * (a + b), (a + b) * 0.9995);
-    let v = V.norm(V.perp(Q.rot(Q.fromTo(u0, u), v0), u));
-    if (tw) v = Q.rot(Q.axis(u, tw), v);
-    const alpha = Math.acos(clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1));
-    const F0 = Q.basis(u0, v0, V.cross(u0, v0)), n1 = V.cross(u, v), F1 = Q.basis(u, v, n1);
-    const Q1 = Q.mul(Q.axis(n1, alpha - alpha0), Q.mul(F1, Q.conj(F0)));
-    P.r[c.upper] = Q.norm(Q.mul(Q.conj(rig.parentRot(W, c.upper)), Q.mul(Q1, W.rot[c.upper])));
-    W = rig.world(P);
-    const B2 = W.pos[c.lower], C2 = W.pos[c.end], Ct = V.add(A, V.mul(u, d));
-    const Q2 = Q.fromTo(V.sub(C2, B2), V.sub(Ct, B2));
-    P.r[c.lower] = Q.norm(Q.mul(Q.conj(rig.parentRot(W, c.lower)), Q.mul(Q2, W.rot[c.lower])));
-    if (L.keep !== false) { W = rig.world(P); P.r[c.end] = Q.norm(Q.mul(Q.conj(rig.parentRot(W, c.end)), endRot)); }
+  if (Math.abs(off[0]) + Math.abs(off[1]) + Math.abs(off[2]) > 1e-9 || Math.abs(tw) > 1e-9) {
+    const W = rig.world(P);
+    const T = V.add(W.pos[c.end], V.mul(L.space === 'world' ? off : Q.rot(rig.bodyRot(W), off), w));
+    ikTo(rig, P, c, T, tw, L.keep === false ? false : null);
   }
   if (L.rot) P.r[c.end] = Q.norm(Q.mul(P.r[c.end], Q.pow(L.rot, w)));
+}
+// «press to the floor»: the foot lifted (or, within `band` of the height above it, put down) by its skin's lowest
+// point, every frame on its own
+function floorLayer(rig, P, L, w) {
+  const c = rig.limbs[L.limb], sk = rig.skin; if (!c || !sk || !sk.ok || !c.leg) return;
+  const W = rig.world(P);
+  const lift = sk.floor - sk.lowest(W, L.limb.slice(-1)) + (L.clear || 0) * rig.height;
+  if (lift < 0 && -lift > (L.band || 0) * rig.height) return;
+  if (Math.abs(lift) < 1e-9) return;
+  ikTo(rig, P, c, V.add(W.pos[c.end], [0, lift * w, 0]), 0, null);
+}
+// «the foot stands»: the foot kept where (and as) it is at frame ref, moved on by vel a frame (the ground's own
+// travel in an in-place clip)
+function lockLayer(rig, P, L, w, f, clip, layers, k) {
+  const c = rig.limbs[L.limb]; if (!c) return;
+  const ref = clamp(Math.round(L.ref ?? L.a ?? 0), 0, clip.frames - 1);
+  const Wr = rig.world(evaluate(rig, clip, ref, layers, k));
+  const pin = V.add(Wr.pos[c.end], V.mul(L.vel || [0, 0, 0], f - ref));
+  const W = rig.world(P);
+  ikTo(rig, P, c, V.lerp(W.pos[c.end], pin, w), 0, L.turn === false ? null : Q.slerp(W.rot[c.end], Wr.rot[c.end], w));
+}
+// «the hand holds»: the hand (or foot) kept on a bone (the other hand on a two-handed grip, a hip, a quiver) as it is
+// at frame ref - in the bone's own frame, so it goes where the bone goes
+function gripLayer(rig, P, L, w, clip, layers, k) {
+  const c = rig.limbs[L.limb], li = rig.byName.get(L.to); if (!c || li === undefined) return;
+  const ref = clamp(Math.round(L.ref ?? L.a ?? 0), 0, clip.frames - 1);
+  const Wr = rig.world(evaluate(rig, clip, ref, layers, k));
+  const relP = Q.rot(Q.conj(Wr.rot[li]), V.sub(Wr.pos[c.end], Wr.pos[li])), relR = Q.mul(Q.conj(Wr.rot[li]), Wr.rot[c.end]);
+  const W = rig.world(P);
+  const T = V.add(W.pos[li], Q.rot(W.rot[li], relP)), R = Q.norm(Q.mul(W.rot[li], relR));
+  ikTo(rig, P, c, V.lerp(W.pos[c.end], T, w), 0, Q.slerp(W.rot[c.end], R, w));
+}
+// the hand's frame now: across (little finger -> index), along (wrist -> knuckles), palm (the thumb's side); the
+// knuckles at rest under the hand as it is now
+function handFrame(rig, W, s) {
+  const S = rig.sem, h = S['hand_' + s], i1 = S['index1_' + s], p1 = S['pinky1_' + s] ?? S['ring1_' + s], t1 = S['thumb1_' + s];
+  if (h === undefined || i1 === undefined || p1 === undefined) return null;
+  const under = (b) => { const p = rig.parent[b]; return V.add(W.pos[p], Q.rot(W.rot[p], V.cmul(W.scl[p], rig.t[b]))); };
+  const H = W.pos[h], I = under(i1), Pk = under(p1), K = V.mul(V.add(I, Pk), 0.5);
+  const across = V.norm(V.sub(I, Pk));
+  let palm = V.norm(V.cross(across, V.norm(V.sub(K, H))));
+  if (t1 !== undefined && V.dot(V.sub(under(t1), H), palm) < 0) palm = V.mul(palm, -1);
+  const along = V.norm(V.cross(palm, across));
+  return { F: Q.basis(across, along, palm), hl: V.dist(K, H), H, I, Pk, palm };
+}
+const FIST_DEG = { other: [60, 75, 55], thumb: [25, 35, 35] };   // (SF3DEquip.Grip's own fist, without a remembered one)
+// fingers: «fist» (the character's own fist from its markup when there is one, else a plain curl), «open» (straight,
+// as at rest); amount x weight of the way from the clip's fingers
+function fingersLayer(rig, P, L, w) {
+  const s = L.side === 'R' ? 'R' : 'L', amt = clamp(L.amount ?? 1, 0, 1) * w;
+  if (amt <= 0) return;
+  const W = rig.world(P), hf = handFrame(rig, W, s);
+  if (!hf) return;
+  const target = new Map();   // bone -> [local turn, local place]
+  const own = rig.fist && Object.keys(rig.fist).some((k) => k.endsWith('_' + s));
+  if (L.pose === 'open' || (L.pose !== 'curl' && own)) {
+    for (const f of FINGERS) {
+      let pg = null;   // the parent as just set: {pos, rot, scl}
+      let rcRot = null;
+      for (let n = 1; n <= 3; n++) {
+        const b = rig.sem[`${f}${n}_${s}`]; if (b === undefined) break;
+        if (n === 1) { const p = rig.parent[b]; pg = { pos: W.pos[p], rot: W.rot[p], scl: W.scl[p] }; rcRot = Q.mul(pg.rot, rig.r[b]); }
+        else rcRot = Q.mul(rcRot, rig.r[b]);
+        const e = L.pose === 'open' ? null : rig.fist[`${f}${n}_${s}`];
+        const turn = e && e.q ? Q.mul(hf.F, Q.mul(Q.norm(e.q), Q.conj(hf.F))) : [0, 0, 0, 1];
+        let origin = V.add(pg.pos, Q.rot(pg.rot, V.cmul(pg.scl, rig.t[b])));
+        if (n === 1 && e && e.o) origin = V.add(origin, V.mul(Q.rot(hf.F, e.o), hf.hl));
+        const gRot = Q.norm(Q.mul(turn, rcRot));
+        const lRot = Q.norm(Q.mul(Q.conj(pg.rot), gRot));
+        const lPos = V.cmul(Q.rot(Q.conj(pg.rot), V.sub(origin, pg.pos)), pg.scl.map((x) => 1 / x));
+        target.set(b, [lRot, lPos]);
+        pg = { pos: origin, rot: gRot, scl: V.cmul(pg.scl, rig.s[b]) };
+      }
+    }
+    for (const [b, [r, t]] of target) { P.r[b] = Q.slerp(P.r[b], r, amt); P.t[b] = V.lerp(P.t[b], t, amt); }
+    return;
+  }
+  // a plain curl on top of the clip's fingers: each bone about its finger's bend axis (all axes taken first)
+  const turns = [];
+  for (const f of FINGERS) {
+    const b1 = rig.sem[`${f}1_${s}`], b2 = rig.sem[`${f}2_${s}`]; if (b1 === undefined || b2 === undefined) continue;
+    const to = f === 'thumb' ? V.norm(V.add(V.mul(hf.palm, 0.6), V.mul(V.norm(V.sub(hf.Pk, hf.I)), 0.8))) : hf.palm;
+    const axis = V.norm(V.cross(V.sub(W.pos[b2], W.pos[b1]), to));
+    const deg = FIST_DEG[f === 'thumb' ? 'thumb' : 'other'];
+    for (let n = 1; n <= 3; n++) { const b = rig.sem[`${f}${n}_${s}`]; if (b !== undefined) turns.push([b, Q.rot(Q.conj(W.rot[b]), axis), deg[n - 1] * DEG * amt]); }
+  }
+  for (const [b, ax, ang] of turns) P.r[b] = Q.norm(Q.mul(P.r[b], Q.axis(ax, ang)));
+}
+// the loop's seam: the last frames led into the first one (each joint's turn, the hips' height; their travel too when
+// the clip runs in place)
+function seamLayer(rig, P, L, w, clip, layers, k) {
+  const e = clamp(Math.round(L.b ?? clip.frames - 1), 0, clip.frames - 1), s0 = clamp(Math.round(L.from ?? 0), 0, e);
+  const P0 = evaluate(rig, clip, s0, layers, k), P1 = evaluate(rig, clip, e, layers, k);
+  for (const i of rig.joints) {
+    const d = Q.norm(Q.mul(Q.conj(P1.r[i]), P0.r[i]));
+    P.r[i] = Q.norm(Q.mul(P.r[i], Q.pow(d[3] < 0 ? d.map((x) => -x) : d, w)));
+  }
+  const h = rig.sem.hips;
+  if (h !== undefined) {
+    const dt = V.sub(P0.t[h], P1.t[h]), travel = Math.hypot(dt[0], dt[2]) > 0.05 * rig.height && L.travel !== true;
+    P.t[h] = V.add(P.t[h], V.mul(travel ? [0, dt[1], 0] : dt, w));
+  }
+}
+
+// ---------------------------------------------------------------- the clip's time: trim, speed, mirror
+// time = {start, end (source frames), speed (x), mirror (left <-> right), name (the baked clip's name)}
+export function timeOf(clip, time) {
+  const t = time || {}, s = clamp(Math.round(t.start ?? 0), 0, clip.frames - 1), e = clamp(Math.round(t.end ?? clip.frames - 1), s, clip.frames - 1);
+  const sp = clamp(+t.speed || 1, 0.05, 20);
+  return { start: s, end: e, speed: sp, mirror: !!t.mirror, frames: Math.floor((e - s) / sp + 1e-6) + 1,
+    plain: s === 0 && e === clip.frames - 1 && sp === 1 && !t.mirror };
+}
+export function srcFrame(clip, time, g) { const t = timeOf(clip, time); return Math.min(t.end, t.start + g * t.speed); }
+// the pose mirrored left <-> right across the body's middle plane: each joint takes its partner's turn from rest,
+// reflected; the hips' place reflected; the other bones keep their own lengths
+export function mirrorPose(rig, P) {
+  const W = rig.world(P), n = rig.side, R = rig.rest;
+  const refl = (v) => V.sub(v, V.mul(n, 2 * V.dot(v, n)));
+  const rq = (q) => { const m = refl([q[0], q[1], q[2]]); return [-m[0], -m[1], -m[2], q[3]]; };
+  const out = { t: P.t.map((v) => v.slice()), r: P.r.map((v) => v.slice()), s: P.s.map((v) => v.slice()) };
+  const nr = new Array(rig.n), np = new Array(rig.n);
+  for (const i of rig.order) {
+    const par = rig.parent[i];
+    const pr = par < 0 ? [0, 0, 0, 1] : nr[par], pp = par < 0 ? [0, 0, 0] : np[par], ps = par < 0 ? [1, 1, 1] : W.scl[par];
+    if (!rig.joints.has(i)) { nr[i] = Q.norm(Q.mul(pr, out.r[i])); np[i] = V.add(pp, Q.rot(pr, V.cmul(ps, out.t[i]))); continue; }
+    const p = rig.partner[i];
+    const d = Q.norm(Q.mul(W.rot[p], Q.conj(R.rot[p])));
+    nr[i] = Q.norm(Q.mul(rq(d), R.rot[i]));
+    out.r[i] = Q.norm(Q.mul(Q.conj(pr), nr[i]));
+    if (i === rig.sem.hips) {
+      const pos = V.add(rig.mid, refl(V.sub(W.pos[p], rig.mid)));
+      out.t[i] = V.cmul(Q.rot(Q.conj(pr), V.sub(pos, pp)), ps.map((x) => 1 / x));
+    }
+    np[i] = V.add(pp, Q.rot(pr, V.cmul(ps, out.t[i])));
+  }
+  return out;
+}
+// the baked clip's frame g: its source frame with the layers on, mirrored when asked
+export function outPose(rig, clip, g, layers, time) {
+  const t = timeOf(clip, time), P = evaluate(rig, clip, srcFrame(clip, time, g), layers);
+  return t.mirror ? mirrorPose(rig, P) : P;
 }
 
 // ---------------------------------------------------------------- joint check («the joints bend as they can»)
@@ -342,27 +636,213 @@ export function joints(rig, W) {
 }
 
 // ---------------------------------------------------------------- the bake
-// every frame of the clip with the layers on: new turns (and places) of the nodes they touch
-export function bake(rig, clip, layers) {
+// every frame of the baked clip with the layers on: new turns / places / scales of the nodes they touch; with the
+// clip's time changed (trimmed, sped up, mirrored) every animated node is written anew (full)
+export function bake(rig, clip, layers, time) {
   const on = (layers || []).filter((L) => L && L.on !== false);
-  const rotN = new Set(), posN = new Set();
-  for (const L of on) {
-    for (const i of touched(rig, L)) rotN.add(i);
-    if (L.kind === 'bone' && L.pos && V.len(L.pos) > 0) { const i = rig.byName.get(L.bone); if (i !== undefined) posN.add(i); }
+  const t = timeOf(clip, time);
+  const rotN = new Set(), posN = new Set(), sclN = new Set();
+  if (t.plain) {
+    for (const L of on) { for (const i of touched(rig, L)) rotN.add(i); for (const i of moved(rig, L)) posN.add(i); }
+  } else {
+    for (const ch of clip.channels) (ch.path === 'rotation' ? rotN : ch.path === 'translation' ? posN : sclN).add(ch.node);
+    for (const L of on) { for (const i of touched(rig, L)) rotN.add(i); for (const i of moved(rig, L)) posN.add(i); }
+    if (t.mirror) for (const i of rig.joints) rotN.add(i);
   }
-  const F = clip.frames, times = new Float32Array(F);
-  const rot = new Map([...rotN].map((i) => [i, new Float32Array(F * 4)])), pos = new Map([...posN].map((i) => [i, new Float32Array(F * 3)]));
-  for (let f = 0; f < F; f++) {
-    times[f] = frameTime(clip, f);
-    const P = evaluate(rig, clip, f, on);
+  const F = t.frames, times = new Float32Array(F);
+  const mk = (set, n) => new Map([...set].map((i) => [i, new Float32Array(F * n)]));
+  const rot = mk(rotN, 4), pos = mk(posN, 3), scl = mk(sclN, 3);
+  for (let g = 0; g < F; g++) {
+    times[g] = clip.t0 + g / clip.fps;
+    const P = outPose(rig, clip, g, on, time);
     for (const [i, arr] of rot) {
       let q = P.r[i];
-      if (f > 0) { const o = (f - 1) * 4; if (q[0] * arr[o] + q[1] * arr[o + 1] + q[2] * arr[o + 2] + q[3] * arr[o + 3] < 0) q = q.map((x) => -x); }   // (no flips between keys)
-      arr.set(q, f * 4);
+      if (g > 0) { const o = (g - 1) * 4; if (q[0] * arr[o] + q[1] * arr[o + 1] + q[2] * arr[o + 2] + q[3] * arr[o + 3] < 0) q = q.map((x) => -x); }   // (no flips between keys)
+      arr.set(q, g * 4);
     }
-    for (const [i, arr] of pos) arr.set(P.t[i], f * 3);
+    for (const [i, arr] of pos) arr.set(P.t[i], g * 3);
+    for (const [i, arr] of scl) arr.set(P.s[i], g * 3);
   }
-  return { times, rot, pos };
+  return { times, rot, pos, scl, full: !t.plain, frames: F };
+}
+
+// the ground's travel a frame under the feet: an in-place clip (a treadmill walk) moves both planted feet back alike;
+// Ws: per frame world places, low: per frame {L, R} (the foot on the ground); -> [x, 0, z] or zero (root motion,
+// turning on the spot, standing)
+function groundTravel(rig, Ws, low) {
+  const H = rig.height, v = {};
+  for (const s of ['L', 'R']) {
+    const c = rig.limbs['foot_' + s]; if (!c) return [0, 0, 0];
+    const st = [];
+    for (let f = 1; f < Ws.length; f++) if (low[f][s] && low[f - 1][s]) { const a = Ws[f].pos[c.end], b = Ws[f - 1].pos[c.end]; st.push([a[0] - b[0], a[2] - b[2]]); }
+    if (st.length < 3) return [0, 0, 0];
+    const med = (k) => { const x = st.map((y) => y[k]).sort((p, q) => p - q); return x[x.length >> 1]; };
+    v[s] = [med(0), med(1)];
+  }
+  const nl = Math.hypot(...v.L), nr = Math.hypot(...v.R);
+  if (Math.min(nl, nr) < 0.005 * H || Math.max(nl, nr) > 1.6 * Math.min(nl, nr)) return [0, 0, 0];
+  if ((v.L[0] * v.R[0] + v.L[1] * v.R[1]) / (nl * nr) < Math.cos(30 * DEG)) return [0, 0, 0];
+  return [(v.L[0] + v.R[0]) / 2, 0, (v.L[1] + v.R[1]) / 2];
+}
+
+// ---------------------------------------------------------------- the clip's check («Check the clip»)
+// per frame: joints out of range, how deep the feet are under the floor, arm skin inside the torso, the feet's ground
+// contact; then the problems as frame spans, each with the layers that fix it (fixes())
+export function analyze(rig, clip, layers, opts = {}) {
+  const F = clip.frames, H = rig.height, sk = rig.skin && rig.skin.ok ? rig.skin : null;
+  const per = [];
+  for (let f = 0; f < F; f++) {
+    const W = rig.world(evaluate(rig, clip, f, layers));
+    const fr = { joints: joints(rig, W), W };
+    if (sk) {
+      fr.low = { L: sk.lowest(W, 'L'), R: sk.lowest(W, 'R') };
+      if (opts.body !== false) fr.ins = { L: sk.inside(W, 'L'), R: sk.inside(W, 'R') };
+    }
+    per.push(fr);
+  }
+  const tm = timeOf(clip, opts.time);   // (only what the game gets: the trimmed range)
+  const spans = (flags, gap = 2) => {   // [a, b] runs of true, gaps up to `gap` frames closed
+    const out = []; let a = -1, last = -10;
+    flags.forEach((v, f) => { if (!v || f < tm.start || f > tm.end) return; if (a >= 0 && f - last <= gap + 1) last = f; else { if (a >= 0) out.push([a, last]); a = f; last = f; } });
+    if (a >= 0) out.push([a, last]);
+    return out;
+  };
+  const probs = [];
+  // joints
+  for (const limb of Object.keys(rig.limbs)) {
+    for (const kind of ['elbow', 'knee', 'wrist', 'ankle', 'twist']) {
+      const flags = per.map((p) => p.joints.find((j) => j.limb === limb)?.bad.includes(kind));
+      for (const [a, b] of spans(flags)) {
+        let worst = a, wv = 0;
+        for (let f = a; f <= b; f++) { const j = per[f].joints.find((x) => x.limb === limb); const v = kind === 'twist' ? Math.abs(j.twist) : kind === 'wrist' || kind === 'ankle' ? j.swing : Math.max(rig.limbs[limb].leg ? LIM.knee[0] - j.bend : LIM.elbow[0] - j.bend, j.bend - LIM.elbow[1]); if (v > wv) { wv = v; worst = f; } }
+        const j = per[worst].joints.find((x) => x.limb === limb);
+        probs.push({ type: 'joint', kind, limb, a, b, worst, value: Math.round(kind === 'twist' ? j.twist : kind === 'wrist' || kind === 'ankle' ? j.swing : j.bend) });
+      }
+    }
+  }
+  const lowF = sk ? per.map((p) => ({ L: p.low.L - sk.floor < 0.01 * H, R: p.low.R - sk.floor < 0.01 * H })) : null;
+  const ground = sk ? groundTravel(rig, per.map((p) => p.W), lowF) : [0, 0, 0];
+  if (sk) {
+    const tol = 0.006 * H, band = 0.015 * H;
+    for (const s of ['L', 'R']) {
+      if (!rig.limbs['foot_' + s]) continue;
+      // under the floor
+      for (const [a, b] of spans(per.map((p) => sk.floor - p.low[s] > tol))) {
+        let worst = a, wv = 0; for (let f = a; f <= b; f++) { const d = sk.floor - per[f].low[s]; if (d > wv) { wv = d; worst = f; } }
+        probs.push({ type: 'under', limb: 'foot_' + s, a, b, worst, value: +(wv / H * 100).toFixed(2) });
+      }
+      // sliding: a planted foot (low and nearly still against the ground's own travel - the median step of the low
+      // frames: zero in place of root motion, backward in an in-place walk) that still creeps over its stance
+      const foot = rig.limbs['foot_' + s].end;
+      const low = lowF.map((x) => x[s]);
+      const step = (f) => { const d = V.sub(per[f].W.pos[foot], per[f - 1].W.pos[foot]); return [d[0], d[2]]; };
+      const vel = ground;
+      const still = per.map((_, f) => { if (!low[f]) return false; const a2 = f > 0 ? step(f) : null, b2 = f + 1 < F ? step(f + 1) : null;
+        const ok = (d) => !d || Math.hypot(d[0] - vel[0], d[1] - vel[2]) < 0.006 * H; return ok(a2) && ok(b2); });
+      for (const [a, b] of spans(still, 1)) {
+        if (b - a < 4) continue;
+        const p0 = per[a].W.pos[foot];
+        let dev = 0, worst = a;
+        for (let f = a; f <= b; f++) { const p = per[f].W.pos[foot], e = Math.hypot(p[0] - p0[0] - vel[0] * (f - a), p[2] - p0[2] - vel[2] * (f - a)); if (e > dev) { dev = e; worst = f; } }
+        if (dev > 0.015 * H) probs.push({ type: 'slide', limb: 'foot_' + s, a, b, worst, value: +(dev / H * 100).toFixed(2), vel });
+      }
+    }
+    if (opts.body !== false) {
+      for (const s of ['L', 'R']) {
+        if (!rig.limbs['hand_' + s]) continue;
+        for (const [a, b] of spans(per.map((p) => p.ins[s][0] >= 4 && p.ins[s][1] > 0.008 * H))) {
+          let worst = a, wv = 0; for (let f = a; f <= b; f++) if (per[f].ins[s][1] > wv) { wv = per[f].ins[s][1]; worst = f; }
+          probs.push({ type: 'body', limb: 'hand_' + s, a, b, worst, value: +(wv / H * 100).toFixed(2), dir: per[worst].ins[s][2] });
+        }
+      }
+    }
+  }
+  // the loop's seam: the jump from the last frame to the first (of the trimmed range) against the clip's usual step
+  if (opts.loop && tm.end - tm.start > 4) {
+    const ang = (A, B) => { let m = 0; for (const i of rig.joints) { const d = Math.abs(V.dot(A.rot[i], B.rot[i]) + A.rot[i][3] * B.rot[i][3]); m = Math.max(m, 2 * Math.acos(Math.min(1, d)) / DEG); } return m; };
+    const usual = []; for (let f = tm.start + 1; f <= tm.end; f++) usual.push(ang(per[f].W, per[f - 1].W));
+    usual.sort((x, y) => x - y);
+    const step = usual[usual.length >> 1] || 0, jump = ang(per[tm.end].W, per[tm.start].W);
+    // (a clip whose last frame repeats the first: no jump; else the jump is one more step)
+    if (jump > Math.max(5, 3 * step)) probs.push({ type: 'seam', a: tm.end, b: tm.end, from: tm.start, worst: tm.end, value: Math.round(jump), step: +step.toFixed(1) });
+  }
+  const order = { joint: 0, body: 1, slide: 2, seam: 3, under: 4 };
+  probs.sort((x, y) => order[x.type] - order[y.type] || x.a - y.a);
+  return { problems: probs, frames: per.map((p) => ({ bad: p.joints.some((j) => j.bad.length),
+    under: sk ? Math.max(0, sk.floor - p.low.L, sk.floor - p.low.R) / H : 0,
+    body: p.ins ? Math.max(p.ins.L[1], p.ins.R[1]) / H : 0 })) };
+}
+// the layers that fix a problem (added at the end of the list): joints -> a bone layer at the worst frame, a foot
+// under the floor -> «press to the floor», sliding -> «the foot stands» (with the ground's travel), an arm in the
+// body -> its hand pulled out (with the body), the seam -> the loop's seam
+export function fixes(rig, clip, layers, pr) {
+  const F = clip.frames, H = rig.height, ease = Math.max(2, Math.round(clip.fps / 10));
+  const id = () => 'l' + Math.random().toString(36).slice(2, 8);
+  const span = { a: pr.a, b: pr.b, ein: ease, eout: ease, on: true, key: pr.worst };
+  if (pr.type === 'under') return [{ id: id(), kind: 'floor', limb: pr.limb, band: 0, ...span }];
+  if (pr.type === 'slide') return [{ id: id(), kind: 'lock', limb: pr.limb, ref: pr.a, vel: pr.vel, turn: false, ...span, ein: 2, eout: 2 }];   // (where it landed)
+  if (pr.type === 'seam') { const n = clamp(Math.round((pr.a - (pr.from || 0)) / 4), 3, 12); return [{ id: id(), kind: 'seam', from: pr.from || 0, a: pr.a, b: pr.a, ein: n, eout: 0, on: true, key: pr.a }]; }
+  if (pr.type === 'body') {
+    // out of the body along the mean outward direction there (in the body's frame), a little past the deepest point
+    const W = rig.world(evaluate(rig, clip, pr.worst, layers));
+    const dirB = Q.rot(Q.conj(rig.bodyRot(W)), pr.dir);
+    return [{ id: id(), kind: 'ik', limb: pr.limb, off: V.mul(dirB, (pr.value / 100 + 0.015) * H), space: 'body', twist: 0, keep: true, ...span }];
+  }
+  if (pr.type === 'joint') {
+    const c = rig.limbs[pr.limb], f = pr.worst;
+    const P = evaluate(rig, clip, f, layers), W = rig.world(P), j = joints(rig, W).find((x) => x.limb === pr.limb);
+    let bone, qw;   // the bone and its turn in the world that brings the joint back into range
+    if (pr.kind === 'twist') {   // the hand turned back about the forearm's axis, to 60°
+      bone = c.end; const ax = Q.rot(W.rot[c.lower], c.axis);
+      qw = Q.axis(ax, -(j.twist - Math.sign(j.twist) * 60) * DEG);
+    } else if (pr.kind === 'wrist' || pr.kind === 'ankle') {   // the hand / foot bent back toward the forearm / shin
+      bone = c.end; const along = V.norm(V.sub(W.pos[c.end], W.pos[c.lower]));   // (the end's own direction: the forearm's at rest, carried by its turn)
+      const endDir = V.norm(Q.rot(W.rot[c.end], Q.rot(Q.conj(rig.rest.rot[c.end]), Q.rot(rig.rest.rot[c.lower], c.axis))));
+      const target = pr.kind === 'wrist' ? 60 : 50, ax = V.norm(V.cross(endDir, along));
+      qw = V.len(ax) > 1e-6 ? Q.axis(ax, (j.swing - target) * DEG) : [0, 0, 0, 1];
+    } else {   // elbow / knee: the lower bone about the hinge, into the range by 5°
+      bone = c.lower; const lim = c.leg ? LIM.knee : LIM.elbow, n = Q.rot(W.rot[c.upper], c.hinge);
+      const want = j.bend < lim[0] ? lim[0] + 5 : lim[1] - 5;
+      qw = Q.axis(n, (want - j.bend) * DEG);
+    }
+    const local = Q.mul(Q.conj(rig.parentRot(W, bone)), Q.mul(qw, W.rot[bone]));
+    return [{ id: id(), kind: 'bone', bone: rig.names[bone], rot: Q.norm(Q.mul(Q.conj(P.r[bone]), local)), ...span }];
+  }
+  return [];
+}
+
+// the ground's own travel a frame under a foot: the median step of the frames it is low (0 for root motion, backward in
+// an in-place walk)
+export function groundVel(rig, clip, layers, side) {
+  const sk = rig.skin; if (!sk || !sk.ok || !rig.limbs['foot_' + side]) return [0, 0, 0];
+  const H = rig.height, Ws = [], low = [];
+  for (let f = 0; f < clip.frames; f++) {
+    const W = rig.world(evaluate(rig, clip, f, layers)); Ws.push(W);
+    low.push({ L: sk.lowest(W, 'L') - sk.floor < 0.01 * H, R: sk.lowest(W, 'R') - sk.floor < 0.01 * H });
+  }
+  return groundTravel(rig, Ws, low);
+}
+// new layers into the list: «press to the floor» stays last (it measures the feet after everything else), the others
+// go in before the first of them
+export function addLayers(layers, adds) {
+  const out = layers.slice(), at = () => { const i = out.findIndex((L) => L.kind === 'floor'); return i < 0 ? out.length : i; };
+  for (const L of adds) { if (L.kind === 'floor') out.push(L); else out.splice(at(), 0, L); }
+  return out;
+}
+// «Fix everything»: the fixes of every problem added, the clip checked again, the new ones fixed (a turned foot that
+// now goes into the floor...), up to `rounds` times; -> {layers, rounds: [problems before each round], left}
+export function fixAll(rig, clip, layers, opts = {}, rounds = 3) {
+  let ls = (layers || []).slice();
+  const log = [];
+  let r = analyze(rig, clip, ls, opts);
+  for (let k = 0; k < rounds && r.problems.length; k++) {
+    log.push(r.problems.length);
+    for (const pr of r.problems) ls = addLayers(ls, fixes(rig, clip, ls, pr));
+    const r2 = analyze(rig, clip, ls, opts);
+    if (r2.problems.length >= r.problems.length && k > 0) { r = r2; break; }
+    r = r2;
+  }
+  return { layers: ls, rounds: log, left: r.problems };
 }
 
 // ---------------------------------------------------------------- GLB out: the skeleton (no mesh) + the fixed clips
@@ -402,9 +882,9 @@ export function writeFixGLB(g, items, generator = 'SF3D anim_fix') {
     const src = J.animations[clip.index], samplers = [], channels = [];
     const tAcc = push(baked.times, 'SCALAR', minmax(baked.times, 1));
     const done = new Set();
-    for (const c of src.channels) {
+    for (const c of baked.full ? [] : src.channels) {
       const node = c.target.node, path = c.target.path;
-      if ((path === 'rotation' && baked.rot.has(node)) || (path === 'translation' && baked.pos.has(node))) continue;
+      if ((path === 'rotation' && baked.rot.has(node)) || (path === 'translation' && baked.pos.has(node)) || (path === 'scale' && baked.scl && baked.scl.has(node))) continue;
       const s = src.samplers[c.sampler];
       samplers.push({ input: copyAcc(s.input, true), output: copyAcc(s.output, false), interpolation: s.interpolation || 'LINEAR' });
       channels.push({ sampler: samplers.length - 1, target: { node, path } });
@@ -417,6 +897,10 @@ export function writeFixGLB(g, items, generator = 'SF3D anim_fix') {
     for (const [node, arr] of baked.pos) {
       samplers.push({ input: tAcc, output: push(arr, 'VEC3'), interpolation: 'LINEAR' });
       channels.push({ sampler: samplers.length - 1, target: { node, path: 'translation' } });
+    }
+    for (const [node, arr] of baked.scl || []) {
+      samplers.push({ input: tAcc, output: push(arr, 'VEC3'), interpolation: 'LINEAR' });
+      channels.push({ sampler: samplers.length - 1, target: { node, path: 'scale' } });
     }
     return { name, channels, samplers };
   });

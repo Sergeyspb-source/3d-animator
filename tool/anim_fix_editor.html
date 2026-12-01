@@ -67,6 +67,12 @@
   .status.err { color:var(--warn); }
   .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
   .seg button { border:0; border-radius:0; }
+  .probs { display:grid; gap:3px; max-height:200px; overflow:auto; font-size:12px; }
+  .prob { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center; padding:2px 4px; border-radius:5px; cursor:pointer; }
+  .prob:hover { background:color-mix(in srgb,var(--accent) 10%,transparent); }
+  .prob .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .prob button { padding:1px 7px; font-size:12px; }
+  .prob.done { opacity:.5; }
   body .sf3d-lamp { top:44px; bottom:auto; left:16px; }
 </style>
 </head>
@@ -126,6 +132,12 @@
       <h3>{{af.layers}} <span class="note" id="layCount"></span></h3>
       <div class="layers" id="layers"></div>
       <div class="note" id="layNote">{{af.layers_note}}</div>
+      <div class="row" id="addRow">
+        <select id="sAdd" aria-label="{{af.add_kind}}"><option value="lock">{{af.k_lock}}</option><option value="floor">{{af.k_floor}}</option>
+          <option value="grip">{{af.k_grip}}</option><option value="fingers">{{af.k_fingers}}</option><option value="seam">{{af.k_seam}}</option></select>
+        <select id="sAddSide" aria-label="{{af.side_of}}"><option value="L">{{af.left}}</option><option value="R">{{af.right}}</option></select>
+        <button type="button" id="bAdd" title="{{af.add_tip}}">{{af.add}}</button>
+      </div>
     </div>
     <div class="box" id="props" hidden>
       <h3><span id="pTitle"></span><button type="button" id="bDel" title="{{af.del_tip}}">{{af.del}}</button></h3>
@@ -143,11 +155,46 @@
         <span></span><label><input type="checkbox" id="pKeep"> {{af.keep}}</label><span></span>
         <span></span><button type="button" id="bZeroIk">{{af.zero_ik}}</button><span></span>
       </div>
+      <div id="pRefBox" class="grid2">
+        <span>{{af.ref}}</span><input type="number" id="pRef" min="0" step="1"><button type="button" id="bSetRef" title="{{af.set_ref_tip}}">⌖</button>
+      </div>
+      <div id="pLock" class="grid2">
+        <span></span><label><input type="checkbox" id="pTurn"> {{af.lock_turn}}</label><span></span>
+        <span></span><label title="{{af.lock_vel_tip}}"><input type="checkbox" id="pVel"> {{af.lock_vel}}</label><span class="note" id="pVelV"></span>
+      </div>
+      <div id="pFloor" class="grid2">
+        <span>{{af.band}}</span><input type="range" id="pBand" min="0" max="3" step="0.1"><span class="note" id="pBandV"></span>
+      </div>
+      <div id="pGrip" class="grid2">
+        <span>{{af.grip_to}}</span><select id="pTo"></select><span></span>
+      </div>
+      <div id="pFing" class="grid2">
+        <span>{{af.side_of}}</span><select id="pSide"><option value="L">{{af.left}}</option><option value="R">{{af.right}}</option></select><span></span>
+        <span>{{af.pose}}</span><select id="pPose"><option value="fist">{{af.pose_fist}}</option><option value="open">{{af.pose_open}}</option><option value="curl">{{af.pose_curl}}</option></select><span></span>
+        <span>{{af.amount}}</span><input type="range" id="pAmount" min="0" max="100" step="1"><span class="note" id="pAmountV"></span>
+      </div>
+      <div class="note" id="pNote"></div>
     </div>
     <div class="box">
       <h3>{{af.check}} <button type="button" id="bNextBad" title="{{af.next_bad_tip}}">{{af.next_bad}}</button></h3>
       <div class="chk" id="chk"></div>
       <div class="note" id="chkClip"></div>
+    </div>
+    <div class="box">
+      <h3>{{af.audit}} <button type="button" id="bAudit" title="{{af.audit_tip}}">{{af.audit_run}}</button></h3>
+      <div class="probs" id="probs"><div class="note">{{af.audit_note}}</div></div>
+      <div class="row"><button type="button" id="bFixAll" disabled title="{{af.fix_all_tip}}">{{af.fix_all}}</button><span class="note" id="auditInfo"></span></div>
+    </div>
+    <div class="box">
+      <h3>{{af.time}} <button type="button" id="bTimeReset" title="{{af.time_reset_tip}}">{{af.time_reset}}</button></h3>
+      <div class="grid2">
+        <span>{{af.trim_from}}</span><input type="number" id="tStart" min="0" step="1"><button type="button" id="bTStart" title="{{af.set_from_tip}}">⇤</button>
+        <span>{{af.trim_to}}</span><input type="number" id="tEnd" min="0" step="1"><button type="button" id="bTEnd" title="{{af.set_to_tip}}">⇥</button>
+        <span>{{af.clip_speed}}</span><input type="number" id="tSpeed" min="0.05" max="20" step="0.05"><span class="note">×</span>
+        <span>{{af.out_name}}</span><input type="text" id="tName"><span></span>
+      </div>
+      <div class="row"><label title="{{af.mirror_tip}}"><input type="checkbox" id="tMirror"> {{af.mirror}}</label><label title="{{af.as_loop_tip}}"><input type="checkbox" id="tLoop"> {{af.as_loop}}</label></div>
+      <div class="note" id="tInfo"></div>
     </div>
     <div class="box">
       <div class="row">
@@ -218,8 +265,9 @@ const overlay = new THREE.Group(); scene.add(overlay);   // joints, sticks, IK h
 let g, rig, clips, clip = null, F = 1, frame = 0, playing = false, speed = 1, A = 0, B = 0, acc = 0;
 let model, ghost, objOf = [], ghostOf = [], H = 1, floorY = 0;
 const FIX = {};    // clip -> layers (in memory, edited here)
-const SAVED = {};  // clip -> JSON of what the server has
-const BAKED = {};  // clip -> JSON of the layers last baked
+const TIME = {};   // clip -> its time: {start, end, speed, mirror, loop, name} ({} = as it is)
+const SAVED = {};  // clip -> JSON of what the server has (layers + time)
+const BAKED = {};  // clip -> JSON of the layers + time last baked
 // layers compared as the server keeps them (keys sorted, frames whole, numbers to 6 places, «on» said)
 const canonVal = (k, v) => (['a', 'b', 'ein', 'eout', 'key'].includes(k) ? Math.round(v) : typeof v === 'number' ? +v.toFixed(6)
   : Array.isArray(v) ? v.map((x) => (typeof x === 'number' ? +x.toFixed(6) : x)) : v);
@@ -227,8 +275,16 @@ const canon = (ls) => JSON.stringify((ls || []).map((L) => {
   const o = { ...L, on: L.on !== false };
   return Object.fromEntries(Object.keys(o).sort().map((k) => [k, canonVal(k, o[k])]));
 }));
-for (const c of D.clips) { FIX[c.name] = JSON.parse(JSON.stringify((D.fix || {})[c.name] || [])); SAVED[c.name] = canon(FIX[c.name]);
-  BAKED[c.name] = (D.baked || {})[c.name] ? canon(D.baked[c.name]) : null; }
+const canonTime = (t) => JSON.stringify(Object.fromEntries(Object.entries(t || {}).filter(([, v]) => v !== undefined && v !== '' && v !== false)
+  .filter(([k, v]) => !(k === 'speed' && Math.abs(v - 1) < 1e-6)).sort(([a], [b]) => (a < b ? -1 : 1))));
+const stateOf = (k) => canon(FIX[k]) + '|' + canonTime(TIME[k]);
+for (const c of D.clips) {
+  FIX[c.name] = JSON.parse(JSON.stringify((D.fix || {})[c.name] || [])); TIME[c.name] = { ...((D.time || {})[c.name] || {}) };
+  SAVED[c.name] = stateOf(c.name);
+  BAKED[c.name] = (D.baked || {})[c.name] ? canon(D.baked[c.name]) + '|' + canonTime((D.baked_time || {})[c.name]) : null;
+}
+const tm = () => TIME[clip.name];
+const trim = () => C.timeOf(clip, tm());
 const layers = () => FIX[clip.name];
 let sel = { bone: -1, limb: null, layer: null };
 let gizMode = 'rotate';
@@ -241,6 +297,8 @@ async function load() {
   g = C.readGLB(buf);
   rig = new C.Rig(g.json);
   clips = C.readClips(g);
+  rig.skin = new C.Skin(g, rig);
+  rig.fist = D.fist || null;
   H = rig.height;
   const gltf = await new Promise((res, rej) => new GLTFLoader().parse(buf.slice(0), '', res, rej));
   model = gltf.scene;
@@ -258,7 +316,7 @@ async function load() {
   ghost.traverse((o) => { if (o.isMesh) { o.material = gmat; o.renderOrder = 2; o.frustumCulled = false; } });
   scene.add(ghost);
   // the floor: where the soles are at rest (the skin's lowest point in its bind pose)
-  floorY = restFloor();
+  floorY = rig.skin.ok ? rig.skin.floor : restFloor();
   frameView('front');
   ground.position.y = grid.position.y = floorY;
   const u = H / 1.8; ground.scale.setScalar(u); grid.scale.setScalar(u);
@@ -304,7 +362,8 @@ function footVerts() {
     feet.push({ mesh: o, idx: pick.filter((_, k) => k % step === 0) });
   });
 }
-function lowestFoot() {   // the lowest point of the feet now (world y)
+function lowestFoot() {   // the lowest point of the feet now (world y): the core's skin (as the bake measures), else three's
+  if (rig.skin && rig.skin.ok && lastW) return Math.min(rig.skin.lowest(lastW, 'L'), rig.skin.lowest(lastW, 'R'));
   let lo = Infinity; const v = new THREE.Vector3();
   for (const f of feet) for (const i of f.idx) { f.mesh.getVertexPosition(i, v); v.applyMatrix4(f.mesh.matrixWorld); if (v.y < lo) lo = v.y; }
   return lo;
@@ -320,7 +379,8 @@ function putPose(objs, P) {
 function show() {   // the current frame: the model with the layers, the ghost without, the markers, the check
   if (!clip) return;
   basePose = C.pose(rig, clip, frame);
-  lastPose = C.applyLayers(rig, C.pose(rig, clip, frame), frame, layers());
+  lastPose = C.evaluate(rig, clip, frame, layers());
+  if (tm().mirror) { lastPose = C.mirrorPose(rig, lastPose); basePose = C.mirrorPose(rig, basePose); }
   lastW = rig.world(lastPose);
   putPose(objOf, lastPose);
   ghost.visible = $('cGhost').checked && layers().some((L) => C.weight(L, frame) > 0);
@@ -331,7 +391,7 @@ function show() {   // the current frame: the model with the layers, the ghost w
   checkNow();
   $('iFrame').value = Math.round(frame);
   $('tFrame').textContent = `/ ${F - 1} · ${num(frame / clip.fps, 2)} ${T('af.sec')}`;
-  $('badge').textContent = `${clip.name} · ${T('af.frame')} ${Math.round(frame)}`;
+  $('badge').textContent = `${clip.name} · ${T('af.frame')} ${Math.round(frame)}` + (tm().mirror ? ' · ' + T('af.mirrored') : '');
   drawTl();
 }
 
@@ -370,7 +430,7 @@ function placeMarkers() {
   const W = lastW, pts = [];
   const shown = new Set(marks.filter((m) => m.visible).map((m) => m.userData.joint));
   const busy = new Map();   // joint -> the colour of a layer touching it now
-  layers().forEach((L, k) => { if (C.weight(L, frame) > 0) for (const i of C.touched(rig, L)) busy.set(i, L.color || COLORS[k % COLORS.length]); });
+  layers().forEach((L, k) => { if (L.kind !== 'seam' && C.weight(L, frame) > 0) for (const i of C.touched(rig, L)) busy.set(i, L.color || COLORS[k % COLORS.length]); });
   const badJ = new Set(); for (const j of C.joints(rig, W)) if (j.bad.length) { const c = rig.limbs[j.limb]; badJ.add(c.lower); badJ.add(c.end); }
   const px = (p, k) => Math.min(camera.position.distanceTo(p) * k, 0.03 * H);   // (the same size on screen, near or far)
   for (const m of marks) {
@@ -411,7 +471,8 @@ function pickLimb(k) {
 function pickLayer(id) {
   const L = layers().find((x) => x.id === id); if (!L) return;
   if (L.kind === 'bone') sel = { bone: rig.byName.get(L.bone) ?? -1, limb: null, layer: id };
-  else sel = { bone: -1, limb: L.limb, layer: id };
+  else if (L.limb) sel = { bone: -1, limb: L.limb, layer: id };
+  else sel = { bone: -1, limb: null, layer: id };
   if (C.weight(L, frame) <= 0) frame = Math.min(F - 1, Math.max(0, L.a));   // (to where it acts)
   selUi(); show();
 }
@@ -421,8 +482,9 @@ function selUi() {
   $('gizMode').hidden = !(s.bone >= 0 && isRoot(s.bone));
   if (!(s.bone >= 0 && isRoot(s.bone))) gizMode = 'rotate';
   $('gizMode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.m === gizMode));
-  $('selInfo').textContent = s.bone >= 0 ? T('af.sel_bone', boneLabel(s.bone)) : s.limb ? T('af.sel_limb', limbLabel(s.limb)) : T('af.pick_note');
-  if (s.bone >= 0) { tc.setMode(gizMode); tc.setSpace(gizMode === 'translate' ? 'world' : spaceSel); tc.attach(proxy); }
+  $('selInfo').textContent = clip && tm().mirror ? T('af.mirror_no_edit') : s.bone >= 0 ? T('af.sel_bone', boneLabel(s.bone)) : s.limb ? T('af.sel_limb', limbLabel(s.limb)) : T('af.pick_note');
+  if (clip && tm().mirror) tc.detach();
+  else if (s.bone >= 0) { tc.setMode(gizMode); tc.setSpace(gizMode === 'translate' ? 'world' : spaceSel); tc.attach(proxy); }
   else if (s.limb) { tc.setMode('translate'); tc.setSpace('world'); tc.attach(proxy); }
   else tc.detach();
   layersUi(); propsUi();
@@ -505,7 +567,7 @@ function layersUi() {
     cb.addEventListener('change', () => { histPush(); L.on = cb.checked; changed(); show(); });
     const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = L.color || COLORS[k % COLORS.length];
     const nm = document.createElement('span'); nm.className = 'nm';
-    nm.textContent = L.kind === 'bone' ? `${L.pos && V.len(L.pos) > 0 ? '⤧' : '⟳'} ${L.bone.replace(/^.*:/, '')}` : `⌖ IK ${limbLabel(L.limb)}`;
+    nm.textContent = layerName(L);
     nm.title = nm.textContent;
     const rg = document.createElement('span'); rg.className = 'rg';
     rg.textContent = L.a <= 0 && L.b >= F - 1 && !L.ein && !L.eout ? T('af.whole_short') : `${L.a}–${L.b}`;
@@ -519,6 +581,16 @@ function layersUi() {
   $('layNote').hidden = ls.length > 0;
   clipOptions();
 }
+function layerName(L) {
+  if (L.kind === 'bone') return `${L.pos && V.len(L.pos) > 0 ? '⤧' : '⟳'} ${L.bone.replace(/^.*:/, '')}`;
+  if (L.kind === 'ik') return `⌖ IK ${limbLabel(L.limb)}`;
+  if (L.kind === 'lock') return `⚓ ${T('af.k_lock')}: ${limbLabel(L.limb)}`;
+  if (L.kind === 'floor') return `▁ ${T('af.k_floor')}: ${limbLabel(L.limb)}`;
+  if (L.kind === 'grip') return `🔗 ${limbLabel(L.limb)} → ${(L.to || '').replace(/^.*:/, '')}`;
+  if (L.kind === 'fingers') return `✋ ${T('af.k_fingers')} ${T(L.side === 'R' ? 'af.right' : 'af.left')}: ${T('af.pose_' + (L.pose || 'fist'))}`;
+  if (L.kind === 'seam') return `⟲ ${T('af.k_seam')}`;
+  return L.kind;
+}
 function delLayer(id) {
   const ls = layers(), k = ls.findIndex((L) => L.id === id); if (k < 0) return;
   histPush(); ls.splice(k, 1); if (sel.layer === id) sel.layer = null; changed(); selUi(); show();
@@ -527,14 +599,30 @@ const curLayer = () => layers().find((L) => L.id === sel.layer) || null;
 function propsUi() {
   const L = curLayer();
   $('props').hidden = !L; if (!L) return;
-  $('pTitle').textContent = L.kind === 'bone' ? boneLabel(rig.byName.get(L.bone) ?? 0) : 'IK ' + limbLabel(L.limb);
+  $('pTitle').textContent = L.kind === 'bone' ? boneLabel(rig.byName.get(L.bone) ?? 0) : L.kind === 'ik' ? 'IK ' + limbLabel(L.limb) : layerName(L);
   $('pA').value = L.a; $('pB').value = L.b; $('pEin').value = L.ein || 0; $('pEout').value = L.eout || 0;
   $('pA').max = $('pB').max = F - 1;
   $('pBone').hidden = L.kind !== 'bone'; $('pIk').hidden = L.kind !== 'ik';
+  $('pRefBox').hidden = !(L.kind === 'lock' || L.kind === 'grip'); $('pLock').hidden = L.kind !== 'lock'; $('pFloor').hidden = L.kind !== 'floor';
+  $('pGrip').hidden = L.kind !== 'grip'; $('pFing').hidden = L.kind !== 'fingers';
+  $('pNote').textContent = L.kind === 'seam' ? T('af.seam_note', L.from ?? 0, L.b) : L.kind === 'floor' ? T('af.floor_note') : L.kind === 'lock' ? T('af.lock_note')
+    : L.kind === 'grip' ? T('af.grip_note') : L.kind === 'fingers' ? T(rig.fist && Object.keys(rig.fist).some((k) => k.endsWith('_' + (L.side || 'L'))) ? 'af.fist_own' : 'af.fist_plain') : '';
+  if (L.kind === 'lock' || L.kind === 'grip') { $('pRef').value = L.ref ?? L.a; $('pRef').max = F - 1; }
+  if (L.kind === 'lock') {
+    $('pTurn').checked = L.turn !== false; const v = L.vel || [0, 0, 0], sp = Math.hypot(v[0], v[2]);
+    $('pVel').checked = sp > 1e-9; $('pVelV').textContent = sp > 1e-9 ? T('af.vel_v', num(sp / H * 100 * clip.fps, 1)) : '';
+  }
+  if (L.kind === 'floor') { $('pBand').value = ((L.band || 0) * 100).toFixed(1); $('pBandV').textContent = `${num((L.band || 0) * 100, 1)}%`; }
+  if (L.kind === 'grip') {
+    const opts = [...rig.joints].filter((j) => !FINGER.test(rig.names[j]) && !FACE.test(rig.names[j])).map((j) => rig.names[j]);
+    $('pTo').innerHTML = ''; for (const n of opts) { const o = document.createElement('option'); o.value = n; o.textContent = n.replace(/^.*:/, ''); $('pTo').appendChild(o); }
+    $('pTo').value = L.to;
+  }
+  if (L.kind === 'fingers') { $('pSide').value = L.side || 'L'; $('pPose').value = L.pose || 'fist'; $('pAmount').value = Math.round((L.amount ?? 1) * 100); $('pAmountV').textContent = `${Math.round((L.amount ?? 1) * 100)}%`; }
   if (L.kind === 'bone') {
     const ang = L.rot ? Q.angle(L.rot) * 180 / Math.PI : 0, sh = L.pos ? V.len(L.pos) / H * 100 : 0;
     $('pBoneInfo').textContent = T('af.bone_info', num(ang, 1)) + (sh > 0 ? ' · ' + T('af.shift_info', num(sh, 1)) : '');
-  } else {
+  } else if (L.kind === 'ik') {
     $('pSpace').value = L.space || 'body'; $('pTwist').value = L.twist || 0; $('pTwistV').textContent = `${Math.round(L.twist || 0)}°`;
     $('pKeep').checked = L.keep !== false;
     $('pTwistL').textContent = T(L.limb.startsWith('hand') ? 'af.twist_elbow' : 'af.twist_knee');
@@ -563,6 +651,36 @@ $('pTwist').addEventListener('input', (e) => { const L = curLayer(); if (!L) ret
 $('pTwist').addEventListener('change', () => { twistHist = false; changed(); });
 $('pKeep').addEventListener('change', (e) => setProp((L) => { L.keep = e.target.checked; }));
 $('bDel').addEventListener('click', () => { if (sel.layer) delLayer(sel.layer); });
+$('pRef').addEventListener('change', (e) => setProp((L) => { L.ref = Math.max(0, Math.min(F - 1, Math.round(+e.target.value))); }));
+$('bSetRef').addEventListener('click', () => setProp((L) => { L.ref = Math.round(frame); }));
+$('pTurn').addEventListener('change', (e) => setProp((L) => { L.turn = e.target.checked; }));
+$('pVel').addEventListener('change', (e) => setProp((L) => { L.vel = e.target.checked ? C.groundVel(rig, clip, layers().slice(0, layers().indexOf(L)), L.limb.slice(-1)) : [0, 0, 0]; }));
+$('pBand').addEventListener('change', (e) => setProp((L) => { L.band = +e.target.value / 100; }));
+$('pTo').addEventListener('change', (e) => setProp((L) => { L.to = e.target.value; }));
+$('pSide').addEventListener('change', (e) => setProp((L) => { L.side = e.target.value; }));
+$('pPose').addEventListener('change', (e) => setProp((L) => { L.pose = e.target.value; }));
+let amountHist = false;
+$('pAmount').addEventListener('input', (e) => { const L = curLayer(); if (!L) return; if (!amountHist) { histPush(); amountHist = true; }
+  L.amount = +e.target.value / 100; $('pAmountV').textContent = `${e.target.value}%`; show(); });
+$('pAmount').addEventListener('change', () => { amountHist = false; changed(); });
+// a layer of a new kind: «the foot stands» round this frame, «press to the floor» / «the hand holds» / fingers over the
+// clip, the loop's seam on its last frames
+$('sAdd').addEventListener('change', addUi);
+function addUi() { $('sAddSide').hidden = $('sAdd').value === 'seam'; }
+$('bAdd').addEventListener('click', () => {
+  const kind = $('sAdd').value, s = $('sAddSide').value, f = Math.round(frame), ls = layers(), t = trim();
+  const L = { id: 'l' + Math.random().toString(36).slice(2, 8), kind, on: true, a: 0, b: F - 1, ein: 0, eout: 0, key: f, color: COLORS[ls.length % COLORS.length] };
+  if (kind === 'lock') Object.assign(L, { limb: 'foot_' + s, ref: f, a: Math.max(0, f - 4), b: Math.min(F - 1, f + 4), ein: 2, eout: 2, turn: true,
+    vel: C.groundVel(rig, clip, ls, s) });
+  else if (kind === 'floor') Object.assign(L, { limb: 'foot_' + s, band: 0 });
+  else if (kind === 'grip') Object.assign(L, { limb: 'hand_' + s, to: rig.names[rig.sem['hand_' + (s === 'L' ? 'R' : 'L')]], ref: f });
+  else if (kind === 'fingers') Object.assign(L, { side: s, pose: 'fist', amount: 1 });
+  else if (kind === 'seam') Object.assign(L, { from: t.start, a: t.end, b: t.end, ein: Math.max(3, Math.min(12, Math.round((t.end - t.start) / 4))), eout: 0, key: t.end });
+  if (L.limb && !rig.limbs[L.limb]) { status(T('af.no_limb'), true); return; }
+  if (kind === 'lock') { const v = L.vel, sp = Math.hypot(v[0], v[2]); if (sp < 0.003 * H) L.vel = [0, 0, 0]; }
+  histPush(); FIX[clip.name] = C.addLayers(ls, [L]); sel = { bone: -1, limb: L.limb || null, layer: L.id };
+  changed(); selUi(); show();
+});
 
 // ---------------------------------------------------------------- the check: joints and feet, this frame and the whole clip
 function checkNow() {
@@ -581,15 +699,9 @@ function checkNow() {
 }
 let scanTimer = 0;
 function scanLater() { clearTimeout(scanTimer); scanTimer = setTimeout(scanClip, 220); }
-function scanFrames(ls) {   // per frame: joints out of range, how deep the feet are under the floor
-  const bad = new Array(F), under = new Float32Array(F);
-  for (let f = 0; f < F; f++) {
-    const P = C.applyLayers(rig, C.pose(rig, clip, f), f, ls), W = rig.world(P);
-    bad[f] = C.joints(rig, W).some((j) => j.bad.length);
-    putPose(objOf, P); model.updateMatrixWorld(true);
-    under[f] = Math.max(0, floorY - lowestFoot());
-  }
-  return { bad, under };
+function scanFrames(ls) {   // per frame: joints out of range, how deep the feet are under the floor (the core's own check)
+  const r = C.analyze(rig, clip, ls, { body: false });
+  return { bad: r.frames.map((x) => x.bad), under: Float32Array.from(r.frames.map((x) => x.under * H)) };
 }
 function scanClip() {
   if (!clip) return;
@@ -599,6 +711,60 @@ function scanClip() {
   $('chkClip').textContent = T('af.clip_check', cnt(scan.before), cnt(scan), und(scan.before), und(scan));
   show();
 }
+// «Check the clip»: the problems as frame spans, each with «Fix» (its layers added), and «Fix everything»
+let audit = null;
+const loopOf = () => !!(tm().loop || (D.clips.find((x) => x.name === clip.name) || {}).loop);
+function auditRun() {
+  $('auditInfo').textContent = T('af.audit_busy');
+  setTimeout(() => {
+    const t0 = performance.now();
+    audit = C.analyze(rig, clip, layers(), { loop: loopOf(), time: tm() });
+    auditUi(); $('auditInfo').textContent = T('af.audit_done', audit.problems.length, num((performance.now() - t0) / 1000, 1));
+  }, 20);
+}
+function probText(p) {
+  const who = p.limb ? limbLabel(p.limb) : '';
+  const fr = p.a === p.b ? `${p.a}` : `${p.a}–${p.b}`;
+  if (p.type === 'joint') return T('af.p_joint_' + p.kind, who, p.value, fr);
+  return T('af.p_' + p.type, who, num(p.value, p.type === 'seam' ? 0 : 1), fr);
+}
+function auditUi() {
+  const box = $('probs'); box.innerHTML = '';
+  if (!audit) { box.innerHTML = `<div class="note">${T('af.audit_note')}</div>`; $('bFixAll').disabled = true; return; }
+  if (!audit.problems.length) { const d = document.createElement('div'); d.className = 'note'; d.textContent = '✓ ' + T('af.audit_clean'); box.appendChild(d); }
+  for (const p of audit.problems) {
+    const row = document.createElement('div'); row.className = 'prob';
+    const t = document.createElement('span'); t.className = 't'; t.textContent = '⚠ ' + probText(p); t.title = t.textContent;
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = T('af.fix'); b.title = T('af.fix_tip');
+    b.addEventListener('click', (e) => { e.stopPropagation(); fixOne(p); row.classList.add('done'); b.disabled = true; });
+    row.append(t, b); row.addEventListener('click', () => go(p.worst));
+    box.appendChild(row);
+  }
+  $('bFixAll').disabled = !audit.problems.length;
+}
+function fixOne(p) {
+  histPush();
+  const add = C.fixes(rig, clip, layers(), p);
+  add.forEach((L, i) => { L.color = COLORS[(layers().length + i) % COLORS.length]; });
+  FIX[clip.name] = C.addLayers(layers(), add);   // («press to the floor» stays last)
+  if (add[0]) { sel = { bone: -1, limb: add[0].limb || null, layer: add[0].id }; frame = p.worst; }
+  changed(); selUi(); show();
+  status(T('af.fixed_one', probText(p)));
+}
+$('bAudit').addEventListener('click', auditRun);
+$('bFixAll').addEventListener('click', () => {
+  $('auditInfo').textContent = T('af.audit_busy');
+  setTimeout(() => {
+    histPush();
+    const r = C.fixAll(rig, clip, layers(), { loop: loopOf(), time: tm() });
+    const n0 = layers().length;
+    r.layers.slice(n0).forEach((L, i) => { L.color = COLORS[(n0 + i) % COLORS.length]; });
+    FIX[clip.name] = r.layers;
+    audit = { problems: r.left, frames: [] }; auditUi();
+    $('auditInfo').textContent = T('af.fixed_all', r.rounds[0] || 0, r.left.length, r.layers.length - n0);
+    sel.layer = null; changed(); selUi(); show();
+  }, 20);
+});
 $('bNextBad').addEventListener('click', () => {
   for (let k = 1; k <= F; k++) { const f = (Math.round(frame) + k) % F; if (scan.bad[f] || scan.under[f] > 0.006 * H) { frame = f; playing = false; playUi(); show(); return; } }
 });
@@ -618,8 +784,12 @@ function drawTl() {
   const x = tl.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, Hh);
   const fg = css('--fg'), mu = css('--muted'), ln = css('--line'), ac = css('--accent');
   x.font = '10px ui-monospace,Consolas,monospace'; x.textBaseline = 'top';
-  // the play range
+  // the play range; outside the clip's trim shaded
   if ($('cLoop').checked) { x.fillStyle = ac + '22'; x.fillRect(fx(A), 0, fx(B) - fx(A), Hh); }
+  const tr = trim();
+  x.fillStyle = 'rgba(0,0,0,.28)';
+  if (tr.start > 0) x.fillRect(0, 0, fx(tr.start), Hh);
+  if (tr.end < F - 1) x.fillRect(fx(tr.end), 0, W - fx(tr.end), Hh);
   // ruler
   const px = (W - 2 * TLP.pad) / Math.max(1, F - 1), step = [1, 2, 5, 10, 15, 30, 60].find((s) => s * px >= 34) || 60;
   x.strokeStyle = ln; x.fillStyle = mu; x.lineWidth = 1;
@@ -721,8 +891,8 @@ document.querySelectorAll('.views button').forEach((b) => b.addEventListener('cl
 // ---------------------------------------------------------------- clips
 function clipOptions() {
   for (const o of $('sClip').options) {
-    const n = FIX[o.value] ? FIX[o.value].length : 0, baked = BAKED[o.value] && BAKED[o.value] === canon(FIX[o.value]);
-    o.textContent = `${o.value}${n ? `  ✎${n}` : ''}${n && baked ? ' ✓' : ''}`;
+    const n = FIX[o.value] ? FIX[o.value].length : 0, tt = canonTime(TIME[o.value]) !== '{}', baked = BAKED[o.value] && BAKED[o.value] === stateOf(o.value);
+    o.textContent = `${o.value}${n ? `  ✎${n}` : ''}${tt ? ' ⏱' : ''}${(n || tt) && baked ? ' ✓' : ''}`;
   }
 }
 function setClip(name) {
@@ -734,10 +904,34 @@ function setClip(name) {
   undoStack.length = 0; redoStack.length = 0; histUi();
   sel = { bone: sel.bone, limb: sel.limb, layer: null };
   scan = { bad: [], under: [], before: null };
-  selUi(); show(); scanLater(); saveUi();
+  audit = null; auditUi(); $('auditInfo').textContent = '';
+  timeUi(); selUi(); show(); scanLater(); saveUi();
   try { parent.postMessage({ type: 'sf3d-animfix-clip', clip: name }, location.origin); } catch (e) { /* (alone) */ }
 }
 $('sClip').addEventListener('change', (e) => setClip(e.target.value));
+// the clip's time: trim, speed, mirror, as a loop, the baked clip's name
+function timeUi() {
+  const t = tm(), tr = trim();
+  $('tStart').value = tr.start; $('tEnd').value = tr.end; $('tStart').max = $('tEnd').max = F - 1;
+  $('tSpeed').value = tr.speed; $('tMirror').checked = !!t.mirror; $('tLoop').checked = loopOf();
+  $('tName').value = t.name || ''; $('tName').placeholder = clip.name;
+  $('tInfo').textContent = T('af.time_info', tr.frames, num((tr.frames - 1) / clip.fps, 2));
+}
+function setTime(fn) {
+  histPush(); fn(tm());
+  const t = tm(); if (t.start <= 0) delete t.start; if (t.end >= F - 1) delete t.end;
+  if (t.speed && Math.abs(t.speed - 1) < 1e-6) delete t.speed; if (!t.mirror) delete t.mirror; if (!t.loop) delete t.loop; if (!t.name) delete t.name;
+  timeUi(); changed(); selUi(); show();
+}
+$('tStart').addEventListener('change', (e) => setTime((t) => { t.start = Math.max(0, Math.min(trim().end, Math.round(+e.target.value))); }));
+$('tEnd').addEventListener('change', (e) => setTime((t) => { t.end = Math.max(trim().start, Math.min(F - 1, Math.round(+e.target.value))); }));
+$('bTStart').addEventListener('click', () => setTime((t) => { t.start = Math.min(trim().end, Math.round(frame)); }));
+$('bTEnd').addEventListener('click', () => setTime((t) => { t.end = Math.max(trim().start, Math.round(frame)); }));
+$('tSpeed').addEventListener('change', (e) => setTime((t) => { t.speed = Math.max(0.05, Math.min(20, +e.target.value || 1)); }));
+$('tMirror').addEventListener('change', (e) => setTime((t) => { t.mirror = e.target.checked; }));
+$('tLoop').addEventListener('change', (e) => setTime((t) => { t.loop = e.target.checked; }));
+$('tName').addEventListener('change', (e) => setTime((t) => { t.name = e.target.value.trim().replace(/[^0-9A-Za-z_.-]+/g, '_'); }));
+$('bTimeReset').addEventListener('click', () => setTime((t) => { for (const k of Object.keys(t)) delete t[k]; }));
 
 // ---------------------------------------------------------------- undo / redo (the app's own keys and buttons)
 const typing = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|range|button)$/.test(el.type || ''));
@@ -749,21 +943,21 @@ function undoKeys(run) {
   addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.type === 'sf3d-undo') run(!!e.data.redo); });
 }
 const undoStack = [], redoStack = [];
-const snap = () => JSON.stringify({ layers: layers(), sel: sel.layer });
+const snap = () => JSON.stringify({ layers: layers(), time: tm(), sel: sel.layer });
 let pending = null;
 function histPush() { pending = snap(); undoStack.push(pending); if (undoStack.length > UNDO_MAX) undoStack.shift(); redoStack.length = 0; histUi(); }
 function histDrop() { if (undoStack.length && undoStack[undoStack.length - 1] === pending && pending === snap()) undoStack.pop(); histUi(); }
 function histRevert() {   // a click on the gizmo that moved nothing: no new layer, no range stretched
   if (!undoStack.length || undoStack[undoStack.length - 1] !== pending) return;
-  const s = JSON.parse(undoStack.pop()); FIX[clip.name] = s.layers; sel.layer = s.sel; layersUi(); propsUi(); histUi();
+  const s = JSON.parse(undoStack.pop()); FIX[clip.name] = s.layers; TIME[clip.name] = s.time || {}; sel.layer = s.sel; layersUi(); propsUi(); histUi();
 }
 function histStep(back) {
   const from = back ? undoStack : redoStack, to = back ? redoStack : undoStack;
   if (!from.length) return;
   to.push(snap());
   const s = JSON.parse(from.pop());
-  FIX[clip.name] = s.layers; sel.layer = s.sel;
-  changed(true); selUi(); show(); histUi();
+  FIX[clip.name] = s.layers; TIME[clip.name] = s.time || {}; sel.layer = s.sel;
+  timeUi(); changed(true); selUi(); show(); histUi();
 }
 function histUi() { $('bUndo').disabled = !undoStack.length; $('bRedo').disabled = !redoStack.length; }
 undoKeys((r) => histStep(!r));
@@ -783,12 +977,12 @@ addEventListener('keydown', (e) => {
 function changed(fromHist) { layersUi(); propsUi(); saveUi(); scanLater(); if (!fromHist) histUi(); }
 function saveUi() {
   if (!clip) return;
-  const now = canon(layers()), dirty = Object.keys(FIX).some((k) => canon(FIX[k]) !== SAVED[k]);
+  const now = stateOf(clip.name), dirty = Object.keys(FIX).some((k) => stateOf(k) !== SAVED[k]);
   $('bSave').disabled = !dirty;
-  const baked = BAKED[clip.name] !== null && BAKED[clip.name] === now;
-  $('bRevert').disabled = !layers().length && !BAKED[clip.name];
+  const baked = BAKED[clip.name] !== null && BAKED[clip.name] === now, any = layers().length || canonTime(tm()) !== '{}';
+  $('bRevert').disabled = !any && !BAKED[clip.name];
   const s = $('status');
-  if (!s.dataset.sticky) s.textContent = dirty ? T('af.unsaved') : baked ? T('af.baked_state') : layers().length ? T('af.saved_not_baked') : '';
+  if (!s.dataset.sticky) s.textContent = dirty ? T('af.unsaved') : baked ? T('af.baked_state') : any ? T('af.saved_not_baked') : '';
   s.className = 'status';
 }
 function status(text, err) { const s = $('status'); s.textContent = text; s.className = 'status' + (err ? ' err' : ''); s.dataset.sticky = '1'; setTimeout(() => { delete s.dataset.sticky; }, 6000); }
@@ -798,19 +992,20 @@ async function api(path, body) {
   if (!r.ok || j.error) throw new Error(j.error || j.detail || r.statusText);
   return j;
 }
-const dirtyClips = () => Object.fromEntries(Object.keys(FIX).filter((k) => canon(FIX[k]) !== SAVED[k]).map((k) => [k, FIX[k]]));
+const dirtyClips = () => Object.fromEntries(Object.keys(FIX).filter((k) => stateOf(k) !== SAVED[k]).map((k) => [k, FIX[k]]));
+const timesOf = (send) => Object.fromEntries(Object.keys(send).map((k) => [k, TIME[k] || {}]));
 $('bSave').addEventListener('click', async () => {
-  try { const send = dirtyClips(); await api('/save', { clips: send }); for (const k of Object.keys(send)) SAVED[k] = canon(FIX[k]); status(T('af.saved')); saveUi(); }
+  try { const send = dirtyClips(); await api('/save', { clips: send, times: timesOf(send) }); for (const k of Object.keys(send)) SAVED[k] = stateOf(k); status(T('af.saved')); saveUi(); }
   catch (e) { status(T('af.failed', e.message), true); }
 });
 $('bApply').addEventListener('click', async () => {
   $('bApply').disabled = true; status(T('af.baking'));
   try {
     const send = dirtyClips(); send[clip.name] = FIX[clip.name];
-    const j = await api('/apply', { clips: send });
-    for (const k of Object.keys(send)) SAVED[k] = canon(FIX[k]);
-    for (const [k, v] of Object.entries(j.baked || {})) BAKED[k] = canon(v);
-    const me = (j.clips || []).find((c) => c.name === clip.name);
+    const j = await api('/apply', { clips: send, times: timesOf(send) });
+    for (const k of Object.keys(send)) SAVED[k] = stateOf(k);
+    for (const [k, v] of Object.entries(j.baked || {})) BAKED[k] = canon(v) + '|' + canonTime((j.baked_time || {})[k]);
+    const me = (j.clips || []).find((c) => c.source === clip.name);
     status(me ? T('af.baked', (j.clips || []).length, j.file, me.bad_before, me.bad_after) : T('af.baked_none', j.file || ''));
     saveUi(); clipOptions();
   } catch (e) { status(T('af.failed', e.message), true); }
@@ -820,9 +1015,9 @@ $('bRevert').addEventListener('click', async () => {
   if (!confirm(T('af.revert_ask', clip.name))) return;
   try {
     const j = await api('/revert', { clip: clip.name });
-    histPush(); FIX[clip.name] = []; SAVED[clip.name] = canon([]); BAKED[clip.name] = null;
-    for (const [k, v] of Object.entries(j.baked || {})) BAKED[k] = canon(v);
-    sel.layer = null; changed(); selUi(); show(); status(T('af.reverted', clip.name));
+    histPush(); FIX[clip.name] = []; TIME[clip.name] = {}; SAVED[clip.name] = stateOf(clip.name); BAKED[clip.name] = null;
+    for (const [k, v] of Object.entries(j.baked || {})) BAKED[k] = canon(v) + '|' + canonTime((j.baked_time || {})[k]);
+    sel.layer = null; timeUi(); changed(); selUi(); show(); status(T('af.reverted', clip.name));
   } catch (e) { status(T('af.failed', e.message), true); }
 });
 addEventListener('beforeunload', (e) => { if (Object.keys(dirtyClips()).length) { e.preventDefault(); e.returnValue = ''; } });
@@ -833,8 +1028,9 @@ const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
   if (playing && clip) {
-    const lo = $('cLoop').checked ? A : 0, hi = $('cLoop').checked ? B : F - 1;
-    frame += dt * clip.fps * speed;
+    const tr = trim(), lo = $('cLoop').checked ? A : tr.start, hi = $('cLoop').checked ? B : tr.end;
+    if (frame < lo) frame = lo;
+    frame += dt * clip.fps * speed * tr.speed;
     if (frame > hi) frame = hi > lo ? lo + ((frame - lo) % (hi - lo)) : lo;
     show();
   }
@@ -844,6 +1040,7 @@ $('hint').textContent = T('af.hint');
 window.sf3dAnimFix = { get frame() { return frame; }, go, setClip, pickBone: (n) => pickBone(rig.byName.get(n)), pickLimb, layers: () => layers(),
   rig: () => rig, camera, proxy, tc, editFromProxy, layerForEdit, histPush, changed, show, scanClip, frameView, scan: () => scan,
   save: () => $('bSave').click(), apply: () => $('bApply').click(), core: C, clip: () => clip, orbit, sel: () => sel, floor: () => floorY,
+  time: () => tm(), setTime, audit: () => audit, auditRun, fixOne, timeUi,
   where: (n) => {   // a joint (node name) or a limb's end on the page, in CSS pixels (tests click there)
     const i = rig.limbs[n] ? rig.limbs[n].end : rig.byName.get(n); if (i === undefined || !lastW) return null;
     const p = new THREE.Vector3(...lastW.pos[i]).project(camera), r = canvas.getBoundingClientRect();

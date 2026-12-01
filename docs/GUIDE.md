@@ -373,6 +373,29 @@ The same viewer is in «Character → Skeleton → Bones and weights (any skelet
 - **In the Godot fitting room** the baked clips are the block «Fixed clips (Mixamo)» or «(own)».
 - **«Back to the original»** drops every fix of the clip and its baked copy.
 
+![The clip check: the problems found, each with «Fix»; the clip's time](images/en/anim_fix_check.jpg)
+
+- **More layers** (the row under the layer list: kind, side, «+ Layer»):
+  - «Foot stands» — the foot stays where it landed at the chosen frame and is let go smoothly at the edges. Against sliding. The tick «With the ground's travel» is for in-place clips (a treadmill walk), where a planted foot moves back with the ground.
+  - «Press to the floor» — every frame the foot is lifted by exactly as much as it went under the floor (measured on the skin). The slider also puts down a foot hovering just above it.
+  - «Hand holds» — the hand stays on a chosen bone as at the chosen frame: the other hand on a two-handed grip, the draw hand at the cheek, a hand on the hip.
+  - «Fingers» — the character's own fist from its markup («Skeleton → Pose and fist → Remember the fist»; without one, a plain curl), «open», «curl», at 0-100 %.
+  - «Loop seam» — the last frames are led into the first one, so the loop runs without a jump.
+  - «Press to the floor» always stays last: it measures the feet after every other fix.
+- **The clip check** — «Check» searches the whole clip for:
+  - elbows and knees bent the wrong way; hands bent too far or twisted; feet bent too far;
+  - a foot under the floor or sliding (a planted foot creeping; in an in-place clip, against the ground's travel);
+  - an arm inside the body (on the skin);
+  - a jump at the loop's seam.
+
+  Every problem found has a «Fix» button that adds a layer you can adjust later. «Fix everything» fixes them all and checks again, up to three rounds: a joint's fix may, for example, put a foot into the floor.
+- **The clip's time:**
+  - trim «From frame» / «To frame» (the timeline is shaded outside);
+  - speed;
+  - «Mirrored» — left and right swap places (the gizmo is off while shown mirrored);
+  - «Loop»;
+  - the baked clip's name (e.g. PunchLeft from Punch).
+
 ---
 
 ## Requirements
