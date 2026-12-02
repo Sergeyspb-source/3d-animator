@@ -11,6 +11,9 @@
 ##     var eyes := SF3DMagicEyes.apply(model)              # null when the model has no magic eyes
 ##     var eyes := SF3DMagicEyes.apply(model, {"color": Color(1, 0.1, 0.05), "light": false, "phase": 1.3})
 ##     eyes.set_color(Color.GREEN); eyes.set_strength(8.0); eyes.set_lit(false)   # at run time (a spell, a death)
+##     eyes.set_light(1.2, 2.0); eyes.set_halo(0.8); eyes.set_pulse(1.5, 0.5, 0.2)   # the light's energy and reach
+##     (in the eyes' spans), the halo, the pulse (Hz, amount) and flicker
+## Sliders for all of it (a test scene, a debug menu): SF3DMagicEyes.panel(func(): return eyes, environment, texts)
 ## Many skeletons: each gets its own phase (they do not pulse together) through instance uniforms - one material, one
 ## shader for all; the light is off unless asked (lights cost most: keep it for the near ones, eyes.set_lit(...)).
 ## The glow itself is the WorldEnvironment's: SF3DMagicEyes.glow(environment) sets what it needs (glow on, HDR
@@ -233,6 +236,97 @@ func set_color(c: Color) -> void:
 func set_strength(s: float) -> void:
 	cfg["strength"] = s
 	_apply_cfg()
+
+
+## the socket light's energy and reach (in the eyes' spans: the distance between them); on / off is set_lit
+func set_light(energy: float, reach := -1.0) -> void:
+	cfg["light_energy"] = energy
+	if reach > 0.0:
+		cfg["light_range"] = reach
+	_apply_cfg()
+
+
+func set_halo(amount: float) -> void:
+	cfg["halo"] = amount
+	_apply_cfg()
+
+
+## the pulse: speed (times a second), amount (0..1) and the flicker (0..1)
+func set_pulse(speed: float, amount := -1.0, flick := -1.0) -> void:
+	cfg["pulse_speed"] = speed
+	if amount >= 0.0:
+		cfg["pulse"] = amount
+	if flick >= 0.0:
+		cfg["flicker"] = flick
+	_apply_cfg()
+
+
+## everything a panel set, put on (another model shown: a colour variant, the next skeleton)
+func apply_over(over: Dictionary) -> void:
+	for k in over:
+		if k != "lit":
+			cfg[k] = over[k]
+	_apply_cfg()
+	if over.has("lit"):
+		set_lit(bool(over["lit"]))
+
+
+## Sliders for the eyes and the scene's glow: brightness, halo, the light (on, energy, reach), pulse, flicker, the
+## environment's glow. get_eyes: a Callable returning the controller shown now (it may change: a variant); texts: the
+## labels {title, strength, halo, light, light_energy, light_range, pulse_speed, pulse, flicker, glow} (English
+## without). What was moved is kept in the panel's meta "over": put it on a new model with apply_over.
+static func panel(get_eyes: Callable, env: Environment = null, texts := {}) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.name = "MagicEyesPanel"
+	var over := {}
+	box.set_meta("over", over)
+	var t := func(k: String, en: String) -> String: return String(texts.get(k, en))
+	var head := Label.new()
+	head.text = t.call("title", "Magic eyes")
+	box.add_child(head)
+	var eyes0 = get_eyes.call()
+	var c0: Dictionary = eyes0.cfg if eyes0 else {}
+	var slider := func(key: String, label: String, lo: float, hi: float, step: float, val: float, set_fn: Callable) -> void:
+		var l := Label.new()
+		l.text = "%s: %s" % [label, snappedf(val, step)]
+		box.add_child(l)
+		var sl := HSlider.new()
+		sl.name = "mg_" + key
+		sl.min_value = lo
+		sl.max_value = hi
+		sl.step = step
+		sl.value = val
+		sl.custom_minimum_size = Vector2(220, 0)
+		sl.value_changed.connect(func(v):
+			l.text = "%s: %s" % [label, snappedf(v, step)]
+			set_fn.call(v))
+		box.add_child(sl)
+	var on_eyes := func(key: String) -> Callable:
+		return func(v):
+			over[key] = v
+			var e = get_eyes.call()
+			if e:
+				e.cfg[key] = v
+				e._apply_cfg()
+	slider.call("strength", t.call("strength", "Brightness"), 0.5, 16.0, 0.5, float(c0.get("strength", 6.0)), on_eyes.call("strength"))
+	slider.call("halo", t.call("halo", "Halo"), 0.0, 1.5, 0.05, float(c0.get("halo", 0.6)), on_eyes.call("halo"))
+	var lit := CheckBox.new()
+	lit.text = t.call("light", "Light in the socket")
+	lit.button_pressed = eyes0 != null and eyes0.light != null
+	lit.toggled.connect(func(on):
+		over["lit"] = on
+		var e = get_eyes.call()
+		if e:
+			e.set_lit(on))
+	box.add_child(lit)
+	slider.call("light_energy", t.call("light_energy", "Light energy"), 0.0, 4.0, 0.05, float(c0.get("light_energy", 0.6)), on_eyes.call("light_energy"))
+	slider.call("light_range", t.call("light_range", "Light reach"), 0.3, 5.0, 0.1, float(c0.get("light_range", 1.5)), on_eyes.call("light_range"))
+	slider.call("pulse_speed", t.call("pulse_speed", "Pulse speed"), 0.0, 3.0, 0.05, float(c0.get("pulse_speed", 0.6)), on_eyes.call("pulse_speed"))
+	slider.call("pulse", t.call("pulse", "Pulse amount"), 0.0, 1.0, 0.05, float(c0.get("pulse", 0.25)), on_eyes.call("pulse"))
+	slider.call("flicker", t.call("flicker", "Flicker"), 0.0, 1.0, 0.05, float(c0.get("flicker", 0.1)), on_eyes.call("flicker"))
+	if env:
+		slider.call("glow", t.call("glow", "Scene glow"), 0.0, 2.0, 0.05, env.glow_intensity, func(v): env.glow_intensity = v)
+	return box
 
 
 ## the small light in the sockets: one for both eyes, on the eyes' bone, no shadow

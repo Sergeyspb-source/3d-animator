@@ -168,7 +168,7 @@
         <div style="margin-top:6px">{{sv.mg_colour}}</div>
         <div class="row" id="mgPresets"></div>
         <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:4px">{{sv.mg_own}}<input type="color" id="mgColor" style="width:56px;height:24px;padding:0;border:1px solid var(--line);background:none"></label>
-        <label class="small" style="display:block;margin-top:4px">{{sv.mg_strength}}<input type="range" id="mgStrength" min="1" max="16" step="0.5"></label>
+        <label class="small" style="display:block;margin-top:4px">{{sv.mg_strength}}<input type="range" id="mgStrength" min="0.5" max="16" step="0.5"></label>
         <label class="small" style="display:block">{{sv.mg_halo}}<input type="range" id="mgHalo" min="0" max="1" step="0.05"></label>
         <label class="small" style="display:block;margin-top:2px">{{sv.mg_pupil}}
           <select id="mgPupil"><option value="none">{{sv.mg_pupil_none}}</option><option value="slit">{{sv.pupil_slit}}</option><option value="round">{{sv.pupil_round}}</option></select></label>
@@ -181,7 +181,8 @@
         <label class="small" style="display:block">{{sv.mg_pulse}}<input type="range" id="mgPulse" min="0" max="1" step="0.05"></label>
         <label class="small" style="display:block">{{sv.mg_flicker}}<input type="range" id="mgFlicker" min="0" max="1" step="0.05"></label>
         <label class="chk small" style="margin-top:4px" title="{{sv.mg_light_tip}}"><input type="checkbox" id="mgLight"> {{sv.mg_light}}</label>
-        <label class="small" style="display:block">{{sv.mg_light_energy}}<input type="range" id="mgLightEnergy" min="0.1" max="3" step="0.1"></label>
+        <label class="small" style="display:block">{{sv.mg_light_energy}}<input type="range" id="mgLightEnergy" min="0" max="4" step="0.05"></label>
+        <label class="small" style="display:block">{{sv.mg_light_range}}<input type="range" id="mgLightRange" min="0.3" max="5" step="0.1"></label>
         <label class="chk small" style="margin-top:4px"><input type="checkbox" id="mgDark"> {{sv.mg_dark}}</label>
       </div>
       <div id="eyeNormal">
@@ -1759,16 +1760,16 @@ function magicUi() {
   if ($('slitBtns')) $('slitBtns').hidden = !slitOn();
   $('mgColor').value = hex(mg.color); $('mgStrength').value = mg.strength; $('mgHalo').value = mg.halo; $('mgPupil').value = mg.pupil;
   $('mgPupilSize').value = mg.pupil_size; $('mgCut').value = mg.cut; $('mgDepth').value = mg.depth; $('mgPulseSpeed').value = mg.pulse_speed;
-  $('mgPulse').value = mg.pulse; $('mgFlicker').value = mg.flicker; $('mgLight').checked = !!mg.light; $('mgLightEnergy').value = mg.light_energy;
+  $('mgPulse').value = mg.pulse; $('mgFlicker').value = mg.flicker; $('mgLight').checked = !!mg.light; $('mgLightEnergy').value = mg.light_energy; $('mgLightRange').value = mg.light_range;
 }
 function magicRead() {
   mg = { ...mg, color: unhex($('mgColor').value), strength: +$('mgStrength').value, halo: +$('mgHalo').value, pupil: $('mgPupil').value,
     pupil_size: +$('mgPupilSize').value, cut: $('mgCut').value, depth: +$('mgDepth').value, pulse_speed: +$('mgPulseSpeed').value,
-    pulse: +$('mgPulse').value, flicker: +$('mgFlicker').value, light: $('mgLight').checked, light_energy: +$('mgLightEnergy').value };
+    pulse: +$('mgPulse').value, flicker: +$('mgFlicker').value, light: $('mgLight').checked, light_energy: +$('mgLightEnergy').value, light_range: +$('mgLightRange').value };
   magicTexture();
 }
 document.querySelectorAll('#eyeKind button').forEach((b) => b.onclick = () => { eyeKind = b.dataset.k; magicUi(); magicDark(); eyeLater(); });
-['mgColor', 'mgStrength', 'mgHalo', 'mgPupil', 'mgPupilSize', 'mgPulseSpeed', 'mgPulse', 'mgFlicker', 'mgLight', 'mgLightEnergy'].forEach((id) => {
+['mgColor', 'mgStrength', 'mgHalo', 'mgPupil', 'mgPupilSize', 'mgPulseSpeed', 'mgPulse', 'mgFlicker', 'mgLight', 'mgLightEnergy', 'mgLightRange'].forEach((id) => {
   $(id).oninput = () => { magicRead(); if (id === 'mgHalo' || id === 'mgLight') eyeLater(); }; });
 ['mgCut', 'mgDepth'].forEach((id) => { $(id).oninput = () => { magicRead(); eyeLater(); }; });
 $('mgDark').onchange = magicDark;

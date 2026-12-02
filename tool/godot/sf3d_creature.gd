@@ -32,6 +32,7 @@ var _box := AABB()
 var _h := 1.0
 var _env: Environment
 var _magic: Node   # the magic eyes' controller (sf3d_magic_eyes.gd), when the creature has them
+var _mg_panel: Control   # its sliders (brightness, light, halo, pulse, the scene's glow)
 
 
 func _ready() -> void:
@@ -92,6 +93,8 @@ func _load(scene: PackedScene) -> void:   # the model (the base or a variant) in
 	_magic = load("res://sf3d_magic_eyes.gd").apply(_model) if ResourceLoader.exists("res://sf3d_magic_eyes.gd") else null
 	if _magic and _env:
 		_magic.glow(_env)
+	if _magic and _mg_panel:   # (another variant shown: the panel's settings on it)
+		_magic.apply_over(_mg_panel.get_meta("over"))
 	var found := _model.find_children("*", "AnimationPlayer", true, false)
 	_player = found[0] if found.size() > 0 else null
 	var sks := _model.find_children("*", "Skeleton3D", true, false)
@@ -266,7 +269,7 @@ func _ui() -> void:
 	t.text = "{{js:gd.creature_clips}}"
 	v.add_child(t)
 	_list = ItemList.new()
-	_list.custom_minimum_size = Vector2(240, 420)
+	_list.custom_minimum_size = Vector2(240, 420 if not _magic else 200)   # (room for the magic eyes' sliders)
 	v.add_child(_list)
 	if _player:
 		for n in _player.get_animation_list():
@@ -288,6 +291,11 @@ func _ui() -> void:
 	_speed.value = 1.0
 	_speed.value_changed.connect(func(x): if _player: _player.speed_scale = x)
 	v.add_child(_speed)
+	if _magic:
+		_mg_panel = load("res://sf3d_magic_eyes.gd").panel(func(): return _magic, _env, {"title": "{{js:gd.mg_title}}", "strength": "{{js:gd.mg_strength}}", "halo": "{{js:gd.mg_halo}}", "light": "{{js:gd.mg_light}}",
+		"light_energy": "{{js:gd.mg_light_energy}}", "light_range": "{{js:gd.mg_light_range}}", "pulse_speed": "{{js:gd.mg_pulse_speed}}",
+		"pulse": "{{js:gd.mg_pulse}}", "flicker": "{{js:gd.mg_flicker}}", "glow": "{{js:gd.mg_glow}}"})
+		v.add_child(_mg_panel)
 	var gl := Label.new()
 	gl.text = "{{js:gd.creature_ground}}"
 	v.add_child(gl)

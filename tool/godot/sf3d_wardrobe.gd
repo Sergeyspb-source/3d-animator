@@ -663,6 +663,10 @@ func _ui() -> void:
 	speed.value = 1.0
 	speed.value_changed.connect(func(v): if _player: _player.speed_scale = v)
 	box.add_child(speed)
+	if _magic:   # the magic eyes' brightness, light, halo, pulse and the scene's glow, live
+		box.add_child(MagicEyes.panel(func(): return _magic, _env, {"title": "{{js:gd.mg_title}}", "strength": "{{js:gd.mg_strength}}", "halo": "{{js:gd.mg_halo}}", "light": "{{js:gd.mg_light}}",
+		"light_energy": "{{js:gd.mg_light_energy}}", "light_range": "{{js:gd.mg_light_range}}", "pulse_speed": "{{js:gd.mg_pulse_speed}}",
+		"pulse": "{{js:gd.mg_pulse}}", "flicker": "{{js:gd.mg_flicker}}", "glow": "{{js:gd.mg_glow}}"}))
 	if not _faces.is_empty():   # the face lines: picked = said (the sound with it), ▶ again
 		box.add_child(_label("{{js:gd.face_lines}}"))
 		var lines := OptionButton.new()

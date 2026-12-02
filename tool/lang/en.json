@@ -4425,5 +4425,16 @@
  "sv.mg_slit_tip": "For a helmet without sockets: click the visor - a long outline of 8 points goes on the middle; move the points (mirrored), «+ point» / «− point» for a T shape. Inside: the cut, one dark cup and two spheres",
  "sv.mg_slit_add": "+ point",
  "sv.mg_slit_del": "− point",
- "sv.slit_pt": "Slit"
+ "sv.slit_pt": "Slit",
+ "sv.mg_light_range": "Light reach (in the distances between the eyes)",
+ "gd.mg_title": "Magic eyes",
+ "gd.mg_strength": "Brightness",
+ "gd.mg_halo": "Halo",
+ "gd.mg_light": "Light in the socket",
+ "gd.mg_light_energy": "Light energy",
+ "gd.mg_light_range": "Light reach",
+ "gd.mg_pulse_speed": "Pulse speed",
+ "gd.mg_pulse": "Pulse amount",
+ "gd.mg_flicker": "Flicker",
+ "gd.mg_glow": "Scene glow"
 }
