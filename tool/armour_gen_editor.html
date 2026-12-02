@@ -7021,6 +7021,152 @@ function beard(p) {
   if (st !== 'stubble' && L > MM(3) && p.beard_n > 0) beardMass(p, S, { acc, O, E, NK, d, u, mx, mw, yM, yC, lipUp, L, st, H, halfEye: F.halfAt(E.y), mc: mc || new V3(mx, yM, O.z) });
   return [{ side: 'C', acc, R: .02 * H, mask: st === 'stubble' ? new Set() : S0.keys }];   // (stubble: see-through - the skin under it stays)
 }
+// ---- a plate cuirass cut by a pattern (2026-12-02, the user's sketch: «cut the arms off at the shoulders, the head with
+// the neck, all below the waist; what is left is unwrapped, the armour drawn on it, wrapped back out off the body, its
+// thickness and edges added»): the torso's own skin cut along an outline drawn in its own chart - the way round the body
+// from the front (a) and the height along the torso (t): the front and the back halves apart at the sides, the neckline a
+// U, the back's top at the shoulder blades, each armhole an ellipse round the arm's root (its edge where the arm begins,
+// steep - not a column's slope), the bottom with a point; each point of it then put out on the round shell (roundGrid, as
+// the ring's) at its own height and way round - one piece each, its edges where they are drawn. Thickness along its
+// normals, a rolled rim round its edges, straps over the shoulders lying on the shirt, buckled straps at the sides.
+// Weights: the skin's under each point, held to the chest's bone by «rigidity» and smoothed over the plate (it moves as the
+// body does, coarsely - it does not bend with each muscle: the user's)
+function cuirassPattern(p, P0, fam, mid) {
+  const { limb, arms } = limbOf('cuirass', 'C'), H = HEIGHT, D = D_, L = limb.len;
+  const NJ = joint('neck'); if (!NJ || !PB.spine1) return [];
+  const sides = ['L', 'R'].filter((s) => joint('arm_' + s));
+  const tPit = Math.min(...sides.map((s) => torsoT(joint('arm_' + s)))) - .12, tArm = sides.reduce((z, s) => z + torsoT(joint('arm_' + s)), 0) / sides.length;
+  const tNeck = torsoT(NJ), tLow = p.t0 - p.point - .04;
+  const rel = (a) => ((a - mid + Math.PI) % TAU + TAU) % TAU - Math.PI;
+  const chart = (v) => { const d = v.clone().sub(limb.a), t = d.dot(limb.u) / L; d.addScaledVector(limb.u, -t * L); return [t, limb.angOf(d.normalize()), d.length()]; };
+  // the round shell: the torso's profile from below the bottom up to the neck's foot (the arms not in it), its rows convex,
+  // symmetric, smoothed round and along - the ring's shape, carried on up
+  const tTopRow = Math.min(tNeck - .02, tArm + .12);
+  const P = profile('cuirass_pattern', limb, tLow, tTopRow, { foreign: P0.foreign, arms, over: 1.15 });
+  P.shell(p.gap, p.relief);
+  const kR = 1 - Math.min(1, p.relief / .3), base = cuirassShape(P, p.waist, p.gap, tPit, false), round = roundGrid(base, mid, 8, 8);
+  const G = base.map((row, i) => row.map((x, j) => x + (round[i][j] - x) * kR));
+  const ridge = (a) => p.ridge * .1 * P.R * Math.max(0, 1 - Math.abs(rel(a)) / D(9));
+  const rAt = (t, a) => P.at(G, Math.max(tLow, Math.min(tTopRow, t)), a) + ridge(a);
+  // the outline in the chart (metres; >= 0 kept): its pieces' own
+  const R0 = P.R, seam = D(2), aNeck = D(30), wa = D(20 + .3 * p.armhole), hb = Math.max(.08, tArm - (tPit - .03));
+  const tTab = tNeck - .09, neckF = 1.3 * p.neckline + .06, backF = .4 * p.neckline + .05;   // (the back's top at the shoulder blades, a shallow curve)
+  const cutF = (v) => {
+    const [t, ang] = chart(v), a = rel(ang), x = Math.abs(a), fr = x < Math.PI / 2, ac = fr ? x : Math.PI - x;   // (ac: from its own half's middle)
+    const U = Math.max(0, 1 - (ac / aNeck) ** 2), top = tTab - (fr ? neckF * U ** .7 : backF * U);
+    const bot = p.t0 - p.point * Math.max(0, 1 - ac / D(55)) * (fr ? 1 : .6);
+    const side = (Math.abs(x - Math.PI / 2) - seam) * R0;
+    const arm = (Math.hypot((x - Math.PI / 2) / wa, (t - tArm) / hb) - 1) * Math.min(wa * R0, hb * L);
+    return Math.min((t - bot) * L, (top - t) * L, side, arm);
+  };
+  const keep = (v, part) => part === 'torso' && cutF(v) > -MM(40);
+  keep.key = 'cuirass_pattern' + [p.t0, p.point, p.neckline, p.armhole].map((x) => Math.round(x * 1000)).join('_');
+  const S0 = bodySkin(new Set(['torso']), keep);
+  if (!S0.tris.length) return [];
+  // each point out on the round shell at its own height and way round
+  const disp = S0.pos.map((v) => { const [t, ang] = chart(v); return limb.axis(t).addScaledVector(limb.out(ang), rAt(t, ang)); });
+  const partOf = () => 'torso';
+  const S = clipSkin(S0, (v) => cutF(v), partOf, null, disp);
+  if (!S.tris.length) return [];
+  // untangled: relaxed over the shell, each time put back on it (where the skin overhangs - under the chest, by the navel -
+  // points of one height and way round met, their triangles folded over: dents across the belly); the outline stays
+  let pos = S.disp;
+  { const nb = pos.map(() => new Set()), ec = new Map();
+    for (const [a, b, c] of S.tris) { nb[a].add(b).add(c); nb[b].add(a).add(c); nb[c].add(a).add(b);
+      for (const [x, y] of [[a, b], [b, c], [c, a]]) { const kk = x < y ? x + ',' + y : y + ',' + x; ec.set(kk, (ec.get(kk) || 0) + 1); } }
+    const rimV = new Uint8Array(pos.length); for (const [kk, c] of ec) if (c === 1) for (const x of kk.split(',')) rimV[+x] = 1;
+    for (let it = 0; it < 30; it++) pos = pos.map((P, i) => {
+      if (rimV[i] || !nb[i].size) return P;
+      const m = new V3(); for (const j of nb[i]) m.add(pos[j]); const Q = P.clone().lerp(m.multiplyScalar(1 / nb[i].size), .6), [t, ang] = chart(Q);
+      return limb.axis(t).addScaledVector(limb.out(ang), rAt(t, ang));
+    }); }
+  let nrm = normalsOfMesh(pos, S.tris);
+  nrm = nrm.map((n, i) => { const [t, ang] = chart(pos[i]); return n.dot(limb.out(ang)) < 0 ? n.negate() : n; });   // (out: away from the body's axis)
+  // the weights: the skin's under each point, held to the chest by «rigidity», smoothed over the plate (coarse)
+  const iMain = boneNames.indexOf(PB.spine1.name), wmap = S.w.map(([bi, bw]) => { const m = new Map(); bi.forEach((b, k) => { if (bw[k] > 0) m.set(b, (m.get(b) || 0) + bw[k] * (1 - p.rigidity)); }); m.set(iMain, (m.get(iMain) || 0) + p.rigidity); return m; });
+  { const nb = pos.map(() => new Set()); for (const [a, b, c] of S.tris) { nb[a].add(b).add(c); nb[b].add(a).add(c); nb[c].add(a).add(b); }
+    let cur = wmap;
+    for (let it = 0; it < 12; it++) cur = cur.map((m, i) => { const o = new Map(m); for (const j of nb[i]) for (const [b, w] of cur[j]) o.set(b, (o.get(b) || 0) + w); const s = [...o.values()].reduce((z, x) => z + x, 0) || 1; for (const [b, w] of o) o.set(b, w / s); return o; });
+    wmap.splice(0, wmap.length, ...cur); }
+  const direct = wmap.map((m) => { const top = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4), tot = top.reduce((z, x) => z + x[1], 0) || 1; while (top.length < 4) top.push([iMain, 0]); return [top.map((x) => x[0]), top.map((x) => x[1] / tot)]; });
+  const acc = new Acc(); acc.w = (q) => q.direct;
+  const thick = p.thickness * P.R, Hm = { pos, n: nrm, tris: S.tris };
+  const uv = (q, nn, i) => { const [t, ang] = chart(pos[i]); return [rel(ang) * R0 / LOOK.U, t * L / LOOK.U]; };
+  const sh = shellOf(acc, Hm, S.tris.map((_, k) => k), 0, thick, PLATE, 'plate', (i) => ({ direct: direct[i] }), null, 8, uv);
+  const vx = (id) => new V3(acc.v[3 * id], acc.v[3 * id + 1], acc.v[3 * id + 2]);
+  // a rolled rim round every edge (the outline's loops): a tube on the outer face's edge
+  { const ec = new Map(); for (const [a, b, c] of S.tris) for (const [x, y] of [[a, b], [b, c], [c, a]]) { const kk = x < y ? x + ',' + y : y + ',' + x; ec.set(kk, (ec.get(kk) || 0) + 1); }
+    const nbr = new Map(); for (const [kk, c] of ec) if (c === 1) { const [x, y] = kk.split(',').map(Number); (nbr.get(x) || nbr.set(x, []).get(x)).push(y); (nbr.get(y) || nbr.set(y, []).get(y)).push(x); }
+    const seen = new Set(), rr = Math.max(MM(2.2), .55 * thick + .25 * p.rim * P.R);
+    for (const st of nbr.keys()) {
+      if (seen.has(st)) continue;
+      const loop = [st]; seen.add(st); let prev = -1, c = st;
+      for (;;) { const nx = (nbr.get(c) || []).find((y) => y !== prev && !seen.has(y)); if (nx === undefined) break; loop.push(nx); seen.add(nx); prev = c; c = nx; }
+      if (loop.length < 8) continue;
+      let pts = loop.map((i) => vx(sh.out[sh.ids.get(i)]).addScaledVector(nrm[i], -.5 * thick));
+      for (let it = 0; it < 4; it++) pts = pts.map((q, k) => q.clone().lerp(pts[(k + 1) % pts.length].clone().add(pts[(k - 1 + pts.length) % pts.length]).multiplyScalar(.5), .5));
+      tubeAlong(acc, pts, rr, PLATE, 'plate', loop.map((i) => ({ direct: direct[i] })), 8, true, .8);
+    }
+  }
+  const out = [{ side: 'C', acc, R: P.R, thick }];
+  // straps: over each shoulder from the breastplate's tab to the backplate's (as the ring-and-cap cuirass's: on the plates at
+  // their ends, on the shirt between, each edge on what is under it; the skin's weights over the shoulder held to it)
+  const plateG = accGeo([acc]), C = limb.axis(tPit), st = MM(STRAP_T), w = Math.max(.08, p.strap_width * .5) * P.R, gapS = MM(1);
+  const outerAt = (X, Nn) => {
+    const o = X.clone().addScaledVector(Nn, MM(80)), d = Nn.clone().negate(), hp = castOn(plateG, o, d, MM(200)), hb2 = castOn(bodyGeo, o, d, MM(200));
+    if (hp && (!hb2 || hp.distance <= hb2.distance)) return { P: hp.point.clone(), plate: true, face: hb2 ? hb2.faceIndex : -1 };
+    return hb2 ? { P: hb2.point.clone(), plate: false, face: hb2.faceIndex } : null;
+  };
+  const plateW = weigher(fam, PB.spine1, p.rigidity);
+  const band = (rows0, wd, mkW) => {   // a strap along rows {c0, T, N, B}: each edge and the middle laid on what is under them
+    const n = rows0.length, lay = [-1, 0, 1].map((e) => rows0.map((q) => { const h = outerAt(q.c0.clone().addScaledVector(q.B, e * wd), q.N); return { off: h ? h.P.clone().sub(q.c0).dot(q.N) + gapS : 0, h }; }));
+    for (const Lr of lay) for (let it = 0; it < 3; it++) for (let i = 1; i < n - 1; i++) Lr[i].off = Math.max(Lr[i].off, .5 * (Lr[i - 1].off + Lr[i + 1].off));
+    const E = rows0.map((q, i) => {
+      const Lp = q.c0.clone().addScaledVector(q.B, -wd).addScaledVector(q.N, lay[0][i].off), Rp = q.c0.clone().addScaledVector(q.B, wd).addScaledVector(q.N, lay[2][i].off);
+      let nn = q.T.clone().cross(Rp.clone().sub(Lp)).normalize(); if (nn.dot(q.N) < 0) nn.negate();
+      return { L: Lp, R: Rp, n: nn, c: Lp.clone().add(Rp).multiplyScalar(.5), direct: mkW(lay[1][i].h) };
+    });
+    const len = [0]; for (let i = 1; i < n; i++) len.push(len[i - 1] + E[i].c.distanceTo(E[i - 1].c));
+    solid(acc, rows0, [-1, 1], false, (i, j, s2) => (j ? E[i].R : E[i].L).clone().addScaledVector(E[i].n, s2 * st), LEATHER, 'strap',
+      (i, j) => [j * 2 * wd / LOOK.U, len[i] / LOOK.U], (i) => ({ direct: E[i].direct }));
+    return E;
+  };
+  const elev = (X) => { const d = X.clone().sub(C), up = d.dot(limb.u); d.addScaledVector(limb.u, -up); return [Math.atan2(up, d.length()), limb.angOf(d.normalize())]; };
+  const ray = (f, a) => limb.out(a).multiplyScalar(Math.cos(f)).addScaledVector(limb.u, Math.sin(f));
+  if (p.shoulders === 'straps') for (const s of sides) {
+    const sg = Math.sign(rel(limb.angOf(new V3(s === 'L' ? 1 : -1, 0, 0).addScaledVector(limb.u, -(s === 'L' ? 1 : -1) * limb.u.x).normalize())));
+    const aTab = (aNeck + (Math.PI / 2 - wa)) / 2, aF = mid + sg * aTab, aB = mid + sg * (Math.PI - aTab), tE = tTab - .035;
+    const pF = limb.axis(tE).addScaledVector(limb.out(aF), rAt(tE, aF)), pB = limb.axis(tE).addScaledVector(limb.out(aB), rAt(tE, aB));
+    const sh2 = joint('arm_' + s), top = NJ.clone().lerp(sh2, .45), [fT] = elev(top.clone().addScaledVector(limb.u, .03 * H)), [fF] = elev(pF), [fB] = elev(pB);
+    const shW = weigher('torso', PB['shoulder_' + s] || PB.spine2 || PB.spine1, .3), N = 25;
+    const path = (u) => { const a = aF + (aB - aF) * u, f0 = fF + (fB - fF) * u; return [f0 + (fT - f0) * Math.sin(Math.PI * u) ** .7, a]; };
+    const rows0 = Array.from({ length: N }, (_, i) => {
+      const u = i / (N - 1), [f, a] = path(u), [f2, a2] = path(Math.min(1, u + .01)), [f1, a1] = path(Math.max(0, u - .01));
+      const c0 = C.clone().addScaledVector(ray(f, a), rAt(tTopRow, a)), T = ray(f2, a2).sub(ray(f1, a1)).normalize(), Nn = ray(f, a).addScaledVector(T, -ray(f, a).dot(T)).normalize();
+      return { c0, T, N: Nn, B: T.clone().cross(Nn).normalize() };
+    });
+    const E = band(rows0, w, (h) => (h && h.plate ? plateW(h.face) : shW(h ? h.face : -1)));
+    for (const i of [1, N - 2]) rivet(acc, E[i].c.clone().addScaledVector(E[i].n, st), E[i].n, Math.max(.035, p.rivet_size) * P.R, DETAIL, 'rivet', { direct: E[i].direct });
+    if (p.buckle) { const q = E[5], bt = MM(BUCKLE_T), hh = w * 1.05, hl = w * .9, tt = E[6].c.clone().sub(E[4].c).normalize(), bb = tt.clone().cross(q.n).normalize();
+      for (const s2 of [-1, 1]) box(acc, q.c.clone().addScaledVector(tt, s2 * hl).addScaledVector(q.n, st + bt), [tt, bb, q.n], bt, hh, bt * 1.2, DETAIL, 'buckle', { direct: q.direct });
+      for (const s2 of [-1, 1]) box(acc, q.c.clone().addScaledVector(bb, s2 * hh).addScaledVector(q.n, st + bt), [tt, bb, q.n], hl, bt, bt * 1.2, DETAIL, 'buckle', { direct: q.direct }); }
+  }
+  // the sides: the breastplate and the backplate held by buckled straps across the seam under each arm
+  const nSide = Math.max(1, Math.round(p.straps || 2)), sw = Math.max(.06, p.strap_width * .4) * P.R;
+  for (const s of sides) {
+    const sg = Math.sign(rel(limb.angOf(new V3(s === 'L' ? 1 : -1, 0, 0).addScaledVector(limb.u, -(s === 'L' ? 1 : -1) * limb.u.x).normalize()))), aS = mid + sg * Math.PI / 2;
+    for (const t of lin(p.t0 + .06, tPit - .06, nSide + 2).slice(1, -1)) {
+      const rows0 = lin(-D(13), D(13), 9).map((da) => { const a = aS + sg * da, c0 = limb.axis(t).addScaledVector(limb.out(a), rAt(t, a)), T = limb.out(a + sg * D(1)).sub(limb.out(a - sg * D(1))).normalize(), Nn = limb.out(a);
+        return { c0, T, N: Nn, B: T.clone().cross(Nn).normalize() }; });
+      const E = band(rows0, sw, (h) => plateW(h ? h.face : -1));
+      const q = E[2], bt = MM(BUCKLE_T), tt = E[3].c.clone().sub(E[1].c).normalize(), bb = tt.clone().cross(q.n).normalize();
+      for (const s2 of [-1, 1]) box(acc, q.c.clone().addScaledVector(tt, s2 * sw * .8).addScaledVector(q.n, st + bt), [tt, bb, q.n], bt, sw * 1.05, bt * 1.2, DETAIL, 'buckle', { direct: q.direct });
+      for (const s2 of [-1, 1]) box(acc, q.c.clone().addScaledVector(bb, s2 * sw * 1.05).addScaledVector(q.n, st + bt), [tt, bb, q.n], sw * .8, bt, bt * 1.2, DETAIL, 'buckle', { direct: q.direct });
+      rivet(acc, E[7].c.clone().addScaledVector(E[7].n, st), E[7].n, Math.max(.03, p.rivet_size) * P.R, DETAIL, 'rivet', { direct: E[7].direct });
+    }
+  }
+  return out;
+}
 function buildPiece(kind, sides, p) {
   const P0 = PIECES[kind], fam = P0.family, parts = [];
   const look = (limb, side) => {   // the middle of an open plate: front, a cuisse's turned outwards, an arm's outer side
@@ -7094,7 +7240,13 @@ function buildPiece(kind, sides, p) {
     if (open && p.hinges) hinges(acc, sh, p, mid + Math.PI / 2 * (side !== 'R' ? 1 : -1));
     parts.push({ side, acc, R: P.R, loose: P.R > .6 * limb.len });
   }
-  if (kind === 'cuirass') {
+  // (a plate cuirass by its pattern - «Plate»'s form: cuirassPattern; the ring and its cap below for the rest)
+  if (kind === 'cuirass' && p.form === 'pattern' && p.surface === 'plates' && !p.mail_under && !p.garment) {
+    const pp = cuirassPattern(p, P0, fam, look(limbOf('cuirass', 'C').limb, 'C'));
+    if (pp.length && p.spaulders > 0) for (const s of 'LR') pauldron(pp[0].acc, p, s, { t0: -p.sp_start, t1: p.sp_reach, span: p.sp_span, n: p.spaulders, cap: p.cap,
+      under: 0, share: p.arm_share, surface: 'plates' });
+    parts.push(...pp);
+  } else if (kind === 'cuirass') {
     // one piece, as a fitted armour is: a ring round the body from the waist to the armpits, and over it a cap that
     // goes on, with no seam, over the chest, the collarbones, the shoulders and the back: rays from the body's middle at
     // the armpits, up and out. The rays find its edges themselves: where they meet an arm is the armhole, where they
@@ -8020,7 +8172,7 @@ const STYLES = {
   },
   cuirass: {
     leather: { surface: 'plain', material: 'leather', low_surface: 'same', sector: 360, relief: .25, cell: 5, shoulders: 'yoke', yoke: 70, opening: 'left', closure: 'across', straps: 3, stitch: true, neckline: 10, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: '', thickness: 10, hammer: 0 },
-    steel: { surface: 'plates', plates: 1, material: 'steel', low_surface: 'same', sector: 360, relief: 0, cell: 5, shoulders: 'straps', opening: 'left', closure: 'across', straps: 2, stitch: false, neckline: 12, armhole: 55, point: 6, ridge: .4, mail_under: false, two_plates: false, spaulders: 0, rim: 5, rivets: 0, trim: '', hammer: .1, thickness: 9 },
+    steel: { form: 'pattern', surface: 'plates', plates: 1, material: 'steel', low_surface: 'same', sector: 360, relief: 0, cell: 5, shoulders: 'straps', opening: 'left', closure: 'across', straps: 2, stitch: false, neckline: 12, armhole: 55, point: 6, ridge: .4, mail_under: false, two_plates: false, spaulders: 0, rim: 5, rivets: 0, trim: '', hammer: .1, thickness: 9 },
     mail: { surface: 'mail', material: 'iron', low_surface: 'same', sector: 360, relief: .5, cell: 5, shoulders: 'yoke', yoke: 70, opening: 'none', straps: 0, neckline: 8, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: '' },
     lamellar: { surface: 'lamellar', material: 'steel', low_surface: 'same', sector: 360, relief: .2, cell: 5, shoulders: 'yoke', yoke: 70, opening: 'right', closure: 'lace', straps: 3, neckline: 10, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: 'leather', scale_size: 22, overlap: 35 },
     brigandine: { surface: 'brigandine', splints: 7, material: 'leather', relief: .2, cell: 5, rivets: 18, rivet_size: 4, low_surface: 'same', sector: 360, shoulders: 'straps', opening: 'left', closure: 'across', straps: 3, stitch: true, neckline: 10, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: '' },
