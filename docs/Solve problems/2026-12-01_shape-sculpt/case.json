@@ -6,7 +6,7 @@
   "status": "partial",
   "date": "2026-12-01",
   "sessions": [{"name": "правка формы кистями (от координатора)", "id": "local_e34b3455-30a6-47ca-b378-81932d2b8d06"}],
-  "commits": ["625ada9"],
+  "commits": ["625ada9", "57d504d"],
   "tags": ["sculpt", "shape", "bones", "normals", "editor"],
   "video": {
     "potential": 4,

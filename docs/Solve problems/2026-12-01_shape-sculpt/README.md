@@ -135,6 +135,7 @@
   `_side_normals`), `tool/landmark_editor.html` (режим `shape`: `SH`, `shLight`, `shStretch`, новые кисти в
   `scDab`), `tool/web/shape_api.py`, `tool/web/lang_shape.py`, `tool/web/front/src/screens/CharShape.tsx`.
 - Коммиты: `625ada9` — кисти формы, длина кости, слой и маски, тексты, руководства, этот разбор.
+  `57d504d` — правки после сборки UniRig, подпись на каждый файл скелета, настоящие пересборки и Godot крупно.
 - Ветки: «правка формы кистями», начата координатором (`local_e34b3455-30a6-47ca-b378-81932d2b8d06`).
 - Как повторить: стенд `work/sculpt/bench` (порт 7882), снимки `node work/wear_test/ui/shape_shots.mjs <папка>
   nose finger skirt`, проверки `work/sculpt/scripts/test_bones.py`, `test_rebuild.py <персонаж>`, `godot_check.py`.
