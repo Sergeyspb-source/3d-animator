@@ -899,6 +899,80 @@ for verts_side, sgn in ((set(upper), 1), (set(lower), -1)):
             f.material_index = lip_idx
             roll_faces.append(f)
         edges = [e for e in ne if e.is_boundary and all(v in nv for v in e.verts)]
+# the corners closed: the roll leaves the edges at a corner out (a shared corner stretched a flap), and between the
+# corner, the upper roll's end and the lower's stayed a hole - see-through into the mouth, a white wedge with a red rim
+# at hero_goblin_undercloth's corners, wider opened or smiling. A pocket of the lip's colour there: the corner's
+# triangle and the two rolls' ends joined ring to ring (it stretches as the corner does, nothing to see through)
+_ul, _ll = set(upper), set(lower)
+
+
+def _roll_end(v0, own, other):   # (a lip's last slit point by a corner, then its roll's points behind it, ring by ring)
+    out, prev, cur = [v0], None, v0
+    for _ in range(2):
+        nxt = next((e.other_vert(cur) for e in cur.link_edges if e.is_boundary and e.other_vert(cur) is not prev
+                    and e.other_vert(cur) not in own and e.other_vert(cur) not in other
+                    and any(f.material_index == lip_idx for f in e.link_faces)), None)
+        if nxt is None:
+            break
+        out.append(nxt); prev, cur = cur, nxt
+    return out
+
+
+def _face_along(vs):   # (a new face wound as its neighbour across a shared edge: the other way round it)
+    try:
+        f = bm.faces.new(vs)
+    except ValueError:
+        return None
+    f.material_index = lip_idx
+    for lp in f.loops:
+        g = next((h for h in lp.edge.link_faces if h is not f), None)
+        if g is not None:
+            gl = next(l_ for l_ in g.loops if l_.edge is lp.edge)
+            if gl.vert is lp.vert:   # (the same way along the edge: turned)
+                bmesh.utils.face_flip(f)
+            break
+    return f
+
+
+closed_corners = 0
+# (the corners found again: the set's vertices are not valid by now - a layer added since frees them. A corner is the
+# open edge's way through the skin from a point beside the upper lip's last to one beside the lower's, by the marked
+# corner: one point, or a short edge of the skin - hero_goblin_undercloth's right corner -, or twins in one place split
+# along the unwrap's seam)
+def _corner_path(cm):
+    near = {v for v in bm.verts if v.is_boundary and v not in _ul and v not in _ll and (P(v) - cm).length < .15 * W}
+    best = None
+    for s0 in [v for v in near if any(e.is_boundary and e.other_vert(v) in _ul for e in v.link_edges)]:
+        stack = [[s0]]
+        while stack:
+            path = stack.pop()
+            v = path[-1]
+            if any(e.is_boundary and e.other_vert(v) in _ll for e in v.link_edges):
+                if best is None or len(path) < len(best):
+                    best = path
+                continue
+            if len(path) >= 4:
+                continue
+            nxt = [e.other_vert(v) for e in v.link_edges if e.is_boundary and not any(f.material_index == lip_idx for f in e.link_faces)]
+            nxt += [w for w in near if w is not v and (P(w) - P(v)).length < .002 * W]   # (its twin across a seam)
+            stack += [path + [w] for w in nxt if w in near and w not in path]
+    return best
+
+
+_corners = [p_ for p_ in (_corner_path(CL), _corner_path(CR)) if p_]
+for path in _corners:
+    u1 = next((e.other_vert(path[0]) for e in path[0].link_edges if e.is_boundary and e.other_vert(path[0]) in _ul), None)
+    l1 = next((e.other_vert(path[-1]) for e in path[-1].link_edges if e.is_boundary and e.other_vert(path[-1]) in _ll), None)
+    if u1 is None or l1 is None:
+        continue
+    ue, le = _roll_end(u1, _ul, _ll), _roll_end(l1, _ll, _ul)
+    made = [_face_along([u1] + path + [l1])]
+    for k in range(1, min(len(ue), len(le))):
+        made.append(_face_along([ue[k - 1], le[k - 1], le[k], ue[k]]))
+    made = [f for f in made if f is not None]
+    roll_faces += made
+    closed_corners += bool(made)
+report["corners_closed"] = closed_corners
 bm.normal_update()
 # 2b. where the closed lips touch: on a source sculpted with the mouth shut the skin folds deep into the head between
 # them - the lips' insides, a jagged lump, painted with the skin (on women_young 0.12-0.45 W behind the cut, part of the
