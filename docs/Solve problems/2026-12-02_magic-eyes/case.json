@@ -1,0 +1,54 @@
+{
+  "id": "2026-12-02_magic-eyes",
+  "title_ru": "Как зажечь скелету глаза?",
+  "title_en": "How do you light up a skeleton's eyes?",
+  "hook_ru": "У черепа нет глаз — только ямы: глаз туда не вставить, его надо повесить в пустоте и не дать задеть кость",
+  "status": "solved",
+  "date": "2026-12-02",
+  "sessions": [{"name": "магические глаза", "id": "local_e34b3455-30a6-47ca-b378-81932d2b8d06 (side session)"}],
+  "commits": ["f849535"],
+  "tags": ["eyes", "skeleton", "glow", "godot", "shader", "blender"],
+  "video": {
+    "potential": 4,
+    "why_ru": "Красивая картинка в темноте и понятная задача: шар в яме, который не должен задеть стенки",
+    "wow_moment_ru": "Скелет в полной темноте, видны только два зелёных огня, которые дышат",
+    "length_seconds": 80,
+    "thumbnail": {"image": "src/01_three_in_the_dark.png", "text_ru": "ГЛАЗА НЕЖИТИ"}
+  },
+  "numbers": [
+    {"what_ru": "Поверхность сферы внутри кости (воин, правый глаз)", "before": 2.2, "after": 0, "unit_ru": "%",
+     "better": "lower", "measured_on": "Blender 5.2", "run": "repeat", "note_ru": "24 луча против 48"},
+    {"what_ru": "Смещение сферы от головы в 25 клипах", "before": null, "after": 0.02, "unit_ru": "% радиуса",
+     "better": "lower", "measured_on": "Blender 5.2", "run": "repeat", "note_ru": "по 6-8 кадров в клипе"},
+    {"what_ru": "Расхождение клипов после переноса тела", "before": null, "after": 0.0012, "unit_ru": "градуса",
+     "better": "lower", "measured_on": "Blender 5.2", "run": "repeat", "note_ru": "до правки: клипы пересчитаны на 24 к/с, 30 ключей стало 25"},
+    {"what_ru": "Яркость ореола между кадрами пульсации", "before": 7, "after": 28, "unit_ru": "%",
+     "better": "higher", "measured_on": "RTX 4060 8 ГБ, Godot 4.7.2", "run": "repeat", "note_ru": "формулу пульсации усилили"}
+  ],
+  "media": [
+    {"file": "img/01_three_in_the_dark.jpg", "clean": "src/01_three_in_the_dark.png", "kind": "render", "role": "result", "pair": null,
+     "caption_ru": "Godot, ночь: три модели с магическими глазами"},
+    {"file": "img/02_viewer.jpg", "clean": null, "kind": "screenshot", "role": "result", "pair": null, "caption_ru": "Редактор: точки вокруг глазницы и настройки"},
+    {"file": "img/03_app.jpg", "clean": null, "kind": "screenshot", "role": "result", "pair": null, "caption_ru": "Персонаж → Лицо → Магические глаза"},
+    {"file": "img/04_blender_slit.jpg", "clean": null, "kind": "render", "role": "result", "pair": null, "caption_ru": "Зрачки-щели в пустых глазницах"},
+    {"file": "img/05_desert_light_and_dark.jpg", "clean": "src/d_lit_walk.png", "kind": "render", "role": "result", "pair": "desert", "caption_ru": "Скелет из пустыни: свет и ночь"},
+    {"file": "img/06_warrior_light_and_dark.jpg", "clean": "src/w_lit_cast.png", "kind": "render", "role": "result", "pair": "warrior", "caption_ru": "Скелет-воин: свет и ночь"},
+    {"file": "img/07_nurgl_cut_eyes.jpg", "clean": "src/n_dark.png", "kind": "render", "role": "result", "pair": "nurgl", "caption_ru": "Нургл: нарисованные глаза вырезаны"},
+    {"file": "img/08_pulse.jpg", "clean": null, "kind": "render", "role": "detail", "pair": null, "caption_ru": "Пульсация: два кадра"},
+    {"file": "img/09_head_turned.jpg", "clean": null, "kind": "render", "role": "problem", "pair": null, "caption_ru": "Голова отвёрнута: глаза закрыты краем глазницы"}
+  ],
+  "models": [
+    {"role": "after", "path": "work/magic_eyes/export/character/skelet_desert/skelet_desert_rigged.glb", "label_ru": "Скелет из пустыни", "height_m": 0.96, "front_yaw_deg": 0, "quirks_ru": "скелет Tripo"},
+    {"role": "after", "path": "work/magic_eyes/export/character/skeleton_warrior/skeleton_warrior_fbx.glb", "label_ru": "Скелет-воин с клипами", "height_m": 1.8, "front_yaw_deg": 0, "quirks_ru": ""},
+    {"role": "after", "path": "work/magic_eyes/export/character/nurgls_medium/nurgls_medium_landmarks_rigged.glb", "label_ru": "Нургл", "height_m": null, "front_yaw_deg": 0, "quirks_ru": "единицы ~ сантиметры"}
+  ],
+  "beats": [
+    {"n": 1, "seconds": 10, "say_ru": "Скелету нужны глаза. Но у черепа нет глаз, только две пустые ямы.", "sub_ru": "Пустые глазницы", "show": ["img/04_blender_slit.jpg"]},
+    {"n": 2, "seconds": 15, "say_ru": "Обычный способ вырезает нарисованный глаз. В черепе он вырезал бы дно глазницы.", "sub_ru": "Резать нельзя", "show": ["img/02_viewer.jpg"]},
+    {"n": 3, "seconds": 20, "say_ru": "Шар вешается в яму, и из его центра летят сорок восемь лучей: стенка ближе радиуса, шар меньше. Было два процента в кости, стало ноль.", "sub_ru": "2,2 % → 0 %", "show": ["img/05_desert_light_and_dark.jpg"]},
+    {"n": 4, "seconds": 20, "say_ru": "В Godot ядро пульсирует и мерцает, у каждого скелета своя фаза.", "sub_ru": "Пульс +28 %", "show": ["img/08_pulse.jpg", "img/06_warrior_light_and_dark.jpg"]},
+    {"n": 5, "seconds": 15, "say_ru": "Зелёный некромант, голубой призрак, красный демон — один ползунок.", "sub_ru": "ГЛАЗА НЕЖИТИ", "show": ["img/01_three_in_the_dark.jpg"]}
+  ],
+  "reproduce_in_app": ["Персонаж → Лицо → Магические глаза (или Существа → Глаза) → щелчок по глазнице → «Магические» → цвет → «Вставить глаза» → «Открыть в Godot»"],
+  "regenerate": ["D:\\conda\\envs\\sf3d\\python.exe tool\\blender_queue.py -- -b --factory-startup -P tool\\blender_creature_eyes.py -- work\\magic_eyes\\out\\desert_job.json"]
+}
