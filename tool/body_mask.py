@@ -649,7 +649,8 @@ def _under(body, pieces, margin, reach=.06, deg=30, by_bone=False):
     """the body near the piece: [(key, world point, outward normal, under it)], H. Under it: its normal and four rays `deg`
     round it all meet the piece within `reach` (a share of the body's height) - each side by its own half of a pair only.
     by_bone: "outward" away from the line of the bone carrying the vertex most (a limb: the middle of the body at a thigh's
-    height lies between the legs, and an inner thigh's normal was turned in); else away from the body's middle at that height."""
+    height lies between the legs, and an inner thigh's normal was turned in); else the mesh's own, all of a mesh's turned
+    when most point in toward the body's middle at their height."""
     zs = [(o.matrix_world @ v.co).z for o in body for v in o.data.vertices]
     H = max(zs) - min(zs)
     lo = Vector((min(min((o.matrix_world @ v.co)[i] for v in o.data.vertices) for o in pieces) for i in range(3)))
@@ -671,23 +672,31 @@ def _under(body, pieces, margin, reach=.06, deg=30, by_bone=False):
                     bo = arm.data.bones.get(names[max(v.groups, key=lambda g: g.weight).group])
                     if bo is not None:
                         line = (arm.matrix_world @ bo.head_local, arm.matrix_world @ bo.tail_local)
-                pts.append((key_of(v.co), p, (N @ v.normal).normalized(), vs[v.index], line))
-    by_z = {}   # (a Tripo mesh's normals may point in: out from the body's middle at that height)
-    for _, p, _n, _s, _l in pts:
+                pts.append((key_of(v.co), p, (N @ v.normal).normalized(), vs[v.index], line, o.name))
+    # the skin's own normals, each mesh's turned as a whole when most of them point in (a Tripo mesh's may): turned one by
+    # one (out from the body's middle at that height, up or down by the piece's middle) a shoulder's top under a strap, an
+    # armpit's underside, a ledge over the belt were turned in and pressed out through the strap (103 points on the goblin,
+    # 20-25 mm out; 2026-12-02, the user: «the straps pull the skin»)
+    by_z = {}
+    for _, p, _n, _s, _l, _o in pts:
         by_z.setdefault(round(p.z / (.02 * H)), []).append(p)
     mid = {z: sum(ps, Vector()) / len(ps) for z, ps in by_z.items()}
+    vote = {}
+    for _, p, n, _s, _l, on in pts:
+        if abs(n.z) <= .5:
+            c = mid[round(p.z / (.02 * H))]
+            d = Vector((p.x - c.x, p.y - c.y, 0)).dot(n)
+            vote[on] = vote.get(on, 0) + (1 if d > 0 else -1 if d < 0 else 0)
     out = []
-    for k, p, n, sd, line in pts:
+    for k, p, n, sd, line, on in pts:
         if line is not None:
             a0, u = line[0], line[1] - line[0]
             t = 0.0 if u.length_squared < 1e-12 else max(0.0, min(1.0, (p - a0).dot(u) / u.length_squared))
             r = p - (a0 + u * t)
             if r.length > 1e-9 and r.dot(n) < 0:
                 n = -n
-        else:
-            c = mid[round(p.z / (.02 * H))]
-            if abs(n.z) < .9 and Vector((p.x - c.x, p.y - c.y, 0)).dot(n) < 0:
-                n = -n
+        elif vote.get(on, 0) < 0:
+            n = -n
         tree = trees.get(sd) or trees.get("M") or next(iter(trees.values()))
         q = p + n * e
         out.append((k, p, n, all(tree.ray_cast(q, d, R)[0] is not None for d in _cone(n, deg))))

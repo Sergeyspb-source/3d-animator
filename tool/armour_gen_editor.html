@@ -496,11 +496,19 @@ function underRule(parts, depth, fade = MM(30)) {
     }
   }
   if (!pts.length) return null;
-  const bz = new Map(), zk = (y) => Math.round(y / (.02 * H));   // (normals turned out from the body's middle at that height)
+  // the skin's own normals, each mesh's turned as a whole when most of them point in (a Tripo mesh's may): turned one by
+  // one (out from the body's middle at that height, up or down by the piece's middle) a shoulder's top under a strap, an
+  // armpit's underside, a ledge over the belt were turned in and «pressed» out through the strap - 103 points on the
+  // goblin, 20-25 mm out (2026-12-02, the user: «the straps pull the skin»)
+  const bz = new Map(), zk = (y) => Math.round(y / (.02 * H)), vote = new Map();
   for (const q of pts) { const k = zk(q.W.y), m = bz.get(k) || bz.set(k, [new V3(), 0]).get(k); m[0].add(q.W); m[1]++; }
   for (const q of pts) {
+    if (Math.abs(q.n.y) > .5) continue;
     const m = bz.get(zk(q.W.y)), c = m[0].clone().multiplyScalar(1 / m[1]);
-    if (Math.abs(q.n.y) < .9 && new V3(q.W.x - c.x, 0, q.W.z - c.z).dot(q.n) < 0) q.n.negate();
+    vote.set(q.o, (vote.get(q.o) || 0) + Math.sign(new V3(q.W.x - c.x, 0, q.W.z - c.z).dot(q.n)));
+  }
+  for (const q of pts) {
+    if ((vote.get(q.o) || 0) < 0) q.n.negate();
     const t1 = new V3().crossVectors(Math.abs(q.n.y) < .9 ? UP : FRONT, q.n).normalize(), t2 = new V3().crossVectors(q.n, t1), O = q.W.clone().addScaledVector(q.n, e);
     const c30 = Math.cos(D_(30)), s30 = Math.sin(D_(30));
     q.under = [q.n, ...[t1, t1.clone().negate(), t2, t2.clone().negate()].map((t) => q.n.clone().multiplyScalar(c30).addScaledVector(t, s30))].every((d) => castOn(geo, O, d, reach));
@@ -7049,25 +7057,108 @@ function cuirassPattern(p, P0, fam, mid) {
   const ridge = (a) => p.ridge * .1 * P.R * Math.max(0, 1 - Math.abs(rel(a)) / D(9));
   const rAt = (t, a) => P.at(G, Math.max(tLow, Math.min(tTopRow, t)), a) + ridge(a);
   // the outline in the chart (metres; >= 0 kept): its pieces' own
-  const R0 = P.R, seam = D(2), aNeck = D(30), wa = D(20 + .3 * p.armhole), hb = Math.max(.08, tArm - (tPit - .03));
-  const tTab = tNeck - .09, neckF = 1.3 * p.neckline + .06, backF = .4 * p.neckline + .05;   // (the back's top at the shoulder blades, a shallow curve)
-  const cutF = (v) => {
+  const R0 = P.R, seam = D(2), aNeck = D(30);
+  // each armhole along the arm's own root (2026-12-02, the user drew the outline twice: «under the arm the armour higher» and
+  // «it must cover the front of the shoulder, the collarbone - the straps are right there now»): the torso's own skin's edge
+  // by the arm (where its weights go over to the upper arm) in the chart, both arms' mirrored into one (the plate
+  // symmetric), the plate kept «Armholes» from 40 off it (55: 9 mm on a 1.75 m man) - an ellipse round it cut the
+  // collarbone and the shoulder's front away and left a notch under the arm
+  const root = [];
+  { const all = (v, part) => part === 'torso'; all.key = 'torso_all';
+    const ST = bodySkin(new Set(['torso']), all), ec = new Map();
+    for (const [x, y, z] of ST.tris) for (const [u, v] of [[x, y], [y, z], [z, x]]) { const kk = u < v ? u + ',' + v : v + ',' + u; ec.set(kk, (ec.get(kk) || 0) + 1); }
+    const rimV = new Set(); for (const [kk, c] of ec) if (c === 1) for (const q of kk.split(',')) rimV.add(+q);
+    for (const i of rimV) { const v = ST.pos[i]; if (!sides.some((sd) => v.distanceTo(joint('arm_' + sd)) < .12 * H)) continue;
+      const [t, ang] = chart(v), x = Math.abs(rel(ang)); if (Math.abs(x - Math.PI / 2) < D(70) && t < tNeck - .04) root.push([x, t]); }
+  }
+  const rootTop = root.length ? Math.max(...root.map((q) => q[1])) : tArm + .1, margin = MM(Math.max(0, p.armhole - 40) * .6);
+  const armF = (x, t) => { let m = Infinity; for (const [x2, t2] of root) { const d = Math.hypot((x - x2) * R0, (t - t2) * L); if (d < m) m = d; } return m - margin; };
+  // the neckline: round the neck at its foot as a shirt's (neckLine), a little lower in front, less behind - a deep scoop
+  // «looks like a neckline cut for the neck, no reason for it», the user
+  const { neckF: nkF } = neckLine(), scoopF = MM(120 * p.neckline), scoopB = MM(30 * p.neckline);
+  const cutF = (v, backTop = null) => {   // (backTop(x): the backplate's top between its tabs, the neckline's instead)
     const [t, ang] = chart(v), a = rel(ang), x = Math.abs(a), fr = x < Math.PI / 2, ac = fr ? x : Math.PI - x;   // (ac: from its own half's middle)
-    const U = Math.max(0, 1 - (ac / aNeck) ** 2), top = tTab - (fr ? neckF * U ** .7 : backF * U);
+    const U = Math.max(0, 1 - (ac / aNeck) ** 2), bt = !fr && backTop ? backTop(x) : null, neck = bt != null ? (bt - t) * L : nkF(v) - (fr ? scoopF : scoopB) * U;
     const bot = p.t0 - p.point * Math.max(0, 1 - ac / D(55)) * (fr ? 1 : .6);
     const side = (Math.abs(x - Math.PI / 2) - seam) * R0;
-    const arm = (Math.hypot((x - Math.PI / 2) / wa, (t - tArm) / hb) - 1) * Math.min(wa * R0, hb * L);
-    return Math.min((t - bot) * L, (top - t) * L, side, arm);
+    return Math.min((t - bot) * L, neck, side, root.length ? armF(x, t) : Infinity);
   };
   const keep = (v, part) => part === 'torso' && cutF(v) > -MM(40);
   keep.key = 'cuirass_pattern' + [p.t0, p.point, p.neckline, p.armhole].map((x) => Math.round(x * 1000)).join('_');
   const S0 = bodySkin(new Set(['torso']), keep);
   if (!S0.tris.length) return [];
+  // the shoulder's crest (2026-12-02): over the shoulder's top the skin lies across the body's axis - one height and one
+  // way round for all of it, the chart has no room for it (the plate crumpled there, its rim tangled, the strap on it);
+  // a breastplate ends at the crest anyway, the backplate behind it, the straps go over it (the user: «it must cover the
+  // front of the shoulder, the collarbone») - kept where the skin (its normals smoothed) faces out more than up
+  const crest = new Map();
+  { let nn = normalsOfMesh(S0.pos, S0.tris);
+    const nb = S0.pos.map(() => new Set()); for (const [a, b, c] of S0.tris) { nb[a].add(b).add(c); nb[b].add(a).add(c); nb[c].add(a).add(b); }
+    for (let it = 0; it < 4; it++) nn = nn.map((n, i) => { const m = n.clone(); for (const j of nb[i]) m.add(nn[j]); return m.normalize(); });
+    const sgn = S0.pos.reduce((z, v, i) => { const [t, ang] = chart(v); return z + nn[i].dot(limb.out(ang)); }, 0) < 0 ? -1 : 1;   // (the skin's winding: out)
+    S0.pos.forEach((v, i) => { const [t] = chart(v), k = Math.min(1, Math.max(0, (t - tPit) / .08));
+      crest.set(v, (Math.sin(D(48)) - sgn * nn[i].dot(limb.u)) * .04 * H + (1 - k) * .1 * H); }); }   // (below the armpits: none)
+  // the shoulders' tabs (2026-12-02, the user drew it: «cut the armour along the red line, make it flat here, and the
+  // strap stretched across»): the breastplate's top in front of each shoulder flat, the backplate's behind it flat, the
+  // strap over the shoulder from one to the other as wide as they are - each the highest height at which the plate (the
+  // outline, the crest) is the strap's width and a little more between the neckline and the armhole
+  const wS = Math.max(.08, p.strap_width * .5) * P.R, tab = { F: null, B: null };
+  if (p.shoulders === 'straps') {
+    // (at each height the skin's triangles cut across it, each piece's kept part by the fields along it - its points alone
+    // were too few on a coarse skin, the run broke between them)
+    const tv = [], xv = [], Fv = [];
+    S0.pos.forEach((v, i) => { const [t, ang] = chart(v); tv[i] = t; xv[i] = Math.abs(rel(ang)); Fv[i] = Math.min(cutF(v), crest.get(v)); });
+    const runs = (t, lo, hi) => {   // the kept [x0, x1] pieces at height t within (lo, hi)
+      const iv = [];
+      for (const tri of S0.tris) {
+        const cut = [];
+        for (let k = 0; k < 3; k++) { const i = tri[k], j = tri[(k + 1) % 3]; if ((tv[i] - t) * (tv[j] - t) > 0 || tv[i] === tv[j]) continue;
+          const u = (t - tv[i]) / (tv[j] - tv[i]); cut.push([xv[i] + (xv[j] - xv[i]) * u, Fv[i] + (Fv[j] - Fv[i]) * u]); }
+        if (cut.length < 2) continue;
+        let [[x0, f0], [x1, f1]] = cut; if (Math.abs(x1 - x0) > D(30)) continue;
+        if (f0 < 0 && f1 < 0) continue;
+        if (f0 < 0) x0 = x0 + (x1 - x0) * f0 / (f0 - f1); else if (f1 < 0) x1 = x1 + (x0 - x1) * f1 / (f1 - f0);
+        const a0 = Math.max(lo, Math.min(x0, x1)), a1 = Math.min(hi, Math.max(x0, x1)); if (a1 > a0) iv.push([a0, a1]);
+      }
+      iv.sort((p2, q2) => p2[0] - q2[0]); const m = [];
+      for (const q of iv) if (m.length && q[0] <= m[m.length - 1][1] + D(.5)) m[m.length - 1][1] = Math.max(m[m.length - 1][1], q[1]); else m.push([...q]);
+      return m;
+    };
+    const tTop = Math.max(...tv);
+    for (const [hf, lo, hi] of [['F', 0, Math.PI / 2], ['B', Math.PI / 2, Math.PI]]) {
+      for (let t = tTop; t > tPit; t -= .004) {
+        const m = runs(t, lo, hi); if (!m.length) continue;
+        const [a0, a1] = hf === 'F' ? m[m.length - 1] : m[0];   // (the run by the armhole: the front's far end, the back's near one)
+        if ((a1 - a0) * rAt(t, mid + (a0 + a1) / 2) >= 2.3 * wS) { tab[hf] = { t, a0, a1, ac: (a0 + a1) / 2 }; break; }
+      }
+    }
+  }
+  // the backplate's top between its tabs: down from each in a smooth arc to the neckline's height at the back's middle
+  // (along the shirt's collar the neckline came out in teeth there, the skin's points few)
+  let backTop = null;
+  if (tab.B) {
+    const tops = new Map();
+    S0.pos.forEach((v) => { if (cutF(v) >= 0 && crest.get(v) >= 0) { const [t, ang] = chart(v), x = Math.abs(rel(ang)); if (x > D(165)) { const k = Math.round(x / D(3)); tops.set(k, Math.max(tops.get(k) ?? -Infinity, t)); } } });
+    const ts = [...tops.values()].sort((a, b) => a - b), tC = ts.length ? Math.min(tab.B.t, ts[ts.length >> 1]) : tab.B.t, a1 = tab.B.a1;
+    backTop = (x) => x <= a1 ? null : tC + (tab.B.t - tC) * (1 + Math.cos(Math.PI * Math.min(1, (x - a1) / (Math.PI - a1)))) / 2;
+  }
+  const flatF = (v) => { const [t, ang] = chart(v), tb = Math.abs(rel(ang)) < Math.PI / 2 ? tab.F : tab.B; return tb ? (tb.t - t) * L : Infinity; };
   // each point out on the round shell at its own height and way round
   const disp = S0.pos.map((v) => { const [t, ang] = chart(v); return limb.axis(t).addScaledVector(limb.out(ang), rAt(t, ang)); });
   const partOf = () => 'torso';
-  const S = clipSkin(S0, (v) => cutF(v), partOf, null, disp);
+  const S = clipSkin(S0, (v) => Math.min(cutF(v, backTop), crest.get(v) ?? Infinity, flatF(v)), partOf, null, disp);
   if (!S.tris.length) return [];
+  // (bits cut off the plates - between the armhole, the neckline and the crest over a shoulder: little islands with rims
+  // of their own on the shoulders' tops - left out)
+  // (and the few triangles still across a side's seam - all three corners kept on either side of it under an arm: the
+  // breastplate and the backplate one piece by them, their unwrap stretched from one half of the sheet to the other)
+  { const half = S.disp.map((P) => Math.abs(rel(chart(P)[1])) < Math.PI / 2);
+    S.tris = S.tris.filter(([a2, b2, c2]) => half[a2] === half[b2] && half[b2] === half[c2]); }
+  { const par = S.disp.map((_, i) => i), f = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+    for (const [a2, b2, c2] of S.tris) { par[f(a2)] = f(b2); par[f(b2)] = f(c2); }
+    const cnt = new Map(); for (const tr of S.tris) { const r2 = f(tr[0]); cnt.set(r2, (cnt.get(r2) || 0) + 1); }
+    const big = Math.max(...cnt.values());
+    S.tris = S.tris.filter((tr) => cnt.get(f(tr[0])) >= .08 * big); }
   // untangled: relaxed over the shell, each time put back on it (where the skin overhangs - under the chest, by the navel -
   // points of one height and way round met, their triangles folded over: dents across the belly); the outline stays
   let pos = S.disp;
@@ -7083,16 +7174,38 @@ function cuirassPattern(p, P0, fam, mid) {
   let nrm = normalsOfMesh(pos, S.tris);
   nrm = nrm.map((n, i) => { const [t, ang] = chart(pos[i]); return n.dot(limb.out(ang)) < 0 ? n.negate() : n; });   // (out: away from the body's axis)
   // the weights: the skin's under each point, held to the chest by «rigidity», smoothed over the plate (coarse)
-  const iMain = boneNames.indexOf(PB.spine1.name), wmap = S.w.map(([bi, bw]) => { const m = new Map(); bi.forEach((b, k) => { if (bw[k] > 0) m.set(b, (m.get(b) || 0) + bw[k] * (1 - p.rigidity)); }); m.set(iMain, (m.get(iMain) || 0) + p.rigidity); return m; });
+  // (up from the armpits to the shoulders' tabs less and less: there the skin's own - the shoulder's; held to the chest and
+  // smoothed from it the tabs stayed put when the shoulders rose, the skin came up through them in the clips)
+  const iMain = boneNames.indexOf(PB.spine1.name), upT = pos.map((P) => Math.min(1, Math.max(0, (chart(P)[0] - (tArm - .08)) / .12)));
+  const skinW = (i, r) => { const [bi, bw] = S.w[i], m = new Map(); bi.forEach((b, k) => { if (bw[k] > 0) m.set(b, (m.get(b) || 0) + bw[k] * (1 - r)); }); m.set(iMain, (m.get(iMain) || 0) + r); return m; };
+  const wmap = S.w.map((_, i) => skinW(i, p.rigidity * (1 - upT[i])));
   { const nb = pos.map(() => new Set()); for (const [a, b, c] of S.tris) { nb[a].add(b).add(c); nb[b].add(a).add(c); nb[c].add(a).add(b); }
     let cur = wmap;
     for (let it = 0; it < 12; it++) cur = cur.map((m, i) => { const o = new Map(m); for (const j of nb[i]) for (const [b, w] of cur[j]) o.set(b, (o.get(b) || 0) + w); const s = [...o.values()].reduce((z, x) => z + x, 0) || 1; for (const [b, w] of o) o.set(b, w / s); return o; });
+    cur = cur.map((m, i) => { const k = .8 * upT[i] ** 2; if (!k) return m; const o = new Map(); for (const [b, w] of m) o.set(b, w * (1 - k)); for (const [b, w] of skinW(i, 0)) o.set(b, (o.get(b) || 0) + w * k); return o; });
     wmap.splice(0, wmap.length, ...cur); }
   const direct = wmap.map((m) => { const top = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4), tot = top.reduce((z, x) => z + x[1], 0) || 1; while (top.length < 4) top.push([iMain, 0]); return [top.map((x) => x[0]), top.map((x) => x[1] / tot)]; });
   const acc = new Acc(); acc.w = (q) => q.direct;
-  const thick = p.thickness * P.R, Hm = { pos, n: nrm, tris: S.tris };
-  const uv = (q, nn, i) => { const [t, ang] = chart(pos[i]); return [rel(ang) * R0 / LOOK.U, t * L / LOOK.U]; };
-  const sh = shellOf(acc, Hm, S.tris.map((_, k) => k), 0, thick, PLATE, 'plate', (i) => ({ direct: direct[i] }), null, 8, uv);
+  const thick = p.thickness * P.R;
+  // its texture's unwrap: the pattern itself (2026-12-02, the user: «so that the texture can be painted»): the breastplate's
+  // outside on the left half, the backplate's on the right (each as seen from in front of it), both at one scale; their
+  // insides squashed into a strip under them; the bake keeps it (mesh.json uv_keep) instead of its own smart unwrap
+  const tHi = Math.max(...pos.map((P) => chart(P)[0])), sc = Math.min(.47 / (Math.PI * R0), .66 / Math.max(1e-6, (tHi - tLow) * L));
+  const atlas = (i, inside) => { const [t, ang] = chart(pos[i]), a = rel(ang), fr = Math.abs(a) < Math.PI / 2;
+    const u = fr ? .25 + a * R0 * sc : .75 - rel(ang + Math.PI) * R0 * sc, v = (t - tLow) * L * sc;
+    return [u, inside ? .015 + .38 * v : .31 + v]; };
+  const vO = [], vI = [];
+  pos.forEach((P0, i) => { const q = { direct: direct[i] }; vO.push(acc.vert(P0.clone().addScaledVector(nrm[i], thick), ...atlas(i, false), q)); vI.push(acc.vert(P0.clone(), ...atlas(i, true), q)); });
+  const edges = new Map();
+  for (const [a, b, c] of S.tris) {
+    acc.face([vO[a], vO[b], vO[c]], PLATE, 'plate'); acc.face([vI[a], vI[c], vI[b]], PLATE, 'plate');
+    for (const [x, y] of [[a, b], [b, c], [c, a]]) { const kk = x < y ? x + ',' + y : y + ',' + x; edges.set(kk, edges.has(kk) ? null : [x, y]); }
+  }
+  // the walls round its edges: corners of their own with the outside's places in the atlas (the inside's stretched them
+  // across it)
+  const wI = new Map(), wallIn = (i) => { if (!wI.has(i)) wI.set(i, acc.vert(pos[i].clone(), ...atlas(i, false), { direct: direct[i] })); return wI.get(i); };
+  for (const e of edges.values()) if (e) { const [x, y] = e; acc.face([vO[y], vO[x], wallIn(x), wallIn(y)], PLATE, 'plate'); }
+  const sh = { out: vO };
   const vx = (id) => new V3(acc.v[3 * id], acc.v[3 * id + 1], acc.v[3 * id + 2]);
   // a rolled rim round every edge (the outline's loops): a tube on the outer face's edge
   { const ec = new Map(); for (const [a, b, c] of S.tris) for (const [x, y] of [[a, b], [b, c], [c, a]]) { const kk = x < y ? x + ',' + y : y + ',' + x; ec.set(kk, (ec.get(kk) || 0) + 1); }
@@ -7103,51 +7216,97 @@ function cuirassPattern(p, P0, fam, mid) {
       const loop = [st]; seen.add(st); let prev = -1, c = st;
       for (;;) { const nx = (nbr.get(c) || []).find((y) => y !== prev && !seen.has(y)); if (nx === undefined) break; loop.push(nx); seen.add(nx); prev = c; c = nx; }
       if (loop.length < 8) continue;
-      let pts = loop.map((i) => vx(sh.out[sh.ids.get(i)]).addScaledVector(nrm[i], -.5 * thick));
+      let pts = loop.map((i) => vx(sh.out[i]).addScaledVector(nrm[i], -.5 * thick));
       for (let it = 0; it < 4; it++) pts = pts.map((q, k) => q.clone().lerp(pts[(k + 1) % pts.length].clone().add(pts[(k - 1 + pts.length) % pts.length]).multiplyScalar(.5), .5));
-      tubeAlong(acc, pts, rr, PLATE, 'plate', loop.map((i) => ({ direct: direct[i] })), 8, true, .8);
+      // (the plate's metal, its own slot: its texture is the pattern's - a tube's round unwrap laid over it; a trim's colour when chosen)
+      tubeAlong(acc, pts, rr, p.trim ? TRIM : DETAIL, p.trim ? 'trim' : 'rivet', loop.map((i) => ({ direct: direct[i] })), 8, true, .8);
     }
   }
-  const out = [{ side: 'C', acc, R: P.R, thick }];
+  const out = [{ side: 'C', acc, R: P.R, thick, uvKeep: [PLATE] }];   // (the bake keeps the plate's unwrap: the pattern)
   // straps: over each shoulder from the breastplate's tab to the backplate's (as the ring-and-cap cuirass's: on the plates at
   // their ends, on the shirt between, each edge on what is under it; the skin's weights over the shoulder held to it)
-  const plateG = accGeo([acc]), C = limb.axis(tPit), st = MM(STRAP_T), w = Math.max(.08, p.strap_width * .5) * P.R, gapS = MM(1);
-  const outerAt = (X, Nn) => {
-    const o = X.clone().addScaledVector(Nn, MM(80)), d = Nn.clone().negate(), hp = castOn(plateG, o, d, MM(200)), hb2 = castOn(bodyGeo, o, d, MM(200));
+  const plateG = accGeo([acc]), C = limb.axis(tPit), st = MM(STRAP_T), w = Math.max(.08, p.strap_width * .5) * P.R, gapS = MM(2);   // (2 mm: at 1 the shirt's collar folds came through a strap between its rows)
+  const outerAt = (X, Nn, r = MM(80)) => {   // (r: how far out it looks from - over a shoulder little, the ears are near)
+    const o = X.clone().addScaledVector(Nn, r), d = Nn.clone().negate(), hp = castOn(plateG, o, d, r + MM(120)), hb2 = castOn(bodyGeo, o, d, r + MM(120));
     if (hp && (!hb2 || hp.distance <= hb2.distance)) return { P: hp.point.clone(), plate: true, face: hb2 ? hb2.faceIndex : -1 };
     return hb2 ? { P: hb2.point.clone(), plate: false, face: hb2.faceIndex } : null;
   };
   const plateW = weigher(fam, PB.spine1, p.rigidity);
-  const band = (rows0, wd, mkW) => {   // a strap along rows {c0, T, N, B}: each edge and the middle laid on what is under them
-    const n = rows0.length, lay = [-1, 0, 1].map((e) => rows0.map((q) => { const h = outerAt(q.c0.clone().addScaledVector(q.B, e * wd), q.N); return { off: h ? h.P.clone().sub(q.c0).dot(q.N) + gapS : 0, h }; }));
+  const band = (rows0, wd, mkW, r, flat = false) => {   // a strap along rows {c0, T, N, B}: five lines across it laid on what is under them
+    // (two edges only: over a shoulder's round the shirt came up through its middle)
+    const n = rows0.length, ES = [-1, -.5, 0, .5, 1];
+    // (each also half a row before and after it, the highest kept: a rim's tube between two rows went over the strap)
+    const half = rows0.map((q, i) => .25 * rows0[Math.min(n - 1, i + 1)].c0.distanceTo(rows0[Math.max(0, i - 1)].c0));
+    const lay = ES.map((e) => rows0.map((q, i) => {
+      let best = null;
+      for (const dt of [0, -half[i], half[i]]) {
+        const h = outerAt(q.c0.clone().addScaledVector(q.B, e * wd).addScaledVector(q.T, dt), q.N, r); if (!h) continue;
+        const off = h.P.clone().sub(q.c0).dot(q.N) + gapS; if (!best || off > best.off) best = { off, h: best ? best.h : h };
+      }
+      return best || { off: 0, h: null };
+    }));
     for (const Lr of lay) for (let it = 0; it < 3; it++) for (let i = 1; i < n - 1; i++) Lr[i].off = Math.max(Lr[i].off, .5 * (Lr[i - 1].off + Lr[i + 1].off));
+    if (flat) {   // (flat across, as leather is: each row a straight line tilted to what is under it - a broad shoulder's
+      // trapezius rising to the neck under one edge fanned the strap out; one high cast by the neck lifts it no more than 15 mm)
+      const ab = rows0.map((_, i) => { const o = lay.map((Lr) => Lr[i].off), m = o.reduce((z, x) => z + x, 0) / o.length;
+        const b = ES.reduce((z, e, k) => z + e * (o[k] - m), 0) / ES.reduce((z, e) => z + e * e, 0); return [m, b]; });
+      // (its tilt at most 40°, turning slowly along it: a steep trapezius by the neck turned it at once, a saddle)
+      ab.forEach((q) => { q[1] = Math.max(-.84 * wd, Math.min(.84 * wd, q[1])); });
+      for (let it = 0; it < 14; it++) { const c = ab.map((q) => q[1]); for (let i = 1; i < n - 1; i++) ab[i][1] = (c[i - 1] + c[i] + c[i + 1]) / 3; }
+      const a = ab.map(([m, b], i) => { const lift = ES.map((e, k) => lay[k][i].off - b * e), md = [...lift].sort((x, y) => x - y)[2];
+        return Math.max(...lift.filter((x) => x - md < MM(15))); });
+      for (let it = 0; it < 3; it++) for (let i = 1; i < n - 1; i++) a[i] = Math.max(a[i], .5 * (a[i - 1] + a[i + 1]));
+      lay.forEach((Lr, k) => Lr.forEach((q, i) => { q.off = a[i] + ab[i][1] * ES[k]; }));
+    }
     const E = rows0.map((q, i) => {
-      const Lp = q.c0.clone().addScaledVector(q.B, -wd).addScaledVector(q.N, lay[0][i].off), Rp = q.c0.clone().addScaledVector(q.B, wd).addScaledVector(q.N, lay[2][i].off);
+      const at = ES.map((e, k) => q.c0.clone().addScaledVector(q.B, e * wd).addScaledVector(q.N, lay[k][i].off)), Lp = at[0], Rp = at[4];
       let nn = q.T.clone().cross(Rp.clone().sub(Lp)).normalize(); if (nn.dot(q.N) < 0) nn.negate();
-      return { L: Lp, R: Rp, n: nn, c: Lp.clone().add(Rp).multiplyScalar(.5), direct: mkW(lay[1][i].h) };
+      return { L: Lp, R: Rp, at, n: nn, c: at[2].clone(), direct: mkW(lay[2][i].h) };
     });
     const len = [0]; for (let i = 1; i < n; i++) len.push(len[i - 1] + E[i].c.distanceTo(E[i - 1].c));
-    solid(acc, rows0, [-1, 1], false, (i, j, s2) => (j ? E[i].R : E[i].L).clone().addScaledVector(E[i].n, s2 * st), LEATHER, 'strap',
-      (i, j) => [j * 2 * wd / LOOK.U, len[i] / LOOK.U], (i) => ({ direct: E[i].direct }));
+    solid(acc, rows0, ES, false, (i, j, s2) => E[i].at[j].clone().addScaledVector(E[i].n, s2 * st), LEATHER, 'strap',
+      (i, j) => [(ES[j] + 1) * wd / LOOK.U, len[i] / LOOK.U], (i) => ({ direct: E[i].direct }));
     return E;
   };
-  const elev = (X) => { const d = X.clone().sub(C), up = d.dot(limb.u); d.addScaledVector(limb.u, -up); return [Math.atan2(up, d.length()), limb.angOf(d.normalize())]; };
-  const ray = (f, a) => limb.out(a).multiplyScalar(Math.cos(f)).addScaledVector(limb.u, Math.sin(f));
   if (p.shoulders === 'straps') for (const s of sides) {
     const sg = Math.sign(rel(limb.angOf(new V3(s === 'L' ? 1 : -1, 0, 0).addScaledVector(limb.u, -(s === 'L' ? 1 : -1) * limb.u.x).normalize())));
-    const aTab = (aNeck + (Math.PI / 2 - wa)) / 2, aF = mid + sg * aTab, aB = mid + sg * (Math.PI - aTab), tE = tTab - .035;
-    const pF = limb.axis(tE).addScaledVector(limb.out(aF), rAt(tE, aF)), pB = limb.axis(tE).addScaledVector(limb.out(aB), rAt(tE, aB));
-    const sh2 = joint('arm_' + s), top = NJ.clone().lerp(sh2, .45), [fT] = elev(top.clone().addScaledVector(limb.u, .03 * H)), [fF] = elev(pF), [fB] = elev(pB);
-    const shW = weigher('torso', PB['shoulder_' + s] || PB.spine2 || PB.spine1, .3), N = 25;
-    const path = (u) => { const a = aF + (aB - aF) * u, f0 = fF + (fB - fF) * u; return [f0 + (fT - f0) * Math.sin(Math.PI * u) ** .7, a]; };
-    const rows0 = Array.from({ length: N }, (_, i) => {
-      const u = i / (N - 1), [f, a] = path(u), [f2, a2] = path(Math.min(1, u + .01)), [f1, a1] = path(Math.max(0, u - .01));
-      const c0 = C.clone().addScaledVector(ray(f, a), rAt(tTopRow, a)), T = ray(f2, a2).sub(ray(f1, a1)).normalize(), Nn = ray(f, a).addScaledVector(T, -ray(f, a).dot(T)).normalize();
-      return { c0, T, N: Nn, B: T.clone().cross(Nn).normalize() };
+    // (from the breastplate's tab over the shoulder to the backplate's, as wide as they are: its ends a little way down
+    // each plate, its middle on the shoulder - round the middle between the tabs, its width turned from one tab's edge to
+    // the other's)
+    if (!tab.F || !tab.B) continue;
+    const at = (t, x, o = 0) => limb.axis(t).addScaledVector(limb.out(mid + sg * x), rAt(t, mid + sg * x) + thick + o);
+    const P1 = at(tab.F.t, tab.F.ac), P3 = at(tab.B.t, tab.B.ac), Oc = P1.clone().lerp(P3, .5), rr = P1.distanceTo(Oc);
+    const e1 = P1.clone().sub(Oc).normalize(), e2 = limb.u.clone().addScaledVector(e1, -limb.u.dot(e1)).normalize();
+    // (both tabs' edges turned out from the neck to the shoulder's joint: by each other's sign a broad chest's front edge,
+    // out and back, and its back one, out and forward, came out opposed - the strap turned over half way, a fin)
+    const dOut = joint('arm_' + s).clone().sub(NJ); dOut.addScaledVector(limb.u, -dOut.dot(limb.u));
+    const edgeDir = (tb) => { const b = at(tb.t, tb.a1).sub(at(tb.t, tb.a0)).normalize(); return b.dot(dOut) < 0 ? b.negate() : b; };
+    const bF = edgeDir(tab.F), bB = edgeDir(tab.B);
+    const lF = .045 * H, lB = .03 * H, lA = Math.PI * rr, tot = lF + lA + lB;   // (in front longer: the buckle on the plate)
+    const shW = weigher('torso', PB['shoulder_' + s] || PB.spine2 || PB.spine1, .3), N = 45;
+    // (its ends straight down each plate from the tab - round the middle they went on down through the body on a broad
+    // shoulder, the strap across the breastplate; over the shoulder round the middle between the tabs)
+    // (the points first - on each plate, round the shoulder as cast; that line smoothed; each row's ways from it: from the
+    // circle's own a broad shoulder's slope folded the strap over)
+    const pre = Array.from({ length: N }, (_, i) => {
+      const sA = tot * i / (N - 1);
+      if (sA < lF || sA > lF + lA) { const fr = sA < lF, tb = fr ? tab.F : tab.B, d = fr ? lF - sA : sA - lF - lA;
+        return { c0: at(tb.t - d / L, tb.ac), o: limb.out(mid + sg * tb.ac), k: fr ? 0 : 1, fix: true }; }
+      const f = (sA - lF) / rr, dir = e1.clone().multiplyScalar(Math.cos(f)).addScaledVector(e2, Math.sin(f));
+      const hx = castOn(bodyGeo, Oc, dir, .3 * H), X = hx ? hx.point.clone() : Oc.clone().addScaledVector(dir, rr), ho = outerAt(X, dir, Math.max(MM(30), .06 * H));
+      return { c0: ho ? ho.P : X, o: dir, k: f / Math.PI, fix: false };
     });
-    const E = band(rows0, w, (h) => (h && h.plate ? plateW(h.face) : shW(h ? h.face : -1)));
+    for (let it = 0; it < 8; it++) { const c = pre.map((q) => q.c0.clone()); for (let i = 1; i < N - 1; i++) if (!pre[i].fix) pre[i].c0 = c[i].lerp(c[i - 1].clone().add(c[i + 1]).multiplyScalar(.5), .5); }
+    const rows0 = pre.map((q, i) => {
+      const T = pre[Math.min(N - 1, i + 1)].c0.clone().sub(pre[Math.max(0, i - 1)].c0).normalize();
+      const B = bF.clone().lerp(bB, q.k); B.addScaledVector(T, -B.dot(T)).normalize();
+      const Nn = T.clone().cross(B).normalize(); if (Nn.dot(q.o) < 0) { Nn.negate(); B.negate(); }
+      return { c0: q.c0, T, N: Nn, B };
+    });
+    const iBk = Math.max(2, Math.min(N - 3, Math.round(.45 * lF / tot * (N - 1))));
+    const E = band(rows0, wS * .98, (h) => (h && h.plate ? plateW(h.face) : shW(h ? h.face : -1)), Math.max(MM(30), .06 * H), true);   // (a broad shoulder's trapezius more than 3 cm over the strap's line)
     for (const i of [1, N - 2]) rivet(acc, E[i].c.clone().addScaledVector(E[i].n, st), E[i].n, Math.max(.035, p.rivet_size) * P.R, DETAIL, 'rivet', { direct: E[i].direct });
-    if (p.buckle) { const q = E[5], bt = MM(BUCKLE_T), hh = w * 1.05, hl = w * .9, tt = E[6].c.clone().sub(E[4].c).normalize(), bb = tt.clone().cross(q.n).normalize();
+    if (p.buckle) { const q = E[iBk], bt = MM(BUCKLE_T), hh = wS * 1.05, hl = wS * .9, tt = E[iBk + 1].c.clone().sub(E[iBk - 1].c).normalize(), bb = tt.clone().cross(q.n).normalize();
       for (const s2 of [-1, 1]) box(acc, q.c.clone().addScaledVector(tt, s2 * hl).addScaledVector(q.n, st + bt), [tt, bb, q.n], bt, hh, bt * 1.2, DETAIL, 'buckle', { direct: q.direct });
       for (const s2 of [-1, 1]) box(acc, q.c.clone().addScaledVector(bb, s2 * hh).addScaledVector(q.n, st + bt), [tt, bb, q.n], hl, bt, bt * 1.2, DETAIL, 'buckle', { direct: q.direct }); }
   }
@@ -10511,6 +10670,8 @@ function payload() {   // every part in one mesh: positions (glTF axes), faces (
     skin_mask: ['hair', 'beard'].includes(S.piece) ? [...new Set(parts.flatMap((x) => (x.mask ? [...x.mask] : [])))].map((k) => k.split(',').map(Number)) : null,
     // a sleeve's: the arm inside its end left (clothPiece CUFF_FREE)
     mask_free: parts.flatMap((x) => x.maskFree || []).map((k) => k.split(',').map(Number)),
+    // the materials whose unwrap is the editor's own (a plate cut by its pattern: the pattern, to paint its texture on)
+    uv_keep: [...new Set(parts.flatMap((x) => x.uvKeep || []))],
     // a bracer, a greave, a cuisse, a rerebrace, a cuirass: the limb, the body in it hidden but for this much skin round what is
     // seen (mm on a man 1.75 m tall)
     limb_keep: [...TUBED, 'cuirass'].includes(S.piece) ? (S.p.limb_keep ?? LIMB_KEEP[S.piece]) : null,

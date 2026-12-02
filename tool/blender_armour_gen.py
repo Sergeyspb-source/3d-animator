@@ -557,6 +557,13 @@ import blender_texbake as TB
 # last time when the mesh is the same (a texture painted on it finds it again)
 TB.unwrap(obj, [{mi} for mi in range(len(mats))], job, "UVMap",   # (mail anywhere, a trousers' cloth: bigger islands - their rings,
          wide={mi for mi, u in enumerate(used) if u == 3 or (kind == "trousers" and u in (0, 4))})   # their weave broke at each)
+_keep = {used.index(u) for u in (mj.get("uv_keep") or []) if u in used}
+if _keep:   # (a plate cut by its pattern - the editor's cuirassPattern: its unwrap is the pattern, the breastplate and the
+    _uvm, _pat = mesh.uv_layers["UVMap"].data, mesh.uv_layers["pattern"].data   # backplate side by side, kept for the texture painted on it)
+    for _poly in mesh.polygons:
+        if _poly.material_index in _keep:
+            for _li in _poly.loop_indices:
+                _uvm[_li].uv = _pat[_li].uv
 out_dir = Path(job["out"]).parent
 out_dir.mkdir(parents=True, exist_ok=True)
 tex_dir = Path(job.get("work") or out_dir) / f"{Path(job['out']).stem}_tex"   # the GLB embeds them; kept for a look
