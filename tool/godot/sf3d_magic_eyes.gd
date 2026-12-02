@@ -121,7 +121,7 @@ static func glow(env: Environment, intensity := 0.8) -> void:
 
 static func _settings(core: MeshInstance3D, opts: Dictionary) -> Dictionary:
 	var c := {"color": [0.35, 0.75, 1.0], "strength": 6.0, "halo": 0.6, "pulse_speed": 0.6, "pulse": 0.25, "flicker": 0.1,
-		"light": false, "light_energy": 0.6, "light_range": 1.5, "radius": 0.0, "bone": ""}
+		"light": false, "light_energy": 0.6, "light_range": 1.5, "radius": 0.0, "bone": "", "cut": false}
 	var raw = null
 	if core.has_meta("extras") and core.get_meta("extras") is Dictionary:   # (glTF extras, when an importer keeps them)
 		raw = core.get_meta("extras").get("sf3d_magic", null)
@@ -140,7 +140,7 @@ static func _settings(core: MeshInstance3D, opts: Dictionary) -> Dictionary:
 
 
 ## the settings in the core material's name (blender_creature_eyes.py magic_tag):
-## magic_eye_core__c<rrggbb>_p<pulse%>_s<speed%>_f<flicker%>_h<halo%>_l<0|1>_e<energy%>_r<range%>
+## magic_eye_core__c<rrggbb>_p<pulse%>_s<speed%>_f<flicker%>_h<halo%>_l<0|1>_e<energy%>_r<range%>_k<cut 0|1>
 static func _from_name(nm: String) -> Dictionary:
 	var out := {}
 	var i := nm.find("__")
@@ -155,6 +155,8 @@ static func _from_name(nm: String) -> Dictionary:
 			out["color"] = [col.r, col.g, col.b]
 		elif k == "l":
 			out["light"] = v == "1"
+		elif k == "k":
+			out["cut"] = v == "1"
 		elif keys.has(k) and v.is_valid_int():
 			out[keys[k]] = int(v) / 100.0
 	return out
@@ -193,6 +195,7 @@ func _build() -> void:
 		m.set_instance_shader_parameter("phase", phase)
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_apply_cfg()
+	_dark_sockets(root_of())
 	if cfg.get("light", false):
 		set_lit(true)
 
@@ -246,18 +249,18 @@ func set_lit(on: bool) -> void:
 	for m in cores:
 		mid += m.global_transform * m.get_aabb().get_center()
 	mid /= cores.size()
+	if cfg.get("cut", false) and skel:   # (eyes behind a cut - a visor's slit, a painted eye: the light out in front of
+		# the opening, on the model's forward (glTF +Z), lighting its edges - inside the cup it lit the cup's walls in flat
+		# red sheets)
+		mid += (skel.global_transform.basis.z).normalized() * _radius() * 2.5
 	var holder: Node3D
 	if skel:
-		var bone := skel.find_bone(String(cfg.get("bone", "")))
-		if bone < 0:
-			for b in skel.get_bone_count():
-				if skel.get_bone_name(b).to_lower().ends_with("head"):
-					bone = b
+		var bone := _bone(skel)
 		var att := BoneAttachment3D.new()
-		att.bone_name = skel.get_bone_name(maxi(bone, 0))
+		att.bone_name = skel.get_bone_name(bone)
 		skel.add_child(att)
 		holder = att
-		var rest := skel.global_transform * skel.get_bone_global_rest(maxi(bone, 0))
+		var rest := skel.global_transform * skel.get_bone_global_rest(bone)
 		mid = rest.affine_inverse() * mid
 	else:
 		holder = Node3D.new()
@@ -286,6 +289,48 @@ func _span() -> float:   # (the eyes' span: between the two cores, or 4 radii fo
 	if cores.size() >= 2:
 		return maxf((cores[0].get_aabb().get_center() - cores[1].get_aabb().get_center()).length(), _radius() * 2.0)
 	return _radius() * 4.0
+
+
+func root_of() -> Node:   # (the model: the eyes' controller hangs under it)
+	return get_parent() if get_parent() else cores[0].owner
+
+
+## the cups behind cut eyes (EyeSocket_*): unlit, their own colour darkened - a deep hole round the glow, never lit
+## up by the eyes' own light
+func _dark_sockets(root: Node) -> void:
+	if root == null:
+		return
+	for n in root.find_children("EyeSocket_*", "MeshInstance3D", true, false):
+		var src := (n as MeshInstance3D).get_active_material(0)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = (src.albedo_color if src is BaseMaterial3D else Color(0.05, 0.04, 0.04)) * 0.35
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		(n as MeshInstance3D).material_override = m
+
+
+func _bone(skel: Skeleton3D) -> int:   # (the eyes' bone: the extras' / the name's, else the one named «head»)
+	var bone := skel.find_bone(String(cfg.get("bone", "")))
+	if bone < 0:
+		for b in skel.get_bone_count():
+			if skel.get_bone_name(b).to_lower().ends_with("head"):
+				bone = b
+	return maxi(bone, 0)
+
+
+## the eyes' middle in the world as the clip holds the head now (a camera's aim, a spell's origin)
+func centre_now() -> Vector3:
+	var mid := Vector3.ZERO
+	for m in cores:   # (the cores' boxes: at rest, in the skeleton's frame)
+		mid += m.global_transform * m.get_aabb().get_center()
+	mid /= cores.size()
+	var skel := cores[0].get_node_or_null(cores[0].skeleton) as Skeleton3D
+	if skel == null:
+		return mid
+	var bone := _bone(skel)
+	var rest := skel.global_transform * skel.get_bone_global_rest(bone)
+	var now := skel.global_transform * skel.get_bone_global_pose(bone)
+	return now * (rest.affine_inverse() * mid)
 
 
 ## the pulse as the shader has it (the light follows it; a game may use it for a sound, a spell)

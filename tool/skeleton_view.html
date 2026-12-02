@@ -163,6 +163,8 @@
       <div class="row" id="eyeKind" style="margin-top:8px" title="{{sv.eye_kind_tip}}"><button data-k="normal" class="on">{{sv.eye_kind_normal}}</button><button data-k="magic">{{sv.eye_kind_magic}}</button></div>
       <div id="eyeMagic" hidden>
         <div class="small" style="margin-top:4px">{{sv.mg_hint}}</div>
+        <label class="chk small" style="margin-top:4px" title="{{sv.mg_slit_tip}}"><input type="checkbox" id="mgSlit"> {{sv.mg_slit}}</label>
+        <div class="row" id="slitBtns" hidden><button id="slitAdd">{{sv.mg_slit_add}}</button><button id="slitDel">{{sv.mg_slit_del}}</button></div>
         <div style="margin-top:6px">{{sv.mg_colour}}</div>
         <div class="row" id="mgPresets"></div>
         <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:4px">{{sv.mg_own}}<input type="color" id="mgColor" style="width:56px;height:24px;padding:0;border:1px solid var(--line);background:none"></label>
@@ -554,7 +556,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
     const rect = renderer.domElement.getBoundingClientRect(), rc = new THREE.Raycaster();
     rc.setFromCamera(new THREE.Vector2((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1), camera);
     const hit = rc.intersectObjects(skinRests().map((r) => r.ray), false)[0];
-    if (hit) placeEye(hit.point.clone(), hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize());
+    if (hit) (slitOn() ? placeSlit : placeEye)(hit.point.clone(), hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize());
     return;
   }
   if (mode !== 'view') { if (mode === 'mouth' && brush) return; const k = nearestMark(e); if (k) pickMark(k); return; }
@@ -846,19 +848,22 @@ function strokeEnd() { if (stroke && stroke.size) histPush({ t: 'paint', ch: str
 function snapMarks() {   // every point of the markup as it is now
   return { pts: new Map([...mk.pts].map(([b, p]) => [b, p.clone()])), ends: new Map([...mk.ends].map(([b, p]) => [b, p.clone()])),
            mouth: Object.fromEntries(Object.entries(mouth).map(([k, v]) => [k, v.clone()])),
-           eyes: { L: eyes.L && eyes.L.map((p) => p.clone()), R: eyes.R && eyes.R.map((p) => p.clone()) } };
+           eyes: { L: eyes.L && eyes.L.map((p) => p.clone()), R: eyes.R && eyes.R.map((p) => p.clone()) },
+           slit: slit && slit.map((p) => p.clone()) };
 }
 function putMarks(sn) {
   sn.pts.forEach((p, b) => mk.pts.get(b).copy(p));
   sn.ends.forEach((p, b) => mk.ends.get(b).copy(p));
   Object.entries(sn.mouth).forEach(([k, v]) => mouth[k].copy(v));
+  if ('slit' in sn) slit = sn.slit && sn.slit.map((p) => p.clone());
+  if (mk.sel && mk.sel[0] === 's' && !(slit && slit[+mk.sel.slice(2)])) { mk.sel = null; gizmo.detach(); }
   if (sn.eyes) { ['L', 'R'].forEach((s) => { eyes[s] = sn.eyes[s] && sn.eyes[s].map((p) => p.clone()); }); eyeMarksUi();
     if (mk.sel && mk.sel[0] === 'y' && !eyes[mk.sel[2]]) { mk.sel = null; gizmo.detach(); }
     if (mode === 'eyes') { ['L', 'R'].forEach((s) => eyeMarks[s].forEach((x) => { x.visible = !!eyes[s]; })); eyeBuild(); } }
   if (mk.sel) { helper.position.copy(markPos(mk.sel)); helper.updateMatrixWorld(); }
   if (mode === 'mouth') mouthPaint();
 }
-const marksKey = (sn) => JSON.stringify([[...sn.pts.values(), ...sn.ends.values(), ...Object.values(sn.mouth)].map((p) => p.toArray()), sn.eyes]);
+const marksKey = (sn) => JSON.stringify([[...sn.pts.values(), ...sn.ends.values(), ...Object.values(sn.mouth)].map((p) => p.toArray()), sn.eyes, sn.slit]);
 function marksDone(before) { const after = snapMarks(); if (marksKey(after) !== marksKey(before)) histPush({ t: 'marks', before, after }); histUi(); }   // (a click that moved nothing: no step)
 function histUi() {
   const on = EDIT && mode !== 'view';
@@ -969,18 +974,20 @@ document.querySelectorAll('#modes button').forEach((b) => b.onclick = () => setM
 // a mark: 'j:<bone index>', 'e:<bone index>' (a tip's end), 'm:<point>'
 function markPos(k) {
   const [t, v] = [k[0], k.slice(2)];
-  return t === 'm' ? mouth[v] : t === 'y' ? eyes[v[0]][+v[1]] : t === 'e' ? mk.ends.get(bones[+v]) : mk.pts.get(bones[+v]);
+  return t === 'm' ? mouth[v] : t === 'y' ? eyes[v[0]][+v[1]] : t === 's' ? slit[+v] : t === 'e' ? mk.ends.get(bones[+v]) : mk.pts.get(bones[+v]);
 }
 function markName(k) {
   const [t, v] = [k[0], k.slice(2)];
   if (t === 'm') return MNAME[v];
   if (t === 'y') return SIDE[v[0]] + ' · ' + ENAME[EYEPTS[+v[1]]];
+  if (t === 's') return '{{js:sv.slit_pt}} · ' + (+v + 1);
   const n = bones[+v].name.replace(/^mixamorig\d*:?/i, '');
   return t === 'e' ? n + ' · {{js:sv.end}}' : n;
 }
 function nearestMark(ev, px = 14) {
   const r = renderer.domElement.getBoundingClientRect(), v = new V3();
   const keys = mode === 'mouth' ? MOUTH.map((k) => 'm:' + k)
+    : mode === 'eyes' && slitOn() ? (slit || []).map((_, i) => 's:' + i)
     : mode === 'eyes' ? ['L', 'R'].filter((s) => eyes[s]).flatMap((s) => [0, 1, 2, 3].map((i) => 'y:' + s + i))
     : [...[...mk.pts.keys()].map((b) => 'j:' + bones.indexOf(b)), ...[...mk.ends.keys()].map((b) => 'e:' + bones.indexOf(b))];
   let best = null, bd = px * px;
@@ -998,8 +1005,9 @@ function pickMark(k) {
   helper.updateMatrixWorld();
   gizmo.attach(helper);
   gizmo.size = .7;
-  $('centre').disabled = k[0] === 'm' || k[0] === 'y';
-  $('mirrorLeg').disabled = !(k[0] !== 'm' && k[0] !== 'y' && partnerOf(bones[+k.slice(2)].name));
+  $('centre').disabled = k[0] === 'm' || k[0] === 'y' || k[0] === 's';
+  $('mirrorLeg').disabled = !(k[0] !== 'm' && k[0] !== 'y' && k[0] !== 's' && partnerOf(bones[+k.slice(2)].name));
+  if (k[0] === 's') slitPartner = slitPartnerOf(+k.slice(2));
   document.querySelectorAll('#eyePts button').forEach((b) => b.classList.toggle('sel', b.dataset.k === k));
   $('badge').dataset.mark = markName(k);
   document.querySelectorAll('#mouthPts button').forEach((b) => b.classList.toggle('sel', 'm:' + b.dataset.k === k));
@@ -1011,6 +1019,15 @@ gizmo.addEventListener('objectChange', () => {
   if (k[0] === 'm') {
     p.set(k === 'm:corner' ? helper.position.x : mk.cx, helper.position.y, helper.position.z);   // (the corner: across too)
     mouthPaint();
+    return;
+  }
+  if (k[0] === 's') {   // a slit's point; with «mirrored» its partner across the middle (one on the middle stays on it)
+    p.copy(helper.position);
+    if ($('eyeMirror').checked) {
+      if (slitPartner < 0) p.x = mk.cx;
+      else slit[slitPartner].set(2 * mk.cx - p.x, p.y, p.z);
+    }
+    eyeLater();
     return;
   }
   if (k[0] === 'y') {   // an eye's point; with «mirrored» the other eye's same point across the middle
@@ -1378,10 +1395,11 @@ function inPoly(poly, x, y) {
   }
   return c;
 }
-function eyeSolve(P) {   // blender_creature_eyes.py's frame, cut and ball for one eye's four points
-  const c0 = P.reduce((a, p) => a.add(p), new V3()).multiplyScalar(0.25);
-  const u = P[2].clone().sub(P[0]), w = P[1].clone().sub(P[3]);
-  const span = Math.max(u.length(), w.length(), H * 1e-3);
+function eyeSolve(P, isSlit = false) {   // blender_creature_eyes.py's frame, cut and ball for one eye's four points (or a slit's N)
+  const c0 = P.reduce((a, p) => a.add(p), new V3()).multiplyScalar(1 / P.length);
+  // (a slit: across = the model's own across, up = up - as Blender's frame(slit=True))
+  const u = isSlit ? new V3(1, 0, 0) : P[2].clone().sub(P[0]), w = isSlit ? new V3(0, 1, 0) : P[1].clone().sub(P[3]);
+  const span = isSlit ? Math.max(...P.flatMap((a) => P.map((b) => a.distanceTo(b))), H * 1e-3) : Math.max(u.length(), w.length(), H * 1e-3);
   // the skin round the eye only (rays through the whole model on every move were slow, and one that missed the face
   // found a shoulder: the ball went there): its triangles within reach, the mesh most of them are on (Blender's «face»)
   const R2 = (2.5 * span) ** 2, near = new Map();
@@ -1461,7 +1479,7 @@ function eyeSolve(P) {   // blender_creature_eyes.py's frame, cut and ball for o
   const castBig = (p, d, far) => { rcb.set(p, d); rcb.far = far; const h = rcb.intersectObject(big, false)[0]; return h ? h.distance : Infinity; };
   const r = 0.42 * Math.max(width, height) * +$('eyeSize').value;
   const centre = centre0.clone().addScaledVector(n, Math.max(dFront, dLids) - 0.02 * width - r);
-  return { face, c0, ex, ey, n, poly, q2, dn, dFront, dFrontRaw, dLids, castBig, width, height, centre, centre0, r, rim, rimCol: rimColour(face.mesh, rimUv),
+  return { face, c0, ex, ey, n, poly, q2, dn, dFront, dFrontRaw, dLids, castBig, cast, width, height, centre, centre0, r, rim, rimCol: rimColour(face.mesh, rimUv),
            ok: rim.length >= curve.length * 0.6 };
 }
 // the skin's colour along the opening's edge (its picture at the edge's UVs, the median), a little darker - the socket's:
@@ -1485,15 +1503,15 @@ function rimColour(mesh, uvs) {
 }
 // the socket as Blender makes it: from the opening's edge itself (just behind the skin) back round the ball to its
 // back pole - no gap between the edge and the cup, whatever the opening's shape
-function socketGeo(S) {
+function socketGeo(S, centreOf = () => S.centre, R1in = S.r * 1.12, back = S.centre) {
   // per edge point: down the cut's wall (along the gaze, from the skin back to the cut's depth: a skin seen at a slant
   // or under a brow showed a gap between its cut edge and the cup), then round the ball to its back pole
-  const R1 = S.r * 1.12, pts = [], idx = [], step = Math.max(1, Math.floor(S.rim.length / 40)), mer = [];
+  const R1 = R1in, pts = [], idx = [], step = Math.max(1, Math.floor(S.rim.length / 40)), mer = [];
   const bottom = S.dFront - 0.6 * S.width;
   S.rim.filter((_, i) => i % step === 0).forEach((p) => {
     const top = p.clone().addScaledVector(S.n, -0.01 * S.width);
     const q = p.clone().addScaledVector(S.n, Math.min(0, bottom - S.dn(p)));   // (the wall's foot)
-    const d = q.clone().sub(S.centre), lat = d.clone().addScaledVector(S.n, -d.dot(S.n));
+    const C = centreOf(p), d = q.clone().sub(C), lat = d.clone().addScaledVector(S.n, -d.dot(S.n));
     if (lat.lengthSq() < 1e-18) return;
     const ax = lat.clone().normalize(), th0 = Math.atan2(lat.length(), d.dot(S.n)), rho0 = Math.max(d.length(), R1 * 0.98);
     const col = [pts.length / 3];
@@ -1501,12 +1519,12 @@ function socketGeo(S) {
     for (let k = 0; k < 9; k++) {
       const t = k / 8, th = th0 + (Math.PI * 0.92 - th0) * t, rho = rho0 + (R1 - rho0) * Math.min(1, t * 2.5);
       col.push(pts.length / 3);
-      const v = S.centre.clone().addScaledVector(S.n, Math.cos(th) * rho).addScaledVector(ax, Math.sin(th) * rho);
+      const v = C.clone().addScaledVector(S.n, Math.cos(th) * rho).addScaledVector(ax, Math.sin(th) * rho);
       pts.push(v.x, v.y, v.z);
     }
     mer.push(col);
   });
-  const pole = pts.length / 3, pp = S.centre.clone().addScaledVector(S.n, -R1);
+  const pole = pts.length / 3, pp = back.clone().addScaledVector(S.n, -R1);
   pts.push(pp.x, pp.y, pp.z);
   for (let i = 0; i < mer.length; i++) {
     const a = mer[i], b = mer[(i + 1) % mer.length];
@@ -1519,6 +1537,7 @@ function socketGeo(S) {
 }
 const sockMats = { L: new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide }),
                    R: new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide }) };
+const sockDark = { L: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), R: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }) };   // (a magic eye's cup)
 // the opening in the live view: the skin's own materials hide what is inside each outline, pixel by pixel, the way
 // Blender cuts it (its edges split right on the curve) - whole triangles left out gave a stepped edge and gaps to the
 // socket (the user's nurgl). Per eye: its frame, the cut's depth band and reach, the outline (48 points) in its plane
@@ -1567,7 +1586,28 @@ function eyeBuild() {   // the openings, the balls and their sockets as the eyes
   skinRests().forEach((r) => { const ms = r.mesh.userData.mat || r.mesh.material; (Array.isArray(ms) ? ms : [ms]).forEach(holeMaterial); });
   let k = 0;
   const bad = [];
-  for (const side of ['L', 'R']) {
+  if (slitOn()) {   // SLIT: one opening for both eyes (blender_creature_eyes.py slit_eyes)
+    if (slit) {
+      const S = eyeSolve(slit, true);
+      const ln = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(catmull(slit, 12)),
+        new THREE.LineBasicMaterial({ color: S.ok && S.face ? 0x5fd38a : 0xff4040, depthTest: false, transparent: true }));
+      ln.renderOrder = 11; eyeView.add(ln);
+      if (S.ok && S.face) {
+        EYE_U.eC0.value[0].copy(S.c0); EYE_U.eEx.value[0].copy(S.ex); EYE_U.eEy.value[0].copy(S.ey); EYE_U.eN.value[0].copy(S.n);
+        EYE_U.eCtr.value[0].copy(S.centre0);
+        EYE_U.eBand.value[0].set(S.dFront - 0.6 * S.width, S.dFront + S.width, 2 * Math.max(S.width, S.height), 0);
+        for (let i = 0; i < 48; i++) EYE_U.ePoly.value[i].set(...S.poly[Math.floor(i * S.poly.length / 48)]);   // (48 of its points)
+        k = 1;
+        const two = slitSolve(S);
+        two.forEach((M) => { mgEyes.push(M); magicAdd(M, S); });
+        const A = two[0].centre, B = two[1].centre, ab = B.clone().sub(A);
+        const onLine = (p) => A.clone().addScaledVector(ab, Math.max(0, Math.min(1, p.clone().sub(A).dot(ab) / Math.max(ab.lengthSq(), 1e-12))));
+        sockDark.L.color.copy(S.rimCol).multiplyScalar(0.35);
+        eyeView.add(new THREE.Mesh(socketGeo(S, onLine, two[0].r * 1.15, A.clone().add(B).multiplyScalar(0.5)), sockDark.L));
+      } else bad.push('{{js:sv.slit_pt}}');
+    }
+  }
+  for (const side of slitOn() ? [] : ['L', 'R']) {
     if (!eyes[side]) continue;
     const S = eyeSolve(eyes[side]);
     // the outline drawn: green - the eye is in, red - it is not (said which below)
@@ -1596,13 +1636,14 @@ function eyeBuild() {   // the openings, the balls and their sockets as the eyes
     ball.matrixAutoUpdate = false;
     if (!M) eyeView.add(ball); else g.dispose();
     sockMats[side].color.copy(S.rimCol);
-    eyeView.add(new THREE.Mesh(socketGeo(S), sockMats[side]));
+    if (M) { sockDark[side].color.copy(S.rimCol).multiplyScalar(0.35); eyeView.add(new THREE.Mesh(socketGeo(S), sockDark[side])); }   // (unlit: the game's script the same)
+    else eyeView.add(new THREE.Mesh(socketGeo(S), sockMats[side]));
   }
   EYE_U.eyeN.value = k;
   magicLight();
   eyeMat.emissive.set(look.glow > 0 ? '#ffffff' : '#000000'); eyeMat.emissiveMap = look.glow > 0 ? eyeTex : null;
   eyeMat.emissiveIntensity = look.glow * 1.2; eyeMat.needsUpdate = true;
-  $('eStatus').textContent = !eyes.L && !eyes.R ? '{{js:sv.eyes_click}}' : bad.length ? bad.join(', ') + ': {{js:sv.eyes_off_skin}}' : '';
+  $('eStatus').textContent = !eyes.L && !eyes.R && !(slitOn() && slit) ? '{{js:sv.eyes_click}}' : bad.length ? bad.join(', ') + ': {{js:sv.eyes_off_skin}}' : '';
 }
 // ---- magic eyes (blender_creature_eyes.py "kind": "magic"): a glowing sphere in each socket - an empty one (a skull's)
 // not cut, the sphere at its depth and never through its walls; a painted eye cut as ever, the sphere in its cup. The
@@ -1688,7 +1729,11 @@ function magicAdd(M, S) {   // the core (UV mapped as the eye's ball: its pole a
 function magicLight() {   // one small light between the eyes (cheap: no shadow), as the game's script puts it
   const on = mode === 'eyes' && magicOn() && mg.light && mgEyes.length > 0;
   mgLight.visible = on;
-  if (on) { mgLight.position.set(0, 0, 0); mgEyes.forEach((m) => mgLight.position.add(m.centre)); mgLight.position.multiplyScalar(1 / mgEyes.length); }
+  if (on) {   // (behind a cut the light goes out in front of the opening, as the game's script puts it: in the cup it lit
+    // the cup's walls in flat sheets)
+    mgLight.position.set(0, 0, 0); mgEyes.forEach((m) => mgLight.position.add(m.centre)); mgLight.position.multiplyScalar(1 / mgEyes.length);
+    if (mgEyes.some((m) => m.cut)) mgLight.position.addScaledVector(new V3(0, 0, 1), mgEyes[0].r * 2.5);
+  }
 }
 const sceneLights = () => scene.children.filter((o) => o.isLight && o !== mgLight);
 let mgLit = null;
@@ -1711,6 +1756,7 @@ function magicTick(t) {
 function magicUi() {
   document.querySelectorAll('#eyeKind button').forEach((b) => b.classList.toggle('on', b.dataset.k === eyeKind));
   $('eyeMagic').hidden = !magicOn(); $('eyeNormal').hidden = magicOn();
+  if ($('slitBtns')) $('slitBtns').hidden = !slitOn();
   $('mgColor').value = hex(mg.color); $('mgStrength').value = mg.strength; $('mgHalo').value = mg.halo; $('mgPupil').value = mg.pupil;
   $('mgPupilSize').value = mg.pupil_size; $('mgCut').value = mg.cut; $('mgDepth').value = mg.depth; $('mgPulseSpeed').value = mg.pulse_speed;
   $('mgPulse').value = mg.pulse; $('mgFlicker').value = mg.flicker; $('mgLight').checked = !!mg.light; $('mgLightEnergy').value = mg.light_energy;
@@ -1728,6 +1774,71 @@ document.querySelectorAll('#eyeKind button').forEach((b) => b.onclick = () => { 
 $('mgDark').onchange = magicDark;
 $('mgPresets').innerHTML = Object.entries(MG_PRESETS).map(([k, [nm, c]]) => `<button data-p="${k}"><span class="sw" style="background:${hex(c)}"></span>${nm}</button>`).join('');
 $('mgPresets').querySelectorAll('button').forEach((el) => el.onclick = () => { mg.color = [...MG_PRESETS[el.dataset.p][1]]; magicUi(); magicTexture(); });
+// ---- a visor's slit: one opening for both eyes (a helmet with no sockets), N points round it on the middle
+let slit = null;   // [V3 x N] (glTF world, rest)
+let slitPartner = -1;   // the picked point's mirror partner (-1: on the middle, kept there)
+const slitMarks = [];
+const slitOn = () => magicOn() && $('mgSlit').checked;
+function slitPartnerOf(i) {
+  if (!slit) return -1;
+  const half = Math.max(...slit.map((p) => Math.abs(p.x - mk.cx)), 1e-6);
+  if (Math.abs(slit[i].x - mk.cx) < 0.15 * half) return -1;
+  const m = mirrorPt(slit[i]);
+  let best = -1, bd = Infinity;
+  slit.forEach((q, j) => { if (j !== i && q.distanceTo(m) < bd) { bd = q.distanceTo(m); best = j; } });
+  return best;
+}
+function slitSolve(S) {   // blender_creature_eyes.py slit_eyes: two spheres at 27 % of its width each side of its middle
+  const r = 0.14 * S.width * +$('eyeSize').value, far = 3 * Math.max(S.width, S.height), rimMax = Math.max(...S.rim.map((p) => S.dn(p)));
+  return [1, -1].map((k) => {
+    const a0 = S.centre0.clone().addScaledVector(S.ex, k * 0.27 * S.width * Math.sign(S.ex.x || 1));
+    const h = S.cast(a0);
+    let d = h && Math.abs(S.dn(h) - S.dFront) < S.width ? S.dn(h) : Math.max(S.dFront, 0);
+    d = Math.min(d, rimMax);
+    return { cut: true, empty: false, r, centre: a0.clone().addScaledVector(S.n, d - S.dn(a0) - r * 0.85 - mg.depth * r) };
+  });
+}
+function placeSlit(p, nrm) {   // a click on the visor: 8 points round a long narrow outline on the middle, at the click's height
+  const before = snapMarks();
+  const a = eyes.L && eyes.R ? eyes.L[0].distanceTo(eyes.R[0]) * 1.4 : H * 0.035, b = a * 0.2;
+  let ex = new V3(1, 0, 0).addScaledVector(nrm, -nrm.x);
+  if (ex.lengthSq() < 1e-6) ex = new V3(1, 0, 0);
+  ex.normalize();
+  const ey = nrm.clone().cross(ex).normalize();
+  if (ey.y < 0) ey.negate();
+  const c = new V3(mk.cx, p.y, p.z);
+  slit = Array.from({ length: 8 }, (_, i) => {
+    const t = Math.PI / 2 + 2 * Math.PI * i / 8, q = c.clone().addScaledVector(ex, a * Math.cos(t)).addScaledVector(ey, b * Math.sin(t));
+    if (Math.abs(q.x - mk.cx) < 1e-9) q.x = mk.cx;
+    const h = castSkin(q.clone().addScaledVector(nrm, a * 2), nrm.clone().negate(), a * 4);
+    return h ? h.point.clone() : q;
+  });
+  marksDone(before);
+  eyeMarksUi();
+  pickMark('s:0');
+  eyeLater();
+}
+function slitEdit(add) {   // «+ point» after the picked one (its mirror too), «− point» the picked one (its mirror too)
+  if (!slit) return;
+  const before = snapMarks(), i = mk.sel && mk.sel[0] === 's' ? +mk.sel.slice(2) : slit.length - 1, j = $('eyeMirror').checked ? slitPartnerOf(i) : -1;
+  if (add) {
+    const mid = (a) => slit[a].clone().add(slit[(a + 1) % slit.length]).multiplyScalar(0.5);
+    const ins = [[i, mid(i)]];
+    if (j >= 0) ins.push([(j - 1 + slit.length) % slit.length, mid((j - 1 + slit.length) % slit.length)]);
+    ins.sort((x, y) => y[0] - x[0]).forEach(([at, q]) => slit.splice(at + 1, 0, q));
+  } else {
+    const kill = [i, j].filter((x) => x >= 0).sort((x, y) => y - x);
+    if (slit.length - kill.length < 4) return;
+    kill.forEach((x) => slit.splice(x, 1));
+    mk.sel = null; gizmo.detach();
+  }
+  marksDone(before);
+  eyeMarksUi();
+  eyeLater();
+}
+$('slitAdd').onclick = () => slitEdit(true);
+$('slitDel').onclick = () => slitEdit(false);
+$('mgSlit').onchange = () => { $('slitBtns').hidden = !slitOn(); mk.sel = null; gizmo.detach(); eyeMarksUi(); eyeLater(); };
 let eyeQueued = false;
 const eyeLater = () => { if (!eyeQueued) { eyeQueued = true; requestAnimationFrame(() => { eyeQueued = false; eyeBuild(); }); } };
 const mirrorPt = (p) => new V3(2 * mk.cx - p.x, p.y, p.z);
@@ -1767,7 +1878,13 @@ function eyeMarksUi() {
       eyeMarks[side].push(s);
     }
   }
-  $('eyePts').innerHTML = ['L', 'R'].filter((s) => eyes[s]).map((s) => EYEPTS.map((k, i) =>
+  while (slitMarks.length < (slit ? slit.length : 0)) {
+    const s = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({ color: '#e8cf2a', depthTest: false, transparent: true }));
+    s.renderOrder = 12; s.visible = false; scene.add(s);
+    slitMarks.push(s);
+  }
+  $('eyePts').innerHTML = slitOn() ? (slit || []).map((_, i) => `<button data-k="s:${i}"><span class="sw" style="background:#e8cf2a"></span>{{js:sv.slit_pt}} · ${i + 1}</button>`).join('')
+    : ['L', 'R'].filter((s) => eyes[s]).map((s) => EYEPTS.map((k, i) =>
     `<button data-k="y:${s}${i}"><span class="sw" style="background:${ECOL[k]}"></span>${SIDE[s]} · ${ENAME[k]}</button>`).join('')).join('');
   $('eyePts').querySelectorAll('button').forEach((el) => el.onclick = () => pickMark(el.dataset.k));
 }
@@ -1795,13 +1912,15 @@ function eyesInit() {
   $('eyeForward').value = DATA.eyes && DATA.eyes.forward != null ? DATA.eyes.forward : 0.5;
   eyeKind = (DATA.eyes && DATA.eyes.kind) || (DATA.eye_kind) || 'normal';
   mg = { ...MG_DEF, ...((DATA.eyes && DATA.eyes.magic) || {}) };
+  slit = DATA.eyes && DATA.eyes.slit ? DATA.eyes.slit.map((p) => new V3(...p)) : null;
+  $('mgSlit').checked = !!slit; $('slitBtns').hidden = !(eyeKind === 'magic' && slit);
   lookUi(); eyeTexture(); eyeMarksUi(); magicUi(); magicTexture();
 }
 const eyesReq = () => ({ ...Object.fromEntries(['L', 'R'].filter((s) => eyes[s]).map((s) => [s, eyes[s].map(arr)])),
   look, size: +$('eyeSize').value, forward: +$('eyeForward').value, mirror: $('eyeMirror').checked, kind: eyeKind,
-  ...(magicOn() ? { magic: { ...mg } } : {}) });
+  ...(magicOn() ? { magic: { ...mg } } : {}), ...(slitOn() && slit ? { slit: slit.map(arr) } : {}) });
 $('eyesGo').onclick = () => {
-  if (!eyes.L && !eyes.R) { $('eStatus').textContent = '{{js:sv.eyes_click}}'; return; }
+  if (!eyes.L && !eyes.R && !(slitOn() && slit)) { $('eStatus').textContent = '{{js:sv.eyes_click}}'; return; }
   send({ action: 'eyes', eyes: eyesReq() }, $('eStatus'));
 };
 $('eyesOff').onclick = () => send({ action: 'eyes_off' }, $('eStatus'));
@@ -1860,6 +1979,7 @@ gizmo.addEventListener('objectChange', () => { if (EDIT && mode === 'view') $('k
 window.sv = { mouth, mk, bones, setMode, pickMark, mouthPaint, castRest, H: () => H,
   setEyes: (e) => { for (const k of ['L', 'R']) eyes[k] = e[k] ? e[k].map((p) => new THREE.Vector3(...p)) : null; eyeMarksUi(); eyeBuild(); },
   magic: () => ({ mg, eyes: mgEyes.map((m) => ({ cut: m.cut, empty: m.empty, r: m.r, centre: m.centre.toArray() })) }),
+  setSlit: (pts) => { $('mgSlit').checked = true; $('mgSlit').onchange(); slit = pts.map((p) => new THREE.Vector3(...p)); eyeMarksUi(); eyeBuild(); },
   look: (c, d, dir) => { const w = dir ? new THREE.Vector3(...dir).normalize() : new THREE.Vector3(0, .05, 1); camera.position.set(c.x + w.x * d, c.y + w.y * d, c.z + w.z * d); camera.near = d / 50; camera.updateProjectionMatrix(); controls.target.copy(c); controls.update(); },
   screen: (p) => { const v = new THREE.Vector3(...p).project(camera), r = renderer.domElement.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; },
   eyes, eyeSolve, eyeBuild, eyesReq, placeEye: (p, n) => placeEye(new THREE.Vector3(...p), new THREE.Vector3(...n).normalize()),
@@ -1928,9 +2048,11 @@ function frame() {
   const ms = mouth.hinge && mouth.upper ? Math.min(Math.max(mouth.hinge.distanceTo(mouth.upper) * .07, H * .002), H * .008) : H * .008;
   MOUTH.forEach((k) => { const s = mouthMarks[k]; if (s && mouth[k]) { s.position.copy(mouth[k]); s.scale.setScalar(ms); } });
   if (mode === 'eyes' && magicOn()) magicTick(clock.elapsedTime);
+  const sOn = mode === 'eyes' && slitOn();
   if (mode === 'eyes') ['L', 'R'].forEach((s) => { if (!eyes[s]) return;
     const es = Math.min(Math.max(eyes[s][0].distanceTo(eyes[s][2]) * .06, H * .0015), H * .006);
-    eyeMarks[s].forEach((x, i) => { x.position.copy(eyes[s][i]); x.scale.setScalar(es); x.visible = true; }); });
+    eyeMarks[s].forEach((x, i) => { x.position.copy(eyes[s][i]); x.scale.setScalar(es); x.visible = !sOn; }); });
+  slitMarks.forEach((x, i) => { x.visible = sOn && !!slit && i < slit.length; if (x.visible) { x.position.copy(slit[i]); x.scale.setScalar(H * .003); } });
   $('badge').textContent = mode !== 'view' ? (mk.sel ? markName(mk.sel) : '') : selected ? selected.name.replace(/^mixamorig\d*:?/i, '') : (DATA.badge || '');
   $('badge').hidden = !$('badge').textContent;
   renderer.render(scene, camera);

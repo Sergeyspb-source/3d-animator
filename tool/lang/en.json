@@ -4419,5 +4419,11 @@
  "cr.swap_done": "Clip models updated: {0}.",
  "web.face_magic": "Magic eyes",
  "web.face_magic_hint": "Glowing spheres in the sockets — for skeletons, ghosts, demons: outline the sockets in the «Eyes» mode, pick the colour and the pulse, «Put the eyes in». The clip models get the new body; in Godot the eyes pulse.",
- "web.task_magic_eyes": "Magic eyes"
+ "web.task_magic_eyes": "Magic eyes",
+ "cr.magic_slit": "two spheres behind a visor's slit",
+ "sv.mg_slit": "One slit for both eyes (a visor)",
+ "sv.mg_slit_tip": "For a helmet without sockets: click the visor - a long outline of 8 points goes on the middle; move the points (mirrored), «+ point» / «− point» for a T shape. Inside: the cut, one dark cup and two spheres",
+ "sv.mg_slit_add": "+ point",
+ "sv.mg_slit_del": "− point",
+ "sv.slit_pt": "Slit"
 }

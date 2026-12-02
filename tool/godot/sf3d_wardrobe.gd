@@ -14,7 +14,9 @@
 ## [--focus=RightHand] (the point looked at: that bone, where the clip has it when the picture is taken)
 ## [--face=<line> [--face_at=1.5]] (a face line said from the start: a lip-sync or a face recording copied to res://face;
 ## --face_at holds its face at that moment, without the sound - for a picture)
-## [--dark] (the lights down to a glimmer: magic eyes judged in the dark)
+## [--dark] (the lights down to a glimmer: magic eyes judged in the dark) [--target=x,y,z] (the world point looked at)
+## [--focus=eyes] (the camera on the magic eyes as the clip holds the head)
+## [--eyes_light=0|1] [--eyes_halo=0..1] (the magic eyes' light and halo over what the model says: a check)
 ## Magic eyes (MagicEye_* meshes, SF3D «Eyes → Magic»): sf3d_magic_eyes.gd brings them to life (pulse, soft halo, the
 ## socket's light) and the environment's glow is turned on for them.
 extends Node3D
@@ -98,6 +100,11 @@ func _ready() -> void:
 	_magic = MagicEyes.apply(_model)
 	if _magic:
 		MagicEyes.glow(_env)
+		if _args.has("eyes_light"):   # (a check: --eyes_light=0|1, --eyes_halo=0..1 over what the model says)
+			_magic.set_lit(String(_args["eyes_light"]) == "1")
+		if _args.has("eyes_halo"):
+			_magic.cfg["halo"] = float(_args["eyes_halo"])
+			_magic._apply_cfg()
 	if _args.has("dark"):   # (night: the eyes' own light judged)
 		_env.background_color = Color(0.01, 0.01, 0.014)
 		_env.ambient_light_energy = 0.04
@@ -136,6 +143,9 @@ func _ready() -> void:
 		_dist /= float(args.get("zoom", "1"))
 		_pitch = float(args.get("pitch", str(_pitch)))
 		_target.y += float(args.get("rise", "0")) * box.size.y
+		if args.has("target"):   # (a close look: --target=x,y,z, the world point looked at; --focus overrides it)
+			var xyz := String(args["target"]).split(",")
+			_target = Vector3(float(xyz[0]), float(xyz[1]), float(xyz[2]))
 		_place_camera()
 	if args.has("shot"):
 		while at[0] > 0 and not String(_blocks[at[0]]["state"]) in ["loaded", "error"]:   # (the block made and loaded first)
@@ -782,7 +792,11 @@ func _shoot(path: String, at: float, focus := "") -> void:
 		await get_tree().create_timer(minf(at, 0.25)).timeout
 	else:
 		await get_tree().create_timer(at).timeout
-	if focus != "":   # the camera on a bone as the clip has it now
+	if focus == "eyes" and _magic:   # (the magic eyes as the clip holds the head now)
+		_target = _magic.centre_now()
+		_place_camera()
+		await RenderingServer.frame_post_draw
+	elif focus != "":   # the camera on a bone as the clip has it now
 		var sk := Equip.skeleton_of(_model)
 		for i in (sk.get_bone_count() if sk else 0):
 			if sk.get_bone_name(i).ends_with(focus):

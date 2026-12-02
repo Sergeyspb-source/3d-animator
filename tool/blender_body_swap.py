@@ -62,6 +62,12 @@ for tgt in job["targets"]:
         continue
     old = [o for o in scene.objects if o.type == "MESH"]
     bones = {b.name for b in arm.data.bones}
+    for o in old:   # (gone before the body comes: its meshes keep their names - MagicEye_L, not MagicEye_L.001)
+        bpy.data.objects.remove(o, do_unlink=True)
+    for coll in (bpy.data.meshes, bpy.data.materials, bpy.data.images):
+        for x in [x for x in coll if x.users == 0]:
+            coll.remove(x)
+    old = []
     keep = set(scene.objects)
     bpy.ops.import_scene.gltf(filepath=job["body"])
     new = [o for o in scene.objects if o not in keep]

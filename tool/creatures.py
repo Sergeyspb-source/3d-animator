@@ -468,6 +468,8 @@ def set_eyes(cfg, d: Path, name: str, eyes: dict, rigged: Path | None = None):
     if not rigged.exists():
         raise RuntimeError(_t("cr.view_needs_skeleton"))
     sides = {s: eyes[s] for s in ("L", "R") if eyes.get(s) and len(eyes[s]) == 4}
+    if eyes.get("kind") == "magic" and eyes.get("slit") and len(eyes["slit"]) >= 4:   # (a visor's one slit for both eyes)
+        sides = {"S": eyes["slit"]}
     if not sides:
         raise RuntimeError(_t("cr.eyes_none"))
     base = _noeyes(rigged)
@@ -491,7 +493,7 @@ def set_eyes(cfg, d: Path, name: str, eyes: dict, rigged: Path | None = None):
     except RuntimeError as e:
         shutil.copy2(base, rigged)   # (a failed cut: the model without eyes, not half made)
         raise RuntimeError(_t("cr.eyes_failed", str(e)[-400:])) from e
-    meta["eyes"] = {**sides, "look": look, "size": float(eyes.get("size", 1.0)), "forward": float(eyes.get("forward", 0.5)),
+    meta["eyes"] = {**{k: v for k, v in sides.items() if k != "S"}, **({"slit": sides["S"]} if "S" in sides else {}), "look": look, "size": float(eyes.get("size", 1.0)), "forward": float(eyes.get("forward", 0.5)),
                     "mirror": bool(eyes.get("mirror", True)), "kind": kind, **({"magic": magic} if magic else {}),
                     "cut": kind != "magic" or any(v.get("magic") == "cut" for v in rep["eyes"].values())}
     if creature:
@@ -499,7 +501,7 @@ def set_eyes(cfg, d: Path, name: str, eyes: dict, rigged: Path | None = None):
     (d / f"{name}_rig.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     yield _t("cr.eyes_done", ", ".join(f"{s} r {v['radius']:.3g} · {v['bone']}" for s, v in rep["eyes"].items()))
     if kind == "magic":
-        yield _t("cr.magic_done", ", ".join(_t("cr.magic_socket") if v.get("magic") == "socket" else _t("cr.magic_cut")
+        yield _t("cr.magic_done", ", ".join(_t({"socket": "cr.magic_socket", "slit": "cr.magic_slit"}.get(v.get("magic"), "cr.magic_cut"))
                                             for v in rep["eyes"].values()))
     if not creature:   # (a character: the models the fitting room plays get the new body)
         yield from swap_body(cfg, rigged)
