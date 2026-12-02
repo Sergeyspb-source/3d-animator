@@ -4346,5 +4346,7 @@
  "web.af_gal_pick": "Gallery group",
  "web.af_gal_build": "Make the block",
  "web.af_gal_not_made": "This gallery block is not made on the character yet. «Make the block» carries its clips onto the skeleton (Blender, about a minute per 50 clips); then they can be edited.",
- "web.af_gal_stale": "the block is older than the character or the retarget — make it again"
+ "web.af_gal_stale": "the block is older than the character or the retarget — make it again",
+ "ui.rig_edits_reapplied": "The hand edits are on the model again: {0} points of {1}, {2} bones of another length.",
+ "ui.rig_edits_other_rig": "This character's shape edits were made on its skeleton by landmarks: they are not laid on the auto-rig."
 }

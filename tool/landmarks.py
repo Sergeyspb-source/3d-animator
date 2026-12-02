@@ -1388,6 +1388,8 @@ def build(src: Path, landmarks: dict, naming, cfg, weld=True, mouth=True, eyes=T
         if fe:
             if fe["keys"]:
                 yield _t("lm.face_edits_reapplied", fe["points"], fe["points"] + fe["missed"], ", ".join(fe["keys"]))
+            if (fe.get("bones") or {}).get("bones"):   # («Форма» → «Длина кости»)
+                yield _t("ui.rig_edits_reapplied", fe["points"], fe["points"] + fe["missed"], fe["bones"]["bones"])
             if fe.get("painted"):
                 yield _t("lm.tex_edits_reapplied", fe["painted"])
             if (fe.get("mesh") or {}).get("cut") or (fe.get("mesh") or {}).get("filled"):

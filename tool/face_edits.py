@@ -847,7 +847,7 @@ def paint_save(rigged: Path, layers: list, reset: bool = False) -> dict:
     edits = load(rigged)
     base = _base(rigged, edits)
     res = apply(base, rigged, edits, d)
-    edits["applied"] = _sig(rigged)
+    _mark(edits, rigged)
     paths(rigged)[0].write_text(json.dumps(edits, ensure_ascii=False), encoding="utf-8")
     return {**res, "layers": sorted(f.stem for f in d.glob("*.png")) if d.is_dir() else []}
 
@@ -855,6 +855,20 @@ def paint_save(rigged: Path, layers: list, reset: bool = False) -> dict:
 def _sig(p: Path):
     st = p.stat()
     return {"size": st.st_size, "mtime_ns": st.st_mtime_ns}
+
+
+def _applied(edits: dict, rigged: Path):
+    """The signature of this model file when the edits were last laid on it. The edits file is the character's, shared by
+    its two skeletons (<name>_landmarks_rigged.glb and <name>_rigged.glb): each keeps its own ("applied_by"), so laying
+    them on one never makes the other's edited model its «as built». Files of before: their one "applied"."""
+    by = edits.get("applied_by")
+    return by.get(Path(rigged).name) if isinstance(by, dict) else edits.get("applied")
+
+
+def _mark(edits: dict, rigged: Path):
+    s = _sig(Path(rigged))
+    edits["applied"] = s
+    edits.setdefault("applied_by", {})[Path(rigged).name] = s
 
 
 def load(rigged: Path) -> dict:
@@ -870,7 +884,7 @@ def _base(rigged: Path, edits: dict) -> Path:
     """The model as built: the kept copy, or - when the rigged GLB is not the one the edits were last laid on (a
     rebuild wrote it) - the rigged GLB itself, kept now."""
     noedit = paths(rigged)[1]
-    if not noedit.exists() or edits.get("applied") != _sig(rigged):
+    if not noedit.exists() or _applied(edits, rigged) != _sig(rigged):
         shutil.copy2(rigged, noedit)
     return noedit
 
@@ -915,7 +929,7 @@ def save(rigged: Path, changes: dict, reset=None) -> dict:
     now, built = prim_positions(rigged), prim_positions(base)
     n = sum(merge(edits, k, _as_built(g, now, built)) for k, g in (changes or {}).items())
     res = apply(base, rigged, edits, tex_dir(rigged))
-    edits["applied"] = _sig(rigged)
+    _mark(edits, rigged)
     paths(rigged)[0].write_text(json.dumps(edits, ensure_ascii=False), encoding="utf-8")
     try:   # the face at rest moved: the pieces' masks follow the skin
         res["masks"] = remask(rigged, now)
@@ -946,7 +960,7 @@ def shape_save(rigged: Path, changes=None, bones=None, reset: bool = False) -> d
     now, built = prim_positions(rigged), prim_positions(base)
     n = merge(edits, SHAPE, _as_built(changes, now, built)) if changes else 0
     res = apply(base, rigged, edits, tex_dir(rigged))
-    edits["applied"] = _sig(rigged)
+    _mark(edits, rigged)
     paths(rigged)[0].write_text(json.dumps(edits, ensure_ascii=False), encoding="utf-8")
     try:
         masks = remask(rigged, now)
@@ -965,7 +979,7 @@ def shape_state(rigged: Path) -> dict:
     noedit = paths(rigged)[1]
     out = {"bones": edits.get("bones") or [], "shape_points": sum(len(g["v"]) for g in (edits.get("keys") or {}).get(SHAPE, [])),
            "delta": []}
-    if not noedit.exists() or edits.get("applied") != _sig(rigged):
+    if not noedit.exists() or _applied(edits, rigged) != _sig(rigged):
         return out   # (the model is as built: no shift)
     now, built = prim_positions(rigged), prim_positions(noedit)
     nown, builtn = prim_normals(rigged), prim_normals(noedit)
@@ -1011,7 +1025,7 @@ def mesh_save(rigged: Path, cut: dict, fill: dict, reset: bool = False) -> dict:
     if not store:
         edits.pop("mesh", None)
     res = apply(base, rigged, edits, tex_dir(rigged))
-    edits["applied"] = _sig(rigged)
+    _mark(edits, rigged)
     paths(rigged)[0].write_text(json.dumps(edits, ensure_ascii=False), encoding="utf-8")
     return {**res, "sent": n}
 
@@ -1026,6 +1040,6 @@ def reapply(rigged: Path):
         return None
     base = _base(rigged, edits)
     res = apply(base, rigged, edits, tex_dir(rigged))
-    edits["applied"] = _sig(rigged)
+    _mark(edits, rigged)
     paths(rigged)[0].write_text(json.dumps(edits, ensure_ascii=False), encoding="utf-8")
     return {**res, "keys": sorted(edits.get("keys") or {})}

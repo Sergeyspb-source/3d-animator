@@ -1193,6 +1193,24 @@ def _export_assets():
     return out
 
 
+def _reapply_edits(dst: Path, log: list):
+    """The character's hand edits (shape «Форма», bones' lengths, expressions, texture, mesh: face_edits.py) laid on the
+    new auto-rig, found by place, as the landmark build does. Only when this rig is the character's one: with a rig by
+    landmarks beside it the edits were made on that one (its mesh is cut at the mouth and the eyes), not here."""
+    try:
+        import face_edits as FE
+        if dst.with_name(dst.name.replace("_rigged.glb", "_landmarks_rigged.glb")).exists():
+            if FE.paths(dst)[0].exists():
+                log.append(_t("ui.rig_edits_other_rig"))
+            return
+        fe = FE.reapply(dst)
+        if fe:
+            log.append(_t("ui.rig_edits_reapplied", fe["points"], fe["points"] + fe["missed"],
+                          (fe.get("bones") or {}).get("bones", 0)))
+    except Exception as e:  # noqa: BLE001 — the skeleton is built; the edits stay in their file
+        log.append(_t("lm.face_edits_reapply_failed", e))
+
+
 def rig_core(src, dst, name, cfg, naming_key, tries, log, emit, kind="humanoid"):
     """Skeleton + weights + standard names for one GLB. Shared by the rigging accordion, the generation flow
     and the batch. A generator (use `yield from`); returns the result dict, or None if it failed."""
@@ -1238,6 +1256,7 @@ def rig_core(src, dst, name, cfg, naming_key, tries, log, emit, kind="humanoid")
         (dst.parent / f"{name}_rig.json").write_text(
             json.dumps(dict(source=str(src), naming=naming_key, **result), indent=2, ensure_ascii=False),
             encoding="utf-8")
+        _reapply_edits(dst, log)
     except Exception as e:  # noqa: BLE001
         log.append(_t("ui.rigging_error", name, type(e).__name__, e))
         result = None

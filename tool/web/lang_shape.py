@@ -97,6 +97,10 @@ TEXTS = {
     "web.shape_masks_failed": ("Маски вещей не поправлены: {0}", "The pieces' masks were not moved: {0}"),
     "web.shape_masks": ("Маски вещей пошли за кожей: {0} точек в {1} файлах.", "The pieces' masks followed the skin: {0} points in {1} files."),
     "web.shape_refit": ("Вещи над изменённой кожей — примерьте заново: {0}.", "Pieces over the changed skin - fit them again: {0}."),
+    "ui.rig_edits_reapplied": ("Ручные правки снова на модели: точек {0} из {1}, костей другой длины {2}.",
+                               "The hand edits are on the model again: {0} points of {1}, {2} bones of another length."),
+    "ui.rig_edits_other_rig": ("Правки формы этого персонажа сделаны на скелете по ориентирам — на автоскелет они не кладутся.",
+                               "This character's shape edits were made on its skeleton by landmarks: they are not laid on the auto-rig."),
     "web.shape_grip": ("Оружие у изменённой кисти — проверьте хват в примерочной: {0}.", "Weapons by the changed hand - check the grip in the fitting room: {0}."),
 }
 
