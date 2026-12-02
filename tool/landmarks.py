@@ -838,7 +838,9 @@ def wardrobe(cfg, rigged: Path, face: str = "", open_window: bool = True) -> dic
     for p in pieces:   # what of the body each one hides: SF3DEquip.wear() reads it beside the piece
         if p.with_suffix(".mask.json").exists():
             files[f"wear_{p.name[:-4]}.mask.json"] = p.with_suffix(".mask.json")
-    for old in [*proj.glob("wear_*.glb"), *proj.glob("wear_*.mask.json")]:   # a piece taken off since the last time
+        if p.with_suffix(".weld.json").exists():   # (the skin welded to its plate: body_weld.py)
+            files[f"wear_{p.name[:-4]}.weld.json"] = p.with_suffix(".weld.json")
+    for old in [*proj.glob("wear_*.glb"), *proj.glob("wear_*.mask.json"), *proj.glob("wear_*.weld.json")]:   # a piece taken off since the last time
         if old.name not in files:
             old.unlink()
             Path(str(old) + ".import").unlink(missing_ok=True)

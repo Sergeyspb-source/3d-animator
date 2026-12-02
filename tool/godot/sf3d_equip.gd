@@ -136,10 +136,12 @@ static func wear(character: Node, piece: PackedScene, mask := "", layer := -1.0)
 		var keys := _mask_keys(path)
 		var press := _mask_press(path)
 		var press_reach := _mask_reach(path)
-		if not keys.is_empty() or not press.is_empty():
+		var weld := _mask_weld(path.trim_suffix(".mask.json") + ".weld.json")
+		if not keys.is_empty() or not press.is_empty() or not weld.is_empty():
 			out[0].set_meta("sf3d_mask", keys)
 			out[0].set_meta("sf3d_press", press)
 			out[0].set_meta("sf3d_press_reach", press_reach)
+			out[0].set_meta("sf3d_weld", weld)
 			out[0].set_meta("sf3d_character", character)
 			_hide_body(character)
 	if out.size() > 0 and not kind in OVER_SKIP:   # a belt over clothes cinches them, belts and sheaths go over what is worn
@@ -1653,6 +1655,53 @@ static func _mask_reach(path: String) -> Dictionary:
 	return out
 
 
+## The body's skin welded to a piece's plate (<piece>.weld.json beside its mask: tool/body_weld.py, 2026-12-02): under the
+## plate the skin is hidden past a reserve (the mask), the reserve's band takes weights going over from its own to the
+## plate's, its inner row the plate's own - it stretches out from under the edge instead of coming through the plate.
+## Place -> [4 bone names (as the skeleton's: «:» and «/» as «_»), 4 weights]. No file: nothing (the pieces made before).
+## The body's own skin only: a garment worn under the piece keeps its own way (_press_cloth, _apply_clearance).
+static func _mask_weld(path: String) -> Dictionary:
+	var out := {}
+	if not FileAccess.file_exists(path):
+		return out
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (data is Dictionary):
+		return out
+	var names := []
+	for b in data.get("bones", []):
+		names.append(_bone_key(String(b)))
+	for e in data.get("verts", []):
+		if e.size() < 11:
+			continue
+		var bn := PackedStringArray()
+		var ws := PackedFloat32Array()
+		for j in 4:
+			bn.append(names[int(e[3 + 2 * j])] if int(e[3 + 2 * j]) < names.size() else "")
+			ws.append(float(e[4 + 2 * j]))
+		out[Vector3i(int(e[0]), int(e[1]), int(e[2]))] = [bn, ws]
+	return out
+
+
+static func _bone_key(n: String) -> String:   # (Godot's import writes a bone's «:» and «/» as «_»)
+	return n.replace(":", "_").replace("/", "_")
+
+
+## A body mesh's bone slots by bone name (its skin's binds; without a skin the skeleton's bones themselves).
+static func _bind_slots(mi: MeshInstance3D, skel: Skeleton3D) -> Dictionary:
+	var out := {}
+	var sk: Skin = mi.skin
+	if sk == null:
+		for b in skel.get_bone_count():
+			out[_bone_key(skel.get_bone_name(b))] = b
+		return out
+	for i in sk.get_bind_count():
+		var nm := String(sk.get_bind_name(i))
+		if nm == "" and sk.get_bind_bone(i) >= 0:
+			nm = skel.get_bone_name(sk.get_bind_bone(i))
+		out[_bone_key(nm)] = i
+	return out
+
+
 static func _press_at(moved: Dictionary, v: Vector3) -> Variant:   # (found as _in_mask finds a place)
 	var opts := []
 	for c in [v.x, v.y, v.z]:
@@ -1677,10 +1726,12 @@ static func _hide_body(character: Node) -> void:
 		return
 	var hide := {}   # (and the pieces' parts out over shown higher ones: _hide_pieces, at the end)
 	var press := {}
+	var weld := {}
 	for node in skel.get_children():
 		if node is MeshInstance3D and node.has_meta("sf3d_mask") and node.visible:
 			hide.merge(node.get_meta("sf3d_mask"))
 			_merge_deeper(press, node.get_meta("sf3d_press", {}))   # (under two pressing pieces: the deeper move)
+			weld.merge(node.get_meta("sf3d_weld", {}))
 	for node in character.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.has_meta("sf3d_piece") or mi.mesh == null:
@@ -1688,7 +1739,7 @@ static func _hide_body(character: Node) -> void:
 		if not mi.has_meta("sf3d_body_mesh"):
 			mi.set_meta("sf3d_body_mesh", mi.mesh)
 		var full: Mesh = mi.get_meta("sf3d_body_mesh")
-		if hide.is_empty() and press.is_empty():
+		if hide.is_empty() and press.is_empty() and weld.is_empty():
 			mi.mesh = full
 			continue
 		var am := ArrayMesh.new()
@@ -1697,6 +1748,7 @@ static func _hide_body(character: Node) -> void:
 		if full is ArrayMesh:
 			am.blend_shape_mode = (full as ArrayMesh).blend_shape_mode
 		var taken := 0
+		var slots := _bind_slots(mi, skel) if not weld.is_empty() else {}
 		for s in full.get_surface_count():
 			var arrays := full.surface_get_arrays(s)
 			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -1707,6 +1759,29 @@ static func _hide_body(character: Node) -> void:
 			hid.resize(verts.size())
 			for i in verts.size():
 				hid[i] = 1 if _in_mask(hide, verts[i]) else 0
+			if not weld.is_empty() and arrays[Mesh.ARRAY_BONES] != null and arrays[Mesh.ARRAY_WEIGHTS] != null:
+				var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]   # (welded to a plate: its weights there - at rest, before the moves)
+				var wgt: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+				var per := bones.size() / maxi(verts.size(), 1)
+				if per >= 4:
+					for i in verts.size():
+						var e = _press_at(weld, verts[i])
+						if e == null:
+							continue
+						var bn: PackedStringArray = e[0]
+						var ws: PackedFloat32Array = e[1]
+						var ok := true
+						for j in 4:
+							if ws[j] > 0.0 and not slots.has(bn[j]):
+								ok = false
+						if not ok:
+							continue
+						for j in per:
+							bones[i * per + j] = int(slots.get(bn[j], 0)) if j < 4 and ws[j] > 0.0 else 0
+							wgt[i * per + j] = ws[j] if j < 4 else 0.0
+						taken += 1
+					arrays[Mesh.ARRAY_BONES] = bones
+					arrays[Mesh.ARRAY_WEIGHTS] = wgt
 			if not press.is_empty():   # (after the look-ups: the masks are written for the places at rest)
 				for i in verts.size():
 					var d = _press_at(press, verts[i])

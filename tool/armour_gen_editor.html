@@ -417,7 +417,7 @@ function buildBody() {
     if (!charMeshes.includes(o) && SKIN_TRIS === Infinity) { SKIN_TRIS = idx.length / 3; SKIN_VERTS = pos.length / 3; }   // (the pieces' after the skin's)
     if (kindOfMesh.has(o)) VERT_KIND.push([pos.length / 3, kindOfMesh.get(o)]);
     o.updateMatrixWorld(true);
-    const g = o.geometry, P = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    const g = o.geometry, P = g.attributes.position, [si, sw] = ownSkin(o);
     const bmap = o.skeleton.bones.map((b) => id.get(b.name) ?? 0), base = pos.length / 3;
     for (let i = 0; i < P.count; i++) {   // the rest pose: the raw positions in the world (as Blender's REST)
       v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); pos.push(v.x, v.y, v.z);
@@ -462,8 +462,18 @@ async function loadMask(path) {   // positions in thousandths
     const m = new Set(list.filter((q) => q.length === 3).map((q) => q.join()));
     const moved = list.filter((q) => q.length === 6);   // (entries of six: a vertex moved, not hidden - an ear laid under a helmet)
     if (moved.length) m.press = new Map(moved.map((q) => [q.slice(0, 3).join(), q.slice(3).map((x) => x / 1000)]));
+    // (<piece>.weld.json beside it: the skin welded to the plate - body_weld.py - its weights there; none: nothing)
+    try {
+      const r = await fetch(fileUrl(path.replace(/\.mask\.json$/, '.weld.json')) + '?t=' + Date.now());
+      if (r.ok && /\.mask\.json$/.test(path)) { const wd = await r.json(); if (wd.verts && wd.verts.length) m.weld = new Map(wd.verts.map((e) => [e.slice(0, 3).join(), [0, 1, 2, 3].map((j) => [wd.bones[e[3 + 2 * j]], e[4 + 2 * j]])])); }
+    } catch (e) { /* no weld */ }
     return m;
   } catch (e) { return null; }
+}
+function weldOf(m, x, y, z) {   // the weights a weld puts on the vertex at this place (as inMask), or null
+  const opts = [x, y, z].map((v) => { const q = v * 1000, r = Math.round(q), f = q - r; return Math.abs(f) > .3 ? [r, r + Math.sign(f)] : [r]; });
+  for (const a of opts[0]) for (const b of opts[1]) for (const c of opts[2]) { const d = m.weld.get(`${a},${b},${c}`); if (d) return d; }
+  return null;
 }
 // a position in a mask: the nearest thousandth, and the next one too where a coordinate is near the cells' edge
 // (Blender's import moves vertices by ~1e-5)
@@ -484,8 +494,42 @@ function pressOf(m, x, y, z) {   // how far a mask moves the vertex at this plac
 // along its way in averaged round it, the skin beside it less and less over `fade`. Not hidden: the middle hidden as well
 // left holes in the hero's clips and more skin out (work/cuirass_round). A mask (an empty Set, .press: the moves)
 function underRule(parts, depth, fade = MM(30)) {
-  const geo = accGeo(parts.map((x) => x.acc)); geo.computeBoundingBox();
-  const H = HEIGHT, reach = .06 * H, box = geo.boundingBox.clone().expandByScalar(fade + .05 * H), e = 1e-3 * H;
+  const pts = skinUnder(accGeo(parts.map((x) => x.acc)), fade); if (!pts) return null;
+  const H = HEIGHT;
+  const grid = (list, cell) => { const g = new Map(), k = (v) => [Math.floor(v.x / cell), Math.floor(v.y / cell), Math.floor(v.z / cell)];
+    for (const q of list) { const c = k(q.W).join(); (g.get(c) || g.set(c, []).get(c)).push(q); }
+    return (v, r) => { const [x, y, z] = k(v); let best = Infinity; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let d = -1; d <= 1; d++) for (const q of g.get([x + a, y + b, z + d].join()) || []) best = Math.min(best, q.W.distanceTo(v)); return best <= r ? best : Infinity; }; };
+  const under = pts.filter((q) => q.under);
+  if (!under.length) return null;
+  { // the way in averaged over 1 % of the height round each point (a shirt's folds: moved along each its own, it crumpled)
+    const r = .01 * H, cell = new Map(), ck = (v) => [Math.floor(v.x / r), Math.floor(v.y / r), Math.floor(v.z / r)];
+    for (const q of pts) { const c = ck(q.W).join(); (cell.get(c) || cell.set(c, []).get(c)).push(q); }
+    const sm = pts.map((q) => { const [x, y, z] = ck(q.W), m = new V3();
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let d = -1; d <= 1; d++) for (const o2 of cell.get([x + a, y + b, z + d].join()) || []) if (o2.W.distanceTo(q.W) <= r && o2.n.dot(q.n) > 0) m.add(o2.n);
+      return m.lengthSq() > 1e-12 ? m.normalize() : q.n; });
+    pts.forEach((q, i) => { q.n = sm[i]; });
+  }
+  const nearUnder = grid(under, fade);
+  const mask = new Set(); mask.press = new Map();
+  const inv = new Map();
+  for (const q of pts) {
+    let s = 1;
+    if (!q.under) { const d = nearUnder(q.W, fade); if (d === Infinity) continue; const x = 1 - d / fade; s = x * x * (3 - 2 * x); }
+    let mi = inv.get(q.o); if (!mi) { mi = q.o.matrixWorld.clone().invert(); inv.set(q.o, mi); }
+    const L0 = q.W.clone().applyMatrix4(mi), L1 = q.W.clone().addScaledVector(q.n, -depth * s).applyMatrix4(mi);
+    mask.press.set(restKey(q.o, q.i), [L1.x - L0.x, L1.y - L0.y, L1.z - L0.z]);
+  }
+  return mask;
+}
+// a skin vertex's place in a mask: its mesh's own at rest, in thousandths (body_mask's keys)
+const restKey = (o, i) => { const R = o.userData.restPos || o.geometry.attributes.position.array; return [R[3 * i], R[3 * i + 1], R[3 * i + 2]].map((x) => Math.round(x * 1000)).join(); };
+// a skin mesh's own weights, whatever a weld put on it for the screen (the pieces are fitted on these)
+const ownSkin = (o) => [o.userData.ownSI || o.geometry.attributes.skinIndex, o.userData.ownSW || o.geometry.attributes.skinWeight];
+// the skin about geometry geo (within pad and 5 % of the height of it): its points in the world at rest, their normals,
+// and which of them are under it (body_mask._under) - null when none is near
+function skinUnder(geo, pad) {
+  geo.computeBoundingBox();
+  const H = HEIGHT, reach = .06 * H, box = geo.boundingBox.clone().expandByScalar(pad + .05 * H), e = 1e-3 * H;
   const pts = [], W = new V3(), Nn = new V3(), nm = new THREE.Matrix3();
   for (const o of charMeshes) {
     o.updateMatrixWorld(true); nm.getNormalMatrix(o.matrixWorld);
@@ -514,37 +558,91 @@ function underRule(parts, depth, fade = MM(30)) {
     const c30 = Math.cos(D_(30)), s30 = Math.sin(D_(30));
     q.under = [q.n, ...[t1, t1.clone().negate(), t2, t2.clone().negate()].map((t) => q.n.clone().multiplyScalar(c30).addScaledVector(t, s30))].every((d) => castOn(geo, O, d, reach));
   }
-  const grid = (list, cell) => { const g = new Map(), k = (v) => [Math.floor(v.x / cell), Math.floor(v.y / cell), Math.floor(v.z / cell)];
-    for (const q of list) { const c = k(q.W).join(); (g.get(c) || g.set(c, []).get(c)).push(q); }
-    return (v, r) => { const [x, y, z] = k(v); let best = Infinity; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let d = -1; d <= 1; d++) for (const q of g.get([x + a, y + b, z + d].join()) || []) best = Math.min(best, q.W.distanceTo(v)); return best <= r ? best : Infinity; }; };
-  const under = pts.filter((q) => q.under);
-  if (!under.length) return null;
-  { // the way in averaged over 1 % of the height round each point (a shirt's folds: moved along each its own, it crumpled)
-    const r = .01 * H, cell = new Map(), ck = (v) => [Math.floor(v.x / r), Math.floor(v.y / r), Math.floor(v.z / r)];
-    for (const q of pts) { const c = ck(q.W).join(); (cell.get(c) || cell.set(c, []).get(c)).push(q); }
-    const sm = pts.map((q) => { const [x, y, z] = ck(q.W), m = new V3();
-      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let d = -1; d <= 1; d++) for (const o2 of cell.get([x + a, y + b, z + d].join()) || []) if (o2.W.distanceTo(q.W) <= r && o2.n.dot(q.n) > 0) m.add(o2.n);
-      return m.lengthSq() > 1e-12 ? m.normalize() : q.n; });
-    pts.forEach((q, i) => { q.n = sm[i]; });
-  }
-  const nearUnder = grid(under, fade);
-  const mask = new Set(); mask.press = new Map();
-  const key = (o, i) => { const R = o.userData.restPos || o.geometry.attributes.position.array; return [R[3 * i], R[3 * i + 1], R[3 * i + 2]].map((x) => Math.round(x * 1000)).join(); };
-  const inv = new Map();
+  return pts;
+}
+// the skin under a rigid piece welded to its plate (2026-12-02, the user: «merge the armour with the skin, and stretch the
+// skin in the bends where the armour joins it»; «take the skin from under the armour by as much as it stretches - not
+// joined right at the armour's edge»), as the bake makes it (body_weld.py): the skin under the plate's own faces (w.slots:
+// not a strap lying on the shirt), by how far in from the plate's edge along the skin it lies (d) and the reserve there
+// (R) - d < R its weights going over from its own to the plate's (s = d / R), past it the plate's; R from w.r_min to
+// w.r_max mm (of 1.75 m) by how far apart the skin's weights and the plate's are (the chest least, by the arm's root, the
+// neck, the waist most). Pressed in all the same (underRule) and nothing hidden: measured, the rigid plate's skin out /
+// holes on the hero and the archer - pressed 750/79, welded 641/130, the deep part hidden 82/19 holes, this 419/55 and 0.
+// A mask: underRule's, .weld (key -> four [bone, weight])
+function weldRule(parts, w, depth) {
+  const acc = parts[0].acc, slots = new Set(w.slots || []), rMin = MM(w.r_min), rMax = MM(w.r_max);
+  const plate = accGeo([{ v: acc.v, f: acc.f.filter((f, k) => slots.has(acc.m[k])) }]);
+  const mask = underRule(parts, depth) || Object.assign(new Set(), { press: new Map() });
+  const pts = plate.index.count ? skinUnder(plate, rMax) : null;
+  if (!pts) return mask;
+  // the skin's places as keys (a vertex split in two by its unwrap's seam: one), their edges, their own weights
+  const node = new Map(), nb = new Map(), link = (a, b) => { (nb.get(a) || nb.set(a, new Set()).get(a)).add(b); };
+  const kOf = new Map();
   for (const q of pts) {
-    let s = 1;
-    if (!q.under) { const d = nearUnder(q.W, fade); if (d === Infinity) continue; const x = 1 - d / fade; s = x * x * (3 - 2 * x); }
-    let mi = inv.get(q.o); if (!mi) { mi = q.o.matrixWorld.clone().invert(); inv.set(q.o, mi); }
-    const L0 = q.W.clone().applyMatrix4(mi), L1 = q.W.clone().addScaledVector(q.n, -depth * s).applyMatrix4(mi);
-    mask.press.set(key(q.o, q.i), [L1.x - L0.x, L1.y - L0.y, L1.z - L0.z]);
+    const k = restKey(q.o, q.i); (kOf.get(q.o) || kOf.set(q.o, new Map()).get(q.o)).set(q.i, k);
+    let n = node.get(k);
+    if (!n) {
+      const [SI, SW] = ownSkin(q.o), own = new Map(); let t = 0;
+      for (let c = 0; c < 4; c++) { const x = SW.getComponent(q.i, c); if (x > 1e-4) { const b = q.o.skeleton.bones[SI.getComponent(q.i, c)].name; own.set(b, (own.get(b) || 0) + x); t += x; } }
+      for (const [b, x] of own) own.set(b, x / (t || 1));
+      n = { W: q.W, own, under: false }; node.set(k, n);
+    }
+    if (q.under) n.under = true;
   }
+  for (const [o, ks] of kOf) {
+    const full = o.userData.fullIndex || (o.geometry.index && o.geometry.index.array); if (!full) continue;
+    for (let t = 0; t + 2 < full.length; t += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+      const ka = ks.get(full[t + a]), kb = ks.get(full[t + b]);
+      if (ka && kb && ka !== kb) { link(ka, kb); link(kb, ka); }
+    }
+  }
+  // how far in from the plate's edge along the skin (Dijkstra from the skin under it next to skin not under it)
+  const dist = new Map(), heap = [];
+  const push = (d, k) => { heap.push([d, k]); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  for (const [k, n] of node) if (n.under) for (const j of nb.get(k) || []) if (!node.get(j).under) {
+    const d0 = .5 * n.W.distanceTo(node.get(j).W); if (d0 < (dist.get(k) ?? Infinity)) { dist.set(k, d0); push(d0, k); }
+  }
+  while (heap.length) {
+    const [d, k] = pop(); if (d > (dist.get(k) ?? Infinity)) continue;
+    for (const j of nb.get(k) || []) { const m = node.get(j); if (!m.under) continue;
+      const nd = d + node.get(k).W.distanceTo(m.W); if (nd < (dist.get(j) ?? Infinity)) { dist.set(j, nd); push(nd, j); } }
+  }
+  // the plate's weights over each place: its nearest corner's (of the plate's face nearest it)
+  const pI = plate.index.array, PW = new Map();
+  const plateW = (P) => {
+    const c = plate.boundsTree.closestPointToPoint(P); if (!c) return null;
+    let bi = -1, bd = Infinity; for (let j = 0; j < 3; j++) { const vi = pI[3 * c.faceIndex + j], d = P.distanceToSquared(new V3().fromArray(acc.v, 3 * vi)); if (d < bd) { bd = d; bi = vi; } }
+    const m = new Map(); for (let c2 = 0; c2 < 4; c2++) { const x = acc.bw[4 * bi + c2]; if (x > 1e-4) { const b = boneNames[acc.bi[4 * bi + c2]]; m.set(b, (m.get(b) || 0) + x); } }
+    return m;
+  };
+  for (const k of dist.keys()) { const m = plateW(node.get(k).W); if (m) PW.set(k, m); }
+  // the reserve by place, smoothed over the skin (a seam's row that jumped in and out made a ragged hole's edge)
+  let R = new Map();
+  for (const [k, pw] of PW) { let same = 0; const own = node.get(k).own; for (const [b, x] of pw) same += Math.min(own.get(b) || 0, x); R.set(k, rMin + (rMax - rMin) * Math.min(1, 1.5 * (1 - same))); }
+  for (let it = 0; it < 6; it++) {
+    const R2 = new Map();
+    for (const [k, r] of R) { let s = r, c = 1; for (const j of nb.get(k) || []) if (R.has(j)) { s += R.get(j); c++; } R2.set(k, s / c); }
+    R = R2;
+  }
+  mask.weld = new Map();
+  const deep = new Set([...R].filter(([k, r]) => dist.get(k) > r).map(([k]) => k));
+  for (const [k, r] of R) {   // (past the reserve and the row by it: the plate's own)
+    const seam = deep.has(k) || [...(nb.get(k) || [])].some((j) => deep.has(j)), s = seam ? 1 : Math.max(0, Math.min(1, dist.get(k) / r));
+    const m = new Map(); for (const [b, x] of node.get(k).own) m.set(b, (m.get(b) || 0) + x * (1 - s)); for (const [b, x] of PW.get(k)) m.set(b, (m.get(b) || 0) + x * s);
+    const top = [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4), t = top.reduce((a, x) => a + x[1], 0) || 1;
+    mask.weld.set(k, top.map(([b, x]) => [b, x / t]));
+  }
+  mask.weldInfo = { under: [...node.values()].filter((n) => n.under).length, deep: deep.size, band: mask.weld.size - deep.size, pressed: mask.press.size,
+    rMin: Math.min(...R.values()) / HEIGHT * 1750, rMax: Math.max(...R.values()) / HEIGHT * 1750 };
   return mask;
 }
 let resultMask = null, previewMask = null;   // previewMask: what a helmet being chosen hides (the ears)
 window.agSetP = (k, v) => { S.p[k] = v; changed(k); };   // (the tests: a parameter set as the panel would)
 window.agHideMade = (v) => { if (helmetObj) helmetObj.visible = !v; };   // (the tests: the made piece out of sight)
 window.agDouble = () => { for (const o of charMeshes) for (const m of [].concat(o.material)) { m.side = THREE.DoubleSide; m.needsUpdate = true; } };
-window.agMasks = () => ({   // (the tests: what hides the body now, how many of its triangles are gone)
+window.agMasks = () => ({   // (the tests: what hides the body now, how many of its triangles are gone; a weld: its counts)
+  weld: previewMask && previewMask.weldInfo ? previewMask.weldInfo : null,
   worn: [...WORN.entries()].filter(([, w]) => w.on && w.mask).map(([k, w]) => [k, w.mask.size]),
   preview: previewMask ? previewMask.size : null, result: showResult && resultMask ? resultMask.size : null,
   hidden: charMeshes.map((o) => (o.userData.fullIndex ? o.userData.fullIndex.length / 3 : 0) - (o.geometry.index ? o.geometry.index.count / 3 : 0)) });
@@ -564,6 +662,22 @@ function hideBody() {
         if (d) { P.setXYZ(i, R[3 * i] + d[0], R[3 * i + 1] + d[1], R[3 * i + 2] + d[2]); break; }
       }
       P.needsUpdate = true; o.userData.pressed = presses.length > 0; o.geometry.computeBoundingSphere();
+    }
+    // (the skin a weld took: the weights it gives, its own kept apart - the pieces are fitted on those, ownSkin)
+    const welds = keys.filter((m) => m.weld), SI = o.geometry.attributes.skinIndex, SW = o.geometry.attributes.skinWeight;
+    if (welds.length && !o.userData.ownSI) { o.userData.ownSI = SI.clone(); o.userData.ownSW = SW.clone(); }
+    if (o.userData.ownSI && (welds.length || o.userData.welded)) {
+      const oi = o.userData.ownSI, ow = o.userData.ownSW, slot = new Map(o.skeleton.bones.map((b, j) => [b.name, j]));
+      for (let i = 0; i < P.count; i++) {
+        SI.setXYZW(i, oi.getX(i), oi.getY(i), oi.getZ(i), oi.getW(i)); SW.setXYZW(i, ow.getX(i), ow.getY(i), ow.getZ(i), ow.getW(i));
+        for (const m of welds) {
+          const e = weldOf(m, R ? R[3 * i] : P.getX(i), R ? R[3 * i + 1] : P.getY(i), R ? R[3 * i + 2] : P.getZ(i)); if (!e) continue;
+          const bw = [0, 1, 2, 3].map((j) => (e[j] && slot.has(e[j][0]) ? [slot.get(e[j][0]), e[j][1]] : [0, 0])), t = bw.reduce((a, x) => a + x[1], 0);
+          if (t > 0) { SI.setXYZW(i, ...bw.map((x) => x[0])); SW.setXYZW(i, ...bw.map((x) => x[1] / t)); }
+          break;
+        }
+      }
+      SI.needsUpdate = SW.needsUpdate = true; o.userData.welded = welds.length > 0;
     }
     if (!keys.length) { o.geometry.setIndex(new THREE.BufferAttribute(full, 1)); continue; }
     const hid = new Uint8Array(P.count);
@@ -1527,7 +1641,7 @@ function handSkin(side) {   // {pos, n (normals), w (the skin's weights), seg ([
   const id = new Map(boneNames.map((n, i) => [n, i])), pos = [], w = [], seg = [], tris = [], keys = new Map(), v = new V3(), skinKeys = new Set();   // skinKeys: the meshes' own positions (thousandths), a mask's
   for (const o of charMeshes) {
     o.updateMatrixWorld(true);
-    const P = o.geometry.attributes.position, si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight;
+    const P = o.geometry.attributes.position, [si, sw] = ownSkin(o);
     const full = o.userData.fullIndex || (o.geometry.index && o.geometry.index.array); if (!full) continue;
     const local = new Int32Array(P.count).fill(-2);
     const R0 = o.userData.restPos;   // (an ear moved by a helmet does not concern the hand; the places at rest all the same)
@@ -2270,7 +2384,7 @@ function bodySkin(parts, keep) {   // {pos, w, tris} of the skin whose most weig
   const pos = [], w = [], tris = [], keys = new Map(), v = new V3(), skinKeys = new Set(), lks = [];   // skinKeys: the meshes' own positions (thousandths), a mask's; lks: each point's
   for (const o of charMeshes) {
     o.updateMatrixWorld(true);
-    const P = o.geometry.attributes.position, si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight;
+    const P = o.geometry.attributes.position, [si, sw] = ownSkin(o);
     const full = o.userData.fullIndex || (o.geometry.index && o.geometry.index.array); if (!full) continue;
     const local = new Int32Array(P.count).fill(-2);
     const vid = (i) => {
@@ -7198,8 +7312,14 @@ function cuirassPattern(p, P0, fam, mid) {
   for (let k = NB - 2; k >= 0; k--) if (!rows[k].size) rows[k] = new Map(rows[k + 1]);
   const mix = (A, B2, x) => { const o = new Map(); for (const [b, w] of A) o.set(b, w * (1 - x)); for (const [b, w] of B2) o.set(b, (o.get(b) || 0) + w * x); return o; };
   for (let it = 0; it < 3; it++) rows = rows.map((m, k) => norm(mix(mix(rows[Math.max(0, k - 1)], rows[Math.min(NB - 1, k + 1)], .5), m, .5)));
+  // (and the collarbones' share, the same at every point of it: the plate goes with the shoulders a little as a whole - turns,
+  // lifts - and does not bend; 2026-12-02, the user, of a slash with one arm: «the shoulder came out of its place - the armour
+  // should turn a little round its axis with such a bend». Measured: worse - .3 of them doubled the skin through it in the
+  // big swings, the slash 38 -> 123 points on the hero, the plate moving off the skin on the other side; the style's 0)
+  const shB = ['L', 'R'].map((s) => PB['shoulder_' + s]).filter(Boolean).map((b) => boneNames.indexOf(b.name)), shM = new Map(shB.map((b) => [b, 1 / shB.length]));
+  const follow = (m) => (shB.length && p.shoulder_follow > 0 ? mix(m, shM, p.shoulder_follow) : m);
   const wmap = pos.map((_, i) => { const f = fb(tv[i]), k0 = Math.floor(f), k1 = Math.min(NB - 1, k0 + 1);
-    return mix(mix(rows[k0], rows[k1], f - k0), new Map([[iMain, 1]]), p.rigidity); });
+    return follow(mix(mix(rows[k0], rows[k1], f - k0), new Map([[iMain, 1]]), p.rigidity)); });
   const toDirect = (m) => { const top = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4), tot = top.reduce((z, x) => z + x[1], 0) || 1; while (top.length < 4) top.push([iMain, 0]); return [top.map((x) => x[0]), top.map((x) => x[1] / tot)]; }, direct = wmap.map(toDirect);
   const acc = new Acc(); acc.w = (q) => q.direct;
   const thick = p.thickness * P.R;
@@ -7238,7 +7358,9 @@ function cuirassPattern(p, P0, fam, mid) {
       tubeAlong(acc, pts, rr, p.trim ? TRIM : DETAIL, p.trim ? 'trim' : 'rivet', loop.map((i) => ({ direct: direct[i] })), 8, true, .8);
     }
   }
-  const out = [{ side: 'C', acc, R: P.R, thick, uvKeep: [PLATE] }];   // (the bake keeps the plate's unwrap: the pattern)
+  // (the bake keeps the plate's unwrap: the pattern; «Weld to the skin»: the skin under the plate welded to it past a reserve
+  // of 12-60 mm of a 1.75 m body by place instead of pressed in - tool/body_weld.py)
+  const out = [{ side: 'C', acc, R: P.R, thick, uvKeep: [PLATE], weld: p.skin_weld ? { slots: [PLATE], r_min: 12, r_max: 60 } : null }];
   // straps: over each shoulder from the breastplate's tab to the backplate's (as the ring-and-cap cuirass's: on the plates at
   // their ends, on the shirt between, each edge on what is under it; the skin's weights over the shoulder held to it)
   const plateG = accGeo([acc]), C = limb.axis(tPit), st = MM(STRAP_T), w = Math.max(.08, p.strap_width * .5) * P.R, gapS = MM(2);   // (2 mm: at 1 the shirt's collar folds came through a strap between its rows)
@@ -7248,7 +7370,7 @@ function cuirassPattern(p, P0, fam, mid) {
     return hb2 ? { P: hb2.point.clone(), plate: false, face: hb2.faceIndex } : null;
   };
   // (on the plate a strap's end, a buckle, a rivet move as the plate does: its weights by height at that point)
-  const plateW = (P) => { const f = fb(chart(P)[0]), k0 = Math.floor(f), k1 = Math.min(NB - 1, k0 + 1); return toDirect(mix(mix(rows[k0], rows[k1], f - k0), new Map([[iMain, 1]]), p.rigidity)); };
+  const plateW = (P) => { const f = fb(chart(P)[0]), k0 = Math.floor(f), k1 = Math.min(NB - 1, k0 + 1); return toDirect(follow(mix(mix(rows[k0], rows[k1], f - k0), new Map([[iMain, 1]]), p.rigidity))); };
   const band = (rows0, wd, mkW, r, flat = false) => {   // a strap along rows {c0, T, N, B}: five lines across it laid on what is under them
     // (two edges only: over a shoulder's round the shirt came up through its middle)
     const n = rows0.length, ES = [-1, -.5, 0, .5, 1];
@@ -8348,7 +8470,7 @@ const STYLES = {
   },
   cuirass: {
     leather: { surface: 'plain', material: 'leather', low_surface: 'same', sector: 360, relief: .25, cell: 5, shoulders: 'yoke', yoke: 70, opening: 'left', closure: 'across', straps: 3, stitch: true, neckline: 10, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: '', thickness: 10, hammer: 0 },
-    steel: { form: 'pattern', surface: 'plates', plates: 1, material: 'steel', low_surface: 'same', sector: 360, relief: 0, cell: 5, shoulders: 'straps', opening: 'left', closure: 'across', straps: 2, stitch: false, neckline: 12, armhole: 55, point: 6, ridge: .4, mail_under: false, two_plates: false, spaulders: 0, rim: 5, rivets: 0, trim: '', hammer: .1, thickness: 9 },
+    steel: { form: 'pattern', skin_weld: true, shoulder_follow: 0, surface: 'plates', plates: 1, material: 'steel', low_surface: 'same', sector: 360, relief: 0, cell: 5, shoulders: 'straps', opening: 'left', closure: 'across', straps: 2, stitch: false, neckline: 12, armhole: 55, point: 6, ridge: .4, mail_under: false, two_plates: false, spaulders: 0, rim: 5, rivets: 0, trim: '', hammer: .1, thickness: 9 },
     mail: { surface: 'mail', material: 'iron', low_surface: 'same', sector: 360, relief: .5, cell: 5, shoulders: 'yoke', yoke: 70, opening: 'none', straps: 0, neckline: 8, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: '' },
     lamellar: { surface: 'lamellar', material: 'steel', low_surface: 'same', sector: 360, relief: .2, cell: 5, shoulders: 'yoke', yoke: 70, opening: 'right', closure: 'lace', straps: 3, neckline: 10, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: 'leather', scale_size: 22, overlap: 35 },
     brigandine: { surface: 'brigandine', splints: 7, material: 'leather', relief: .2, cell: 5, rivets: 18, rivet_size: 4, low_surface: 'same', sector: 360, shoulders: 'straps', opening: 'left', closure: 'across', straps: 3, stitch: true, neckline: 10, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: '' },
@@ -8578,6 +8700,7 @@ const SPEC = [
     ['hammer', 0, 1, .05, '{{js:ag.hammer}}', '{{js:ag.hammer_info}}', '']]],
   ['{{js:ag.motion_group}}', [], [
     ['rigidity', 0, 1, .05, '{{js:ed.rigidity}}', '{{js:ag.rigidity_info}}', '', () => S.piece !== 'pauldron'],
+    ['shoulder_follow', 0, .6, .05, '{{js:ag.shoulder_follow}}', '{{js:ag.shoulder_follow_info}}', '', () => S.piece === 'cuirass' && S.p.form === 'pattern'],
     ['arm_share', 0, 1, .05, '{{js:ag.arm_share}}', '{{js:ag.arm_share_info}}', '', () => S.piece === 'pauldron' || (S.piece === 'cuirass' && S.p.spaulders > 0)]]],
 ];
 // pieces the generators make (vendor/blender_armour), in Blender: a style and a few parameters of theirs
@@ -8776,7 +8899,8 @@ function buildPanel() {
       ['same', ...SURFACES].map((m) => `<button data-low="${m}">${m === 'same' ? '{{js:ag.low_same}}' : DATA.surface_labels[m]}</button>`).join('') + `</span></div>` +
       `<label class="chk"><input type="checkbox" id="i_two_plates"> {{js:ag.two_plates}}</label></div>` : '') +
     (gi === 1 ? `<label class="chk" id="r_stitch"><input type="checkbox" id="i_stitch"> {{js:ag.stitch}}</label>` +
-      `<label class="chk" id="r_mail_under"><input type="checkbox" id="i_mail_under"> {{js:ag.mail_under}}</label>` : '') +
+      `<label class="chk" id="r_mail_under"><input type="checkbox" id="i_mail_under"> {{js:ag.mail_under}}</label>` +
+      `<label class="chk" id="r_skin_weld" title="{{js:ag.skin_weld_info}}"><input type="checkbox" id="i_skin_weld"> {{js:ag.skin_weld}}</label>` : '') +
     list.map(([k, a, b, st, lab, inf]) => `<div class="sl" id="r_${k}"><span class="lab" id="l_${k}">${lab}</span><span class="val" id="v_${k}"></span>` +
       `<input type="range" id="i_${k}" min="${a}" max="${b}" step="${st}"><span class="inf" id="n_${k}">${inf}</span></div>`).join('') +
     (gi === 0 ? `<label class="chk" id="r_cuffs"><input type="checkbox" id="i_cuffs"> {{js:ag.cuffs}}</label>` +
@@ -8865,7 +8989,7 @@ function buildPanel() {
     changed(sp[0]);
   });
   $('i_buckle').addEventListener('change', (e) => { S.p.buckle = e.target.checked; changed('buckle'); });
-  for (const k of ['cuffs', 'two_plates', 'mail_under', 'stitch', 'hinges', 'fly', 'wrap', 'front_panel', 'hem_band']) $('i_' + k).addEventListener('change', (e) => { S.p[k] = e.target.checked; changed(k); });
+  for (const k of ['cuffs', 'two_plates', 'mail_under', 'skin_weld', 'stitch', 'hinges', 'fly', 'wrap', 'front_panel', 'hem_band']) $('i_' + k).addEventListener('change', (e) => { S.p[k] = e.target.checked; changed(k); });
   $('i_s_hand').addEventListener('change', (e) => { S.p.s_hand = e.target.checked; if (S.p.s_hand) fistPose(); changed('s_hand'); });
   $('i_cod_belt').addEventListener('change', (e) => { S.p.cod_belt = e.target.checked; changed('cod_belt'); });
   $('i_bevor').addEventListener('change', (e) => { S.p.bevor = e.target.checked; changed('bevor'); });
@@ -8955,7 +9079,7 @@ function syncPanel() {
       else if (el.dataset.madeHid) { if (!el.id.startsWith('r_')) el.hidden = false; delete el.dataset.madeHid; }   // (a slider's row: its own rule above)
     }
   }
-  for (const k of ['buckle', 'cuffs', 'two_plates', 'mail_under', 'stitch', 'hinges', 'fly', 'wrap', 'front_panel', 'hem_band', 's_hand']) $('i_' + k).checked = !!S.p[k];
+  for (const k of ['buckle', 'cuffs', 'two_plates', 'mail_under', 'skin_weld', 'stitch', 'hinges', 'fly', 'wrap', 'front_panel', 'hem_band', 's_hand']) $('i_' + k).checked = !!S.p[k];
   $('r_s_hand').hidden = S.piece !== 'shield';
   $('r_w_magnet').hidden = !isGrip(); $('i_w_magnet').checked = !!S.p.w_magnet;
   $('i_cod_belt').checked = !!S.p.cod_belt; $('i_bevor').checked = !!S.p.bevor; $('r_bevor').hidden = S.piece !== 'gorget';
@@ -8978,6 +9102,7 @@ function syncPanel() {
   $('r_hem_band').hidden = !(S.piece === 'tassets' || legs);
   $('r_stitch').hidden = !['plain', 'splints', 'brigandine'].includes(S.p.surface);
   $('r_mail_under').hidden = !(isLimb() || S.piece === 'cuirass');
+  $('r_skin_weld').hidden = !(S.piece === 'cuirass' && S.p.form === 'pattern' && S.p.surface === 'plates' && !S.p.mail_under);
   $('openRow').hidden = S.piece !== 'cuirass'; $('shRow').hidden = S.piece !== 'cuirass';
   $('closeRow').hidden = !isOpen(); $('r_hinges').hidden = !(isLimb() && isOpen());
   for (const [id, key, attr] of [['openSeg', 'opening', 'open'], ['closeSeg', 'closure', 'close'], ['shSeg', 'shoulders', 'sh'], ['thighSeg', 'thigh', 'thigh'], ['kneeSeg', 'knee', 'knee']])
@@ -9113,9 +9238,10 @@ function rebuildNow() {
     for (const part of parts) applyPinches(part.acc.v, S.p.pinches, null, () => part.acc.f.filter((f, k) => SMOOTHED.has(part.acc.role[k])));
     parts.forEach((part, pi) => { for (const m of meshesOf(part.acc)) { m.userData.part = pi; pieceGroup.add(m); } });
     paintAll();
-    // (a rigid piece: the body under it as the bake will leave it - pressed in: underRule)
+    // (a rigid piece: the body under it as the bake will leave it - pressed in: underRule; welded to its plate: weldRule)
     if (PRESS_IN[S.piece] != null && !isCloth() && parts.length && !parts.some((x) => x.mask) && (S.p.press_in ?? PRESS_IN[S.piece]) > 0) {
-      const tu = performance.now(), m = underRule(parts, MM(S.p.press_in ?? PRESS_IN[S.piece]));
+      const tu = performance.now(), dp = MM(S.p.press_in ?? PRESS_IN[S.piece]), wp = parts.find((x) => x.weld);
+      const m = wp ? weldRule(parts, wp.weld, dp) : underRule(parts, dp);
       if (m) { parts[0].mask = m; parts[0].underMs = performance.now() - tu; }
     }
     const pms = parts.filter((x) => x.mask);   // (gloves: each hand's)
@@ -9872,7 +9998,7 @@ window.agClothPierce = () => {   // for the tests: the arms' skin with the cloth
     const A = joint(a + s2), B = joint(b + s2); if (!A || !B) continue;
     const bi = boneNames.indexOf(PB[a + s2].name), ab = B.clone().sub(A); let n = 0, hit = 0; const at = [0, 0, 0, 0];
     for (const m of charMeshes) {
-      const si = m.geometry.attributes.skinIndex, sw = m.geometry.attributes.skinWeight;
+      const [si, sw] = ownSkin(m);
       for (let i = 0; i < si.count; i += 2) {
         let bb = -1, bw = -1; for (let q = 0; q < 4; q++) if (sw.getComponent(i, q) > bw) { bw = sw.getComponent(i, q); bb = boneNames.indexOf(m.skeleton.bones[si.getComponent(i, q)].name); }
         if (bb !== bi) continue;
@@ -10689,6 +10815,7 @@ function payload() {   // every part in one mesh: positions (glTF axes), faces (
     mask_free: parts.flatMap((x) => x.maskFree || []).map((k) => k.split(',').map(Number)),
     // the materials whose unwrap is the editor's own (a plate cut by its pattern: the pattern, to paint its texture on)
     uv_keep: [...new Set(parts.flatMap((x) => x.uvKeep || []))],
+    weld: (parts.find((x) => x.weld) || {}).weld || null,
     // a bracer, a greave, a cuisse, a rerebrace, a cuirass: the limb, the body in it hidden but for this much skin round what is
     // seen (mm on a man 1.75 m tall)
     limb_keep: [...TUBED, 'cuirass'].includes(S.piece) ? (S.p.limb_keep ?? LIMB_KEEP[S.piece]) : null,

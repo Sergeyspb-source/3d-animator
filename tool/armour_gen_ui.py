@@ -956,6 +956,7 @@ def generate(cfg, req) -> dict:
         if piece in ("helmet", "footwear"):
             job["under"] = _made_under(rigged, piece, style, req)
     (work / "job.json").write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
+    (work / "weld.json").unlink(missing_ok=True)   # (the skin welded to the plate: only if this bake makes it - body_weld.py)
     blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
     t = datetime.now()
     script = made[0] if made else "blender_armour_gen.py"
@@ -978,6 +979,10 @@ def generate(cfg, req) -> dict:
         shutil.copy2(work / "mask.json", WF.path(rigged, item, ".mask.json", piece))
     else:   # a held piece hides nothing: an older piece's mask of that name goes
         WF.path(rigged, item, ".mask.json", piece).unlink(missing_ok=True)
+    if (work / "weld.json").exists():   # the skin welded to its plate (SF3DEquip reads it beside the mask); none made: an older one goes
+        shutil.copy2(work / "weld.json", WF.path(rigged, item, ".weld.json", piece))
+    else:
+        WF.path(rigged, item, ".weld.json", piece).unlink(missing_ok=True)
     # the editor's list of pieces: a fit.json and a source next to the result (marked: it is changed here, not there)
     shutil.copy2(work / "piece.glb", WF.path(rigged, item, ".src.glb", piece))
     layer = WF.layer_of(WF.path(rigged, item, ".fit.json", piece))   # (set by hand: kept when the piece is made again)

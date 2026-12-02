@@ -996,6 +996,23 @@ if job.get("mask"):   # what of the body the piece hides (the game takes it away
                 from body_mask import press_under   # edge in a step; pressed, it stays under it, and with nothing hidden no hole opens -
                 H_ = max(zs) - min(zs)               # what was still hidden opened at its rim once the skin round it went in; 3 cm of fade)
                 keys = {tuple(m) for m in press_under(body, [obj], float(mj["press_in"]) / 1750 * H_, 30 / 1750 * H_)}
+            if mj.get("weld"):   # (the skin welded to the plate - body_weld.py, 2026-12-02, the user's: «stretch the skin in the bends where the
+                import bmesh as _bmw  # armour joins it», «a reserve of skin, not joined right at its edge»: the skin under the plate's own faces on
+                from body_weld import weld   # its weights, the reserve by the edge going over from its own to them; pressed as above all the same and
+                H_ = max(zs) - min(zs)       # nothing hidden - measured on the rigid plate: press 750/79 skin out (hero/archer), weld 641/130, hidden
+                wslots = {used.index(u) for u in (mj["weld"].get("slots") or []) if u in used}   # past the reserve 82/19 holes, this 419/55 and 0)
+                po = obj.copy()
+                po.data = obj.data.copy()
+                bpy.context.scene.collection.objects.link(po)
+                bw = _bmw.new()
+                bw.from_mesh(po.data)
+                _bmw.ops.delete(bw, geom=[f for f in bw.faces if f.material_index not in wslots], context="FACES")
+                bw.to_mesh(po.data)
+                bw.free()
+                _deep, wd = weld(body, [po], float(mj["weld"].get("r_min", 12)) / 1750 * H_, float(mj["weld"].get("r_max", 60)) / 1750 * H_)
+                bpy.data.objects.remove(po, do_unlink=True)
+                _wp = Path(job["mask"])   # (beside the mask: mask.json -> weld.json, <item>.mask.json -> <item>.weld.json)
+                _wp.with_name(_wp.name.replace("mask.json", "weld.json")).write_text(json.dumps(wd), encoding="utf-8")
         elif kind in ("pauldron", "brayette", "tassets", "pelerine", "hauberk") and float(mj.get("press_in") or 0) > 0:
             from body_mask import press_under   # (a pauldron, a codpiece, tassets, a mail cape, a mail shirt: their body_mask masks left
             zs = [(o.matrix_world @ v.co).z for o in body for v in o.data.vertices]   # 360-3650 hole vertices in the clips; pressed
