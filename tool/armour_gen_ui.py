@@ -11,6 +11,7 @@ import os
 import re
 import glob
 import shutil
+import sys
 import threading
 import subprocess
 from datetime import datetime
@@ -998,6 +999,72 @@ def generate(cfg, req) -> dict:
     return {"ok": True, "log": msg, "glb": out.resolve().as_posix(), "mask": mask.resolve().as_posix() if mask.exists() else None, "shots": shots}
 
 
+def cloth_fix_action(cfg, req) -> dict:
+    """A worn piece's clearance under the next piece above it (tool/cloth_fix.py): the shirt pulled in under the
+    cuirass where it would come out. The fitting room is rebuilt (LM.wardrobe), the bake is made there, and the
+    sidecar is copied next to the piece in the export so the game and the room read it."""
+    rigged = Path(req["rigged"])
+    item = re.sub(r"[^A-Za-z0-9_-]+", "_", str(req.get("item") or "")).strip("_")
+    rows = worn(rigged)
+    me = next((r for r in rows if r["item"] == item), None)
+    if me is None:
+        return {"ok": False, "log": _t("ag.fix_no_piece", item)}
+    my = WF.layer_value(Path(me["glb"]))
+    above = []
+    for r in rows:
+        if r["item"] == item:
+            continue
+        lv = WF.layer_value(Path(r["glb"]))
+        if lv is not None and (my is None or lv > my):
+            above.append((lv, r))
+    if not above:
+        return {"ok": False, "log": _t("ag.fix_no_outer", item)}
+    # the pieces above that really share the space (a shoe is above the shirt by layer, but not over it)
+    try:
+        import trimesh
+
+        def _bounds(p: Path):
+            m = trimesh.load(str(p), force="mesh", process=False)
+            if isinstance(m, trimesh.Scene):
+                m = trimesh.util.concatenate([g for g in m.geometry.values()])
+            return m.bounds
+
+        mb = _bounds(Path(me["glb"]))
+        overlap = []
+        for lv, r in above:
+            b = _bounds(Path(r["glb"]))
+            lo = [max(mb[0][i], b[0][i]) for i in range(3)]
+            hi = [min(mb[1][i], b[1][i]) for i in range(3)]
+            if all(hi[i] - lo[i] > 0.005 for i in range(3)):
+                overlap.append((lv, r))
+        if not overlap:
+            return {"ok": False, "log": _t("ag.fix_no_outer", item)}
+        above = overlap
+    except Exception:  # noqa: BLE001  (no trimesh: the highest one above, as before)
+        pass
+    outer = max(above, key=lambda x: x[0])[1]
+    log = str(LM.wardrobe(cfg, rigged).get("log") or "")
+    proj = Path(cfg["work_dir"]) / "wardrobe" / LM._slug(LM._stem(rigged))
+    r = subprocess.run([sys.executable, str(ROOT / "cloth_fix.py"), "fix", "--project", str(proj),
+                        "--inner", item, "--outer", outer["item"]],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    out = (r.stdout + r.stderr).strip()
+    sidecar = proj / f"wear_{item}.clearance.json"
+    if not sidecar.is_file():
+        return {"ok": False, "log": _t("ag.fix_failed") + "\n" + out[-1500:]}
+    try:
+        data = json.loads(sidecar.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if int(data.get("moved") or 0) <= 0:
+        sidecar.unlink(missing_ok=True)
+        return {"ok": False, "log": _t("ag.fix_none", item, outer["item"]) + "\n" + out[-800:]}
+    dst = WF.path(rigged, item, ".glb").with_name(f"{item}.clearance.json")
+    shutil.copy2(sidecar, dst)
+    return {"ok": True, "log": _t("ag.fix_done", item, outer["item"]) + "\n" + out[-800:], "sidecar": dst.as_posix()}
+
+
 def qa(cfg, req) -> dict:
     """The piece made last of this item checked in the character's animations (blender_wear_qa.py): where the skin
     comes out through it, where its mask shows a hole. {ok, log, report}"""
@@ -1247,6 +1314,14 @@ def handle(cfg, text):
             res = {"ok": False, "log": _t("lm.error", e)}
         WF.status(cfg, rigged, f"_helmet_{req.get('style')}").write_text(
             json.dumps({"id": req.get("id"), **res}, ensure_ascii=False), encoding="utf-8")
+        return res["log"], None
+    if req.get("action") == "fix":   # a piece's clearance under the next one above; answered in <stem>_fix.wear.json
+        rigged = Path(req["rigged"])
+        try:
+            res = cloth_fix_action(cfg, req)
+        except Exception as e:  # noqa: BLE001
+            res = {"ok": False, "log": _t("lm.error", e)}
+        WF.status(cfg, rigged, "_fix").write_text(json.dumps({"id": req.get("id"), **res}, ensure_ascii=False), encoding="utf-8")
         return res["log"], None
     if req.get("action") not in (None, "generate"):   # a page newer than this code (the app not restarted after an update)
         res = {"ok": False, "log": _t("ag.unknown_action", req.get("action"))}

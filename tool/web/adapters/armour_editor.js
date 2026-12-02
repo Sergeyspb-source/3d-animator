@@ -55,7 +55,7 @@
     const key = JSON.stringify(blocks);
     if (key !== catSent && window.parent !== window) { catSent = key; window.parent.postMessage({ type: 'sf3d-catalog', blocks }, location.origin); }
   }
-  const ACTIONS = ['go', 'room', 'qa', 'qaHide', 'layersGo', 'bakeStop'];   // (the buttons the shell may press)
+  const ACTIONS = ['go', 'room', 'qa', 'fix', 'qaHide', 'layersGo', 'bakeStop'];   // (the buttons the shell may press)
   function pick(piece, style) {
     const b = button(`button[data-piece="${piece}"]` + (style ? `[data-style="${style}"]` : ':not([data-style])')) || button(`button[data-piece="${piece}"]`);
     if (b && !b.classList.contains('on')) { b.click(); if (window.agHistReset) window.agHistReset(); }   // (a piece from the catalog: another object, its undo history anew)

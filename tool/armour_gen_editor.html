@@ -210,6 +210,7 @@
       <div class="row" id="remadeRow" hidden><button class="grow" id="remade" title="{{ag.made_refresh_info}}">{{ag.made_refresh}}</button></div>
       <div class="row"><button class="primary grow" id="go">{{ag.generate}}</button><button id="room">{{ed.fitting_room_in_godot}}</button></div>
       <div class="row" style="margin-top:5px"><button id="qa" class="grow" title="{{ag.qa_title}}">{{ag.qa_button}}</button><button id="qaHide" hidden>{{ag.qa_hide}}</button></div>
+      <div class="row" style="margin-top:5px"><button id="fix" hidden title="{{ag.fix_title}}">{{ag.fix_button}}</button></div>
       <div class="row" style="margin-top:5px"><button id="qaFix" class="grow" hidden title="{{ag.qa_shield_out_title}}"></button></div>
       <div class="status" id="status">{{ag.preview_note}}</div>
     </div>
@@ -10948,6 +10949,12 @@ $('qa').addEventListener('click', async () => {
     showQa(rep.points);
     if (pose !== 'rest') { pose = 'rest'; for (const b of $('poses').children) b.classList.toggle('on', b.dataset.p === 'rest'); applyPose(); }
   }
+});
+$('fix').addEventListener('click', async () => {
+  if (busy) return;
+  if (lastBuild && !madeAsShown()) { const js = await make(); if (!js || !js.ok) return; }
+  busy = true; $('fix').disabled = true;
+  try { await send('fix', { item: itemName() }, '{{js:ag.fix_running}}', '_fix'); } finally { busy = false; $('fix').disabled = false; }
 });
 $('room').addEventListener('click', async () => {
   if (busy) return;

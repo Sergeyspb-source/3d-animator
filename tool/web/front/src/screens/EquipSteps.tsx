@@ -100,6 +100,7 @@ export function CheckPanel({ rigged, piece, press }: { rigged: string; piece: Pi
     get<QaReport>(`/api/equip/qa?rigged=${encodeURIComponent(rigged)}&item=${encodeURIComponent(item)}`).then(setRep).catch(() => setRep(null));
   }, [rigged, item, finished]);
   const bake = latest(tasks, rigged, item, 'generate'), qa = latest(tasks, rigged, item, 'qa');
+  const fix = latest(tasks, rigged, item, 'fix');
   const running = (x?: TaskSummary) => !!x && (x.status === 'running' || x.status === 'queued');
   const when = (s?: number) => (s ? new Date(s * 1000).toLocaleString(lang) : '');
   if (!piece?.piece) return <div className="panel"><Stack p="sm"><Text c="dimmed">{t('web.eq_pick_title')}</Text></Stack></div>;
@@ -145,6 +146,15 @@ export function CheckPanel({ rigged, piece, press }: { rigged: string; piece: Pi
               <div className="qa-shots">{rep.shots.map((s) => (
                 <ZoomImage key={s.path} src={s.path} url={fileUrl(s.path, rep.when)} group={(rep.shots || []).map((x) => x.path)} captions={(rep.shots || []).map((x) => x.caption)} title={s.caption} radius="sm" />))}</div>
             </Stack>)}
+        </Stack>
+
+        <Stack gap={6}>
+          <Text fw={600}>{t('web.eq_fix')}</Text>
+          <Text size="sm" c="dimmed">{t('web.eq_fix_note')}</Text>
+          <Group><Button size="xs" variant="default" disabled={!made || running(fix) || running(bake) || running(qa)}
+            onClick={() => press('fix')}>{t('web.eq_fix_go')}</Button></Group>
+          {running(fix) && <Progress value={100} animated striped />}
+          {fix?.status === 'error' && <Text size="sm" c="rust.4">{fix.error || ''}</Text>}
         </Stack>
 
         <Stack gap={6}>

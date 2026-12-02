@@ -135,9 +135,11 @@ static func wear(character: Node, piece: PackedScene, mask := "", layer := -1.0)
 		var path := mask if mask != "" else piece.resource_path.get_basename() + ".mask.json"
 		var keys := _mask_keys(path)
 		var press := _mask_press(path)
+		var press_reach := _mask_reach(path)
 		if not keys.is_empty() or not press.is_empty():
 			out[0].set_meta("sf3d_mask", keys)
 			out[0].set_meta("sf3d_press", press)
+			out[0].set_meta("sf3d_press_reach", press_reach)
 			out[0].set_meta("sf3d_character", character)
 			_hide_body(character)
 	if out.size() > 0 and not kind in OVER_SKIP:   # a belt over clothes cinches them, belts and sheaths go over what is worn
@@ -1379,6 +1381,7 @@ static func _hide_pieces(skel: Node) -> void:
 			am.surface_set_material(s, full.surface_get_material(s))
 		mi.mesh = am
 	_press_cloth(skel)   # (the last step every change of what is worn or shown ends with)
+	_apply_clearance(skel)   # (its baked offsets, if any: after the press, never twice)
 
 
 ## Cloth worn under a piece that presses the skin in is pressed in with it (2026-11-27; SF3D's game_bake and the game's
@@ -1403,7 +1406,8 @@ static func _press_cloth(skel: Node) -> void:
 		if node.has_meta("sf3d_character"):
 			character = node.get_meta("sf3d_character")
 		if k in PRESSING and node.visible and not (node.get_meta("sf3d_press", {}) as Dictionary).is_empty():
-			pressers.append([float(node.get_meta("sf3d_layer", LAYER.get(k, 0.0))), node.get_meta("sf3d_press")])
+			pressers.append([float(node.get_meta("sf3d_layer", LAYER.get(k, 0.0))), node.get_meta("sf3d_press"),
+					node.get_meta("sf3d_press_reach", {})])
 		if k in PRESSED_UNDER:
 			cloth.append(node)
 	if cloth.is_empty():
@@ -1416,16 +1420,17 @@ static func _press_cloth(skel: Node) -> void:
 		var src: Mesh = _as_made(mi)
 		var own := float(mi.get_meta("sf3d_layer", LAYER.get(String(mi.get_meta("sf3d_kind")), 0.0)))
 		var press := {}
+		var press_reach := {}
 		for p in pressers:
 			if float(p[0]) > own:
-				_merge_deeper(press, p[1])
+				_merge_deeper(press, p[1], press_reach, p[2])
 		var out: Mesh = src
 		if not press.is_empty() and body != null and src != null:
-			var key := [src.get_instance_id(), press.size(), press.hash()]
+			var key := [src.get_instance_id(), press.size(), press.hash(), press_reach.hash()]
 			if mi.get_meta("sf3d_press_key", []) == key:   # (the same mesh under the same presses: pressed already)
 				out = mi.get_meta("sf3d_press_done")
 			else:
-				out = _follow(src, press, _relative(character, body).affine_inverse() * _relative(character, mi), reach)
+				out = _follow(src, press, _relative(character, body).affine_inverse() * _relative(character, mi), reach, press_reach)
 				mi.set_meta("sf3d_press_key", key)
 				mi.set_meta("sf3d_press_done", out)
 		mi.set_meta("sf3d_press_src", src)
@@ -1433,21 +1438,93 @@ static func _press_cloth(skel: Node) -> void:
 		mi.mesh = out
 
 
-# a piece's mesh as the steps before the cloth press made it (its pressed one is not made again from itself)
+## A piece's baked clearance (<piece>.clearance.json beside its file: the offsets found by tool/blender_cloth_bake.py,
+## in the piece's own axes, by vertex index). It is applied to the mesh the steps before made (pressed, hidden), kept
+## aside as «sf3d_clearance_out», so a re-press or a re-hide starts from the same base and the offsets are not applied
+## twice. No file: nothing happens (the pieces made before this stay as they were).
+static func _apply_clearance(skel: Node) -> void:
+	for node in skel.get_children():
+		if not (node is MeshInstance3D and node.has_meta("sf3d_src")):
+			continue
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or not mi.visible:
+			continue
+		var src := String(mi.get_meta("sf3d_src"))
+		if src == "":
+			continue
+		var path := src.get_basename() + ".clearance.json"
+		if not FileAccess.file_exists(path):
+			continue
+		var data = null
+		if mi.has_meta("sf3d_clearance_data") and mi.has_meta("sf3d_clearance_path") and String(mi.get_meta("sf3d_clearance_path")) == path:
+			data = mi.get_meta("sf3d_clearance_data")
+		else:
+			data = JSON.parse_string(FileAccess.get_file_as_string(path))
+			mi.set_meta("sf3d_clearance_data", data)
+			mi.set_meta("sf3d_clearance_path", path)
+		if not (data is Dictionary):
+			continue
+		var total := 0
+		for s in mi.mesh.get_surface_count():
+			total += mi.mesh.surface_get_array_len(s)
+		if int(data.get("verts", -1)) != total:
+			continue
+		var offs := {}
+		for e in data.get("offsets", []):
+			if e.size() >= 4:
+				offs[int(e[0])] = Vector3(float(e[1]), float(e[2]), float(e[3]))
+		if offs.is_empty():
+			continue
+		var base: Mesh = mi.mesh
+		if mi.has_meta("sf3d_clearance_out") and mi.mesh == mi.get_meta("sf3d_clearance_out"):
+			base = mi.get_meta("sf3d_clearance_base")
+		if base == null:
+			continue
+		var am := ArrayMesh.new()
+		for b in base.get_blend_shape_count():
+			am.add_blend_shape(base.get_blend_shape_name(b))
+		if base is ArrayMesh:
+			am.blend_shape_mode = (base as ArrayMesh).blend_shape_mode
+		var at := 0
+		for s in base.get_surface_count():
+			var arrays := base.surface_get_arrays(s)
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			for i in verts.size():
+				var d = offs.get(at + i, null)
+				if d != null:
+					verts[i] += d
+			arrays[Mesh.ARRAY_VERTEX] = verts
+			am.add_surface_from_arrays(base.surface_get_primitive_type(s), arrays, base.surface_get_blend_shape_arrays(s))
+			am.surface_set_material(s, base.surface_get_material(s))
+			at += verts.size()
+		mi.set_meta("sf3d_clearance_base", base)
+		mi.set_meta("sf3d_clearance_out", am)
+		mi.mesh = am
+
+
+# a piece's mesh as the steps before the cloth press made it (its pressed one is not made again from itself;
+# a clearance-baked one is the pressed one plus the offsets, so the press starts from the source again)
 static func _as_made(mi: MeshInstance3D) -> Mesh:
-	if mi.has_meta("sf3d_press_out") and mi.mesh == mi.get_meta("sf3d_press_out"):
+	if mi.has_meta("sf3d_press_out") and (mi.mesh == mi.get_meta("sf3d_press_out")
+			or (mi.has_meta("sf3d_clearance_out") and mi.mesh == mi.get_meta("sf3d_clearance_out"))):
 		return mi.get_meta("sf3d_press_src")
+	if mi.has_meta("sf3d_clearance_out") and mi.mesh == mi.get_meta("sf3d_clearance_out"):
+		return mi.get_meta("sf3d_clearance_base")
 	return mi.mesh
 
 
 # `from`'s moves put into `into`; a place two pieces press (a cuirass over a mail shirt) keeps the deeper move, not the first
-static func _merge_deeper(into: Dictionary, from: Dictionary) -> void:
+static func _merge_deeper(into: Dictionary, from: Dictionary, into_reach := {}, from_reach := {}) -> void:
 	if into.is_empty():
 		into.merge(from)
+		if not from_reach.is_empty():
+			into_reach.merge(from_reach)
 		return
 	for k in from:
 		if not into.has(k) or (from[k] as Vector3).length_squared() > (into[k] as Vector3).length_squared():
 			into[k] = from[k]
+			if from_reach.has(k):
+				into_reach[k] = from_reach[k]
 
 
 # the character's skin: its mesh (not a piece's) with the most vertices, as made - the masks' places are its own
@@ -1470,8 +1547,11 @@ static func _skin_mesh(character: Node) -> MeshInstance3D:
 
 # `full` (a cloth mesh; `xf` its places into the skin mesh's) with each vertex moved as the nearest pressed skin place
 # within `reach` (a grid of cells that size over the pressed places)
-static func _follow(full: Mesh, press: Dictionary, xf: Transform3D, reach: float) -> Mesh:
-	var cell := maxf(reach, 1e-4)
+static func _follow(full: Mesh, press: Dictionary, xf: Transform3D, reach: float, reach_map := {}) -> Mesh:
+	var maxr := reach
+	for v in reach_map.values():
+		maxr = maxf(maxr, float(v))
+	var cell := maxf(maxr, 1e-4)
 	var grid := {}
 	var lo := Vector3(INF, INF, INF)
 	var hi := -lo
@@ -1482,9 +1562,9 @@ static func _follow(full: Mesh, press: Dictionary, xf: Transform3D, reach: float
 		var c := Vector3i((at / cell).floor())
 		if not grid.has(c):
 			grid[c] = []
-		grid[c].append([at, press[k]])
-	lo -= Vector3.ONE * reach
-	hi += Vector3.ONE * reach
+		grid[c].append([at, press[k], float(reach_map.get(k, 0.0))])
+	lo -= Vector3.ONE * maxr
+	hi += Vector3.ONE * maxr
 	var back := xf.basis.inverse()
 	var am := ArrayMesh.new()
 	for b in full.get_blend_shape_count():
@@ -1499,14 +1579,15 @@ static func _follow(full: Mesh, press: Dictionary, xf: Transform3D, reach: float
 			if p.x < lo.x or p.y < lo.y or p.z < lo.z or p.x > hi.x or p.y > hi.y or p.z > hi.z:
 				continue
 			var c := Vector3i((p / cell).floor())
-			var best := reach * reach
+			var best := INF
 			var d = null
 			for dx in [-1, 0, 1]:
 				for dy in [-1, 0, 1]:
 					for dz in [-1, 0, 1]:
 						for e in grid.get(c + Vector3i(dx, dy, dz), []):
+							var r: float = float(e[2]) if float(e[2]) > 0.0 else reach
 							var q := p.distance_squared_to(e[0])
-							if q < best:
+							if q < r * r and q < best:
 								best = q
 								d = e[1]
 			if d != null:
@@ -1553,9 +1634,23 @@ static func _mask_press(path: String) -> Dictionary:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if data is Array:
 		for p in data:
-			if p.size() == 6:
+			if p.size() >= 6:
 				moved[Vector3i(int(p[0]), int(p[1]), int(p[2]))] = Vector3(p[3], p[4], p[5]) * 0.001
 	return moved
+
+
+## How far a cloth vertex follows a pressed skin place, per mask point (the 7th number, thousandths of a unit);
+## points without it use PRESS_REACH. 6-number masks (the ones made before) are read as before.
+static func _mask_reach(path: String) -> Dictionary:
+	var out := {}
+	if not FileAccess.file_exists(path):
+		return out
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if data is Array:
+		for p in data:
+			if p.size() >= 7:
+				out[Vector3i(int(p[0]), int(p[1]), int(p[2]))] = float(p[6]) * 0.001
+	return out
 
 
 static func _press_at(moved: Dictionary, v: Vector3) -> Variant:   # (found as _in_mask finds a place)
