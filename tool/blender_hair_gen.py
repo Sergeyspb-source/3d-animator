@@ -1643,8 +1643,13 @@ def build_beard(st):
                 if a_ + "_" + sn in nodes and b_ + "_" + sn in nodes:
                     seeds.append((nodes[a_ + "_" + sn] + nodes[b_ + "_" + sn]) / 2)
         mw = F["mw"]
-        def in_mouth(v):   # (the mouth's inside: hidden from the front behind the lips - the skin by its corners is not)
+        def in_mouth(v):   # (the mouth's inside: hidden from the front behind the lips - the skin by its corners is not;
+            # nor what lies far behind them: under a short jaw the neck's side is at the lips' height too, hidden by the
+            # chin - it took it for the mouth, blocked the outline there and the beard had a bare wedge on the jaw's
+            # side, hero_goblin_undercloth. The lips' roll in lies within .3 of the mouth's width behind their front)
             if not (abs(v.x - mx) < 1.1 * mw and yM - 1.2 * F["lipDn"] < v.z < yM + 1.2 * F["lipUp"]):
+                return False
+            if v.y - (O.y - F["fM"]) > .5 * u:
                 return False
             h = full.ray_cast(Vector((v.x, O.y - 4 * R, v.z)), BACK, 8 * R)
             return h[0] is not None and h[0].y < v.y - .03 * R
