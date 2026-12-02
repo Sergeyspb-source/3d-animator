@@ -145,6 +145,20 @@ body { overflow: hidden; font-variant-numeric: tabular-nums; background: var(--r
   background: var(--panel); border: 1px solid var(--seam); box-shadow: 0 6px 24px rgb(0 0 0 / 25%); }
 .shots { display: flex; gap: 6px; padding: 6px 12px; overflow-x: auto; background: var(--rail); border-bottom: 1px solid var(--seam); flex-shrink: 0; }
 .shots a { flex-shrink: 0; border: 1px solid var(--seam); border-radius: 4px; overflow: hidden; background: var(--lift); }
+/* the knife's choices in a row (Equipment → Workshop → off a dressed model), and its scheme */
+.kf-flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--seam); background: var(--panel); }
+.kf-way { display: flex; align-items: center; }
+.kf-card { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; min-width: 200px; max-width: 300px; flex: 1 1 220px;
+  border: 1px solid var(--seam); border-radius: 6px; background: var(--lift); }
+.kf-card.done { border-color: color-mix(in srgb, var(--mantine-color-patina-5) 55%, var(--seam)); }
+.kf-head { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+.kf-num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px;
+  background: var(--mantine-color-ember-6); color: #fff; }
+.kf-note { font-size: 11px; line-height: 1.3; color: var(--ash); }
+.kf-arrow { align-self: center; color: var(--ash); flex: none; }
+.kf-busy { align-self: center; }
+.kf-scheme { width: 100%; max-width: 720px; --kf-skin: #c9b27a; --kf-cloth: #8a5a3c; --kf-knife: var(--mantine-color-ember-5); --kf-line: var(--ash); }
+.kf-cap { font-size: 11px; fill: var(--ash); }
 .placeholder { display: grid; place-items: start center; padding: 6vh 24px; overflow: auto; background: var(--panel); }
 
 /* a panel's buttons with long labels wrap instead of being cut (the Gradio texts are full sentences) */

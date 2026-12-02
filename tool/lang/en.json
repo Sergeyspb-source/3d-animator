@@ -4449,5 +4449,16 @@
  "gd.mg_pulse_speed": "Pulse speed",
  "gd.mg_pulse": "Pulse amount",
  "gd.mg_flicker": "Flicker",
- "gd.mg_glow": "Scene glow"
+ "gd.mg_glow": "Scene glow",
+ "web.kf_what": "What is cut",
+ "web.kf_what_note": "the dressed model (GLB): the pieces are cut out of it",
+ "web.kf_bones": "The dressed model's skeleton",
+ "web.kf_bones_note": "so what is cut moves: UniRig puts the bones in, or the same character bare is taken - more exact",
+ "web.kf_for": "For whom",
+ "web.kf_for_note": "the character the cut piece is put on (the «Object» at the top too)",
+ "web.kf_pick_char": "choose a character",
+ "web.kf_s1": "The dressed model",
+ "web.kf_s2": "The knife: three points, the disc cuts",
+ "web.kf_s3": "The piece: kept with a click",
+ "web.kf_s4": "Put on the character or kept as a finished piece"
 }

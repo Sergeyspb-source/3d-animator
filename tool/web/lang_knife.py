@@ -102,6 +102,18 @@ TEXTS = {
                        "The knife: three points on the model make a disc through them that cuts; where the piece's shape is not simple (a knee, an armhole, a mail hem) — a cut by points round it, running along the surface. The parts show at once; «keep this» is a click. Then the edge is cleaned and the piece goes onto the character (carried by the skeleton, a wall, weights, a mask) or is kept as a finished piece."),
     "web.knife_open": ("Открыть нож", "Open the knife"),
     "web.knife_preparing": ("Готовлю модель для ножа (скелет, лёгкая копия)…", "Getting the model ready (skeleton, light copy)…"),
+    "web.kf_what": ("Что режем", "What is cut"),
+    "web.kf_what_note": ("одетая модель (GLB): из неё вырезаются вещи", "the dressed model (GLB): the pieces are cut out of it"),
+    "web.kf_bones": ("Скелет одетой модели", "The dressed model's skeleton"),
+    "web.kf_bones_note": ("чтобы вырезанное двигалось: кости ставит UniRig, или берётся тот же персонаж без одежды — точнее",
+                          "so what is cut moves: UniRig puts the bones in, or the same character bare is taken - more exact"),
+    "web.kf_for": ("Для кого", "For whom"),
+    "web.kf_for_note": ("персонаж, на которого надевается вырезанное (он же «Объект» вверху)", "the character the cut piece is put on (the «Object» at the top too)"),
+    "web.kf_pick_char": ("выберите персонажа", "choose a character"),
+    "web.kf_s1": ("Одетая модель", "The dressed model"),
+    "web.kf_s2": ("Нож: три точки — круг режет", "The knife: three points, the disc cuts"),
+    "web.kf_s3": ("Кусок: щелчком «оставить»", "The piece: kept with a click"),
+    "web.kf_s4": ("Надеть на персонажа или сохранить готовой вещью", "Put on the character or kept as a finished piece"),
     "web.knife_upload": ("GLB одетой модели (Tripo, Hunyuan, TRELLIS.2, Pixal3D)", "GLB of the dressed model (Tripo, Hunyuan, TRELLIS.2, Pixal3D)"),
 }
 

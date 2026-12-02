@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Button, FileButton, Group, Loader, ScrollArea, SegmentedControl, Select, Stack, Text, TextInput, useMantineColorScheme } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { IconUpload } from '@tabler/icons-react';
+import { IconArrowRight, IconUpload } from '@tabler/icons-react';
 import { live, onTaskFinished, post, upload, useStore } from '../api';
 import { plain, useT } from '../i18n';
 import { asCharacter, useCurrent, useObjects } from '../objects';
@@ -44,7 +44,8 @@ function KnifePanel({ pick }: { pick: ReactNode }) {
   const [model, setModel] = useLocalStorage<{ name: string; path: string } | null>({ key: 'sf3d.knife_model', defaultValue: null });
   // (the same character bare, rigged by landmarks: the dressed model put onto it, no UniRig - tool/blender_outfit_twin.py)
   const [twin, setTwin] = useLocalStorage<string>({ key: 'sf3d.knife_twin', defaultValue: '' });
-  const twins = useObjects().characters.filter((c) => c.landmark);
+  const objs = useObjects();
+  const twins = objs.characters.filter((c) => c.landmark);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [n, setN] = useState(0);   // (the frame opened anew after a preparation)
@@ -65,20 +66,80 @@ function KnifePanel({ pick }: { pick: ReactNode }) {
   const src = model ? `/editor/knife?model=${encodeURIComponent(model.path)}&id=${encodeURIComponent(id)}&theme=${colorScheme}&n=${n}` : '';
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      <Group gap="sm" p="xs" wrap="nowrap" style={{ borderBottom: '1px solid var(--line, #333a42)' }}>
-        {pick}
-        <FileButton accept=".glb" onChange={async (f) => { if (!f) return; const [u] = await upload([f]); setModel(u); }}>
-          {(b) => <Button {...b} size="xs" variant="default" leftSection={<IconUpload size={14} />}>{model ? model.name : t('web.knife_upload')}</Button>}
-        </FileButton>
-        <Select size="xs" w={240} value={twin} onChange={(v) => setTwin(v || '')} allowDeselect={false} title={plain(t('web.knife_twin_tip'))}
-          aria-label={plain(t('web.knife_twin'))} placeholder={plain(t('web.knife_twin'))}
-          data={[{ value: '', label: plain(t('web.knife_twin_none')) }, ...twins.map((c) => ({ value: c.id, label: `${plain(t('web.knife_twin'))}: ${c.name}` }))]} />
-        {busy && <Group gap={6} wrap="nowrap"><Loader size="xs" /><Text size="xs" c="dimmed">{t('web.knife_preparing')}</Text></Group>}
-        {!id && <Text size="xs" c="ember.3">{t('web.need_character')}</Text>}
-      </Group>
+      {/* the three choices as the work goes: what is cut -> its skeleton -> for whom */}
+      <div className="kf-flow">
+        <div className="kf-way">{pick}</div>
+        <div className={'kf-card' + (model ? ' done' : '')}>
+          <div className="kf-head"><span className="kf-num">1</span>{t('web.kf_what')}</div>
+          <div className="kf-note">{t('web.kf_what_note')}</div>
+          <FileButton accept=".glb" onChange={async (f) => { if (!f) return; const [u] = await upload([f]); setModel(u); }}>
+            {(b) => <Button {...b} size="xs" variant={model ? 'default' : 'filled'} leftSection={<IconUpload size={14} />} maw="100%">
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{model ? model.name : t('web.knife_upload')}</span></Button>}
+          </FileButton>
+        </div>
+        <IconArrowRight className="kf-arrow" size={18} />
+        <div className="kf-card done">
+          <div className="kf-head"><span className="kf-num">2</span>{t('web.kf_bones')}</div>
+          <div className="kf-note">{t('web.kf_bones_note')}</div>
+          <Select size="xs" value={twin} onChange={(v) => setTwin(v || '')} allowDeselect={false} title={plain(t('web.knife_twin_tip'))}
+            aria-label={plain(t('web.knife_twin'))} comboboxProps={{ withinPortal: true }}
+            data={[{ value: '', label: plain(t('web.knife_twin_none')) }, ...twins.map((c) => ({ value: c.id, label: `${plain(t('web.knife_twin'))}: ${c.name}` }))]} />
+        </div>
+        <IconArrowRight className="kf-arrow" size={18} />
+        <div className={'kf-card' + (id ? ' done' : '')}>
+          <div className="kf-head"><span className="kf-num">3</span>{t('web.kf_for')}</div>
+          <div className="kf-note">{t('web.kf_for_note')}</div>
+          <Select size="xs" value={id || null} placeholder={plain(t('web.kf_pick_char'))} onChange={(v) => v && objs.choose(v)} allowDeselect={false}
+            comboboxProps={{ withinPortal: true }} data={objs.characters.map((c) => ({ value: c.id, label: c.name }))} searchable />
+        </div>
+        {busy && <Group gap={6} wrap="nowrap" className="kf-busy"><Loader size="xs" /><Text size="xs" c="dimmed">{t('web.knife_preparing')}</Text></Group>}
+      </div>
       {model && ready ? <EditorFrame src={src} title={t('web.knife_knife')} />
-        : <div className="placeholder"><Text size="sm" c="dimmed" maw={560} ta="center">{t('web.knife_note')}</Text></div>}
+        : <div className="placeholder"><Stack align="center" gap="md" maw={760}><KnifeScheme /><Text size="sm" c="dimmed" ta="center">{t('web.knife_note')}</Text></Stack></div>}
     </div>
+  );
+}
+
+const wrap = (s: string, n: number) => {   // (a caption in lines of about n letters)
+  const out: string[] = [];
+  for (const w of s.split(' ')) { const last = out[out.length - 1]; if (last && (last + ' ' + w).length <= n) out[out.length - 1] = last + ' ' + w; else out.push(w); }
+  return out;
+};
+// the knife's way as a picture: the dressed model -> a disc through three points cuts it -> the piece kept -> on the
+// character (or kept as a finished piece)
+function KnifeScheme() {
+  const t = useT();
+  const fig = (x: number, cloth: boolean) => (   // (a figure: head, body, arms, legs; the dressed one in its tunic)
+    <g transform={`translate(${x},0)`}>
+      <circle cx="40" cy="22" r="11" fill="var(--kf-skin)" />
+      <rect x="26" y="35" width="28" height="42" rx="7" fill={cloth ? 'var(--kf-cloth)' : 'var(--kf-skin)'} />
+      <rect x="8" y="38" width="18" height="8" rx="4" fill={cloth ? 'var(--kf-cloth)' : 'var(--kf-skin)'} />
+      <rect x="54" y="38" width="18" height="8" rx="4" fill={cloth ? 'var(--kf-cloth)' : 'var(--kf-skin)'} />
+      <rect x="28" y="76" width="10" height="36" rx="4" fill="var(--kf-skin)" /><rect x="42" y="76" width="10" height="36" rx="4" fill="var(--kf-skin)" />
+    </g>);
+  const arrow = (x: number) => <path d={`M${x} 62 h26 m-7 -6 l7 6 l-7 6`} stroke="var(--kf-line)" strokeWidth="2" fill="none" strokeLinecap="round" />;
+  return (
+    <svg className="kf-scheme" viewBox="0 0 680 168" role="img" aria-label={[t('web.kf_s1'), t('web.kf_s2'), t('web.kf_s3'), t('web.kf_s4')].join(' → ')}>
+      {fig(20, true)}
+      {arrow(120)}
+      {fig(170, true)}
+      <ellipse cx="210" cy="72" rx="44" ry="9" fill="none" stroke="var(--kf-knife)" strokeWidth="2.5" strokeDasharray="5 4" />
+      {[[168, 70], [210, 81], [252, 70]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="4" fill="var(--kf-knife)" />)}
+      {arrow(270)}
+      <g transform="translate(330,0)">
+        <rect x="26" y="35" width="28" height="38" rx="7" fill="var(--kf-cloth)" />
+        <rect x="8" y="38" width="18" height="8" rx="4" fill="var(--kf-cloth)" /><rect x="54" y="38" width="18" height="8" rx="4" fill="var(--kf-cloth)" />
+      </g>
+      {arrow(430)}
+      {fig(480, false)}
+      <g transform="translate(480,0)" opacity=".9">
+        <rect x="26" y="35" width="28" height="38" rx="7" fill="var(--kf-cloth)" />
+        <rect x="8" y="38" width="18" height="8" rx="4" fill="var(--kf-cloth)" /><rect x="54" y="38" width="18" height="8" rx="4" fill="var(--kf-cloth)" />
+      </g>
+      {[[t('web.kf_s1'), 60], [t('web.kf_s2'), 210], [t('web.kf_s3'), 370], [t('web.kf_s4'), 540]].map(([s, x]) => (
+        <text key={x as number} x={x as number} y="134" textAnchor="middle" className="kf-cap">
+          {wrap(s as string, 22).map((ln, i) => <tspan key={i} x={x as number} dy={i ? 14 : 0}>{ln}</tspan>)}</text>))}
+    </svg>
   );
 }
 
