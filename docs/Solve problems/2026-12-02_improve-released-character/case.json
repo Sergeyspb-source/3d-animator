@@ -1,0 +1,57 @@
+{
+  "id": "2026-12-02_improve-released-character",
+  "title_ru": "Как разделить пальцы у персонажа, который уже собран?",
+  "title_en": "How do you split the fingers of a character that is already built?",
+  "hook_ru": "Правая рука гоблина повёрнута на четыре градуса — и зеркальный разрез промахнулся мимо щелей на пару миллиметров.",
+  "status": "solved",
+  "date": "2026-12-02",
+  "sessions": [{"name": "Улучшение сгенерированной модели (задача от «Правки проекта»)", "id": "local_e34b3455-30a6-47ca-b378-81932d2b8d06"}],
+  "commits": ["8f6726e"],
+  "tags": ["improve", "fingers", "character", "rig", "icp"],
+  "video": {
+    "potential": 3,
+    "why_ru": "Наглядный до/после кулака и неожиданная причина промаха — несимметричные руки генератора",
+    "wow_moment_ru": "Щель, прошедшая сквозь палец, и та же кисть после подгонки зеркала",
+    "length_seconds": 75,
+    "thumbnail": {"image": "img/03_fist.jpg", "text_ru": "ПАЛЬЦЫ ВРОЗЬ"}
+  },
+  "numbers": [
+    {"what_ru": "Пальцев найдено и разделено на двух кистях", "before": 6, "after": 8, "unit_ru": "пальцев",
+     "better": "higher", "measured_on": "RTX 4060 8 ГБ", "run": "once", "note_ru": "до — простое зеркало меток"},
+    {"what_ru": "Промах зеркальных меток на правой кисти", "before": 4.5, "after": 0, "unit_ru": "мм",
+     "better": "lower", "measured_on": "RTX 4060 8 ГБ", "run": "once", "note_ru": "поворот кисти 4,1°; 2–4,5 мм от основания к кончикам"},
+    {"what_ru": "Разрез пальцев", "before": null, "after": 44, "unit_ru": "секунд",
+     "better": "lower", "measured_on": "RTX 4060 8 ГБ", "run": "repeat", "note_ru": "44–63 с, Blender через очередь"},
+    {"what_ru": "Сборка скелета на разрезанной модели", "before": null, "after": 155, "unit_ru": "секунд",
+     "better": "lower", "measured_on": "RTX 4060 8 ГБ", "run": "repeat", "note_ru": "кожа пальцев по фалангам сразу"}
+  ],
+  "media": [
+    {"file": "img/01_before_after.jpg", "clean": null, "kind": "render", "role": "before_after", "pair": "hands",
+     "caption_ru": "Кисти до и после «Разделить пальцы»"},
+    {"file": "img/02_mirror_miss.jpg", "clean": null, "kind": "render", "role": "problem", "pair": null,
+     "caption_ru": "Правая кисть: до, простое зеркало (щель сквозь палец), подогнанное зеркало"},
+    {"file": "img/03_fist.jpg", "clean": null, "kind": "render", "role": "before_after", "pair": "fist",
+     "caption_ru": "Открытая кисть и кулак до и после, серым"},
+    {"file": "img/04_panel.jpg", "clean": null, "kind": "screenshot", "role": "result", "pair": null,
+     "caption_ru": "Панель «Улучшения» на готовом персонаже: предупреждение о скелете"},
+    {"file": "img/05_phalanges.jpg", "clean": null, "kind": "screenshot", "role": "result", "pair": null,
+     "caption_ru": "«Фаланги» на разрезанной модели"},
+    {"file": "img/06_overview.jpg", "clean": null, "kind": "screenshot", "role": "result", "pair": null,
+     "caption_ru": "Строка «Улучшение» в обзоре персонажа"}
+  ],
+  "models": [
+    {"role": "before", "path": "export/character/hero_goblin_undercloth/hero_goblin_undercloth.glb", "label_ru": "Как было (пальцы слиты)",
+     "height_m": 0.95, "front_yaw_deg": 0, "quirks_ru": "правая кисть не зеркальна левой"},
+    {"role": "after", "path": "work/model_improve/webtest/export/character/hero_goblin_undercloth/hero_goblin_undercloth.glb", "label_ru": "Как стало (тестовая копия)",
+     "height_m": 0.95, "front_yaw_deg": 0, "quirks_ru": ""}
+  ],
+  "beats": [
+    {"n": 1, "seconds": 12, "say_ru": "Гоблин готов: скелет, двадцать три клипа, доспехи. Но пальцы — варежка.", "sub_ru": "пальцы слиты", "show": ["img/01_before_after.jpg"]},
+    {"n": 2, "seconds": 15, "say_ru": "Теперь готового персонажа можно открыть в «Улучшении»: правка прямо в модель, прежняя сохраняется.", "sub_ru": "Готовые персонажи", "show": ["img/06_overview.jpg", "img/04_panel.jpg"]},
+    {"n": 3, "seconds": 18, "say_ru": "Отражённые метки на правой руке прошли сквозь палец: рука повёрнута на четыре градуса.", "sub_ru": "промах 2–4,5 мм", "show": ["img/02_mirror_miss.jpg"]},
+    {"n": 4, "seconds": 15, "say_ru": "Метки подгоняются к форме другой руки — все восемь пальцев разделены.", "sub_ru": "6 → 8 пальцев", "show": ["img/02_mirror_miss.jpg"]},
+    {"n": 5, "seconds": 15, "say_ru": "Скелет собран заново за две с половиной минуты, и гоблин сжимает кулак раздельными пальцами.", "sub_ru": "кулак", "show": ["img/03_fist.jpg", "img/05_phalanges.jpg"]}
+  ],
+  "reproduce_in_app": ["Персонаж → Обзор → «Улучшение»", "Модели → Улучшение → Готовые персонажи → 1. Развёртка → «Разметить разрезы» → «Разрезать»", "Персонаж → Скелет → По разметке → Собрать", "Персонаж → Веса → «Перевесить пальцы»"],
+  "regenerate": ["D:\\conda\\envs\\sf3d\\python.exe work\\model_improve\\char_fingers\\fist_check.py <rigged.glb> <landmarks.json> <out prefix> [label]"]
+}
