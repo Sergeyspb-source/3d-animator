@@ -7,7 +7,7 @@
   "date": "2026-12-02",
   "sessions": [{"name": "Одежда магов и пояса (ветка, запущенная координатором)", "id": "local_1013af94"},
                {"name": "Правки проекта (координатор)", "id": "local_e34b3455"}],
-  "commits": ["COMMIT"],
+  "commits": ["43c5735"],
   "tags": ["armour", "cuirass", "mask", "godot"],
   "video": {
     "potential": 4,
