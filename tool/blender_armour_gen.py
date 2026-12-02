@@ -1011,6 +1011,14 @@ if job.get("mask"):   # what of the body the piece hides (the game takes it away
                 bw.free()
                 _deep, wd = weld(body, [po], float(mj["weld"].get("r_min", 12)) / 1750 * H_, float(mj["weld"].get("r_max", 60)) / 1750 * H_)
                 bpy.data.objects.remove(po, do_unlink=True)
+                if mj["weld"].get("shoulders"):   # (the collarbones held under a cap while it is worn: SF3DEquip.ShoulderCap;
+                    _sh = dict(mj["weld"]["shoulders"])   # the bones' own names - the editor's three.js dropped mixamorig:'s «:»)
+                    _ar = next((md.object for o in body for md in o.modifiers if md.type == "ARMATURE" and md.object), None)
+                    if _ar is not None:
+                        _nk = lambda n: "".join(c for c in n.lower() if c.isalnum())  # noqa: E731
+                        _real = {_nk(b.name): b.name for b in _ar.data.bones}
+                        _sh["pairs"] = [[_real.get(_nk(x), x), _real.get(_nk(y), y)] for x, y in _sh.get("pairs", [])]
+                    wd["shoulders"] = _sh
                 _wp = Path(job["mask"])   # (beside the mask: mask.json -> weld.json, <item>.mask.json -> <item>.weld.json)
                 _wp.with_name(_wp.name.replace("mask.json", "weld.json")).write_text(json.dumps(wd), encoding="utf-8")
         elif kind in ("pauldron", "brayette", "tassets", "pelerine", "hauberk") and float(mj.get("press_in") or 0) > 0:

@@ -22,6 +22,7 @@
     "c11b6cc"
   ],
   "tags": [
+    "animation",
     "armour",
     "cuirass",
     "godot",
@@ -132,6 +133,36 @@
       "measured_on": "клип GreatSlash, шаг 4 кадра",
       "run": null,
       "note_ru": "проверка идеи «доспех поворачивается за плечом»: хуже, ползунок по умолчанию 0"
+    },
+    {
+      "what_ru": "Кожа сквозь сваренную кирасу, гоблин-герой: без предела хода плеч → мягкий предел 30° → 40°",
+      "before": 419,
+      "after": 362,
+      "unit_ru": "вершин",
+      "better": "lower",
+      "measured_on": "23 клипа, шаг 4 кадра, окно 35 мм",
+      "run": null,
+      "note_ru": "дыр 0 и 0; стойка и «Пить» не изменились, «Прыжок с ударом» 20 → 7"
+    },
+    {
+      "what_ru": "Кожа сквозь сваренную кирасу, лучник: без предела хода плеч → 30° → 40°",
+      "before": 55,
+      "after": 53,
+      "unit_ru": "вершин",
+      "better": "lower",
+      "measured_on": "38 клипов, шаг 4 кадра, окно 35 мм",
+      "run": null,
+      "note_ru": "ключица лучника редко заходит за 30°"
+    },
+    {
+      "what_ru": "Поворот ключицы в Godot под пределом 30° → 40°",
+      "before": 60,
+      "after": 40,
+      "unit_ru": "градусов",
+      "better": "lower",
+      "measured_on": "тест без окна, captest.gd",
+      "run": null,
+      "note_ru": "направление плечевой кости то же (отклонение 0,00°)"
     }
   ],
   "media": [
@@ -214,6 +245,14 @@
       "role": "result",
       "pair": "weld",
       "caption_ru": "Те же шесть кадров Godot, что на снимке пользователя: сварка с вдавливанием"
+    },
+    {
+      "file": "img/11_godot_shoulder_cap.jpg",
+      "clean": null,
+      "kind": "render",
+      "role": "after",
+      "pair": "cap",
+      "caption_ru": "Кадры Godot без предела хода плеч (сверху) и с пределом 30° → 40° (снизу)"
     }
   ],
   "models": [
@@ -343,18 +382,29 @@
       "show": [
         "img/10_godot_weld.jpg"
       ]
+    },
+    {
+      "n": 14,
+      "seconds": 9,
+      "say_ru": "Пользователь предложил второе: пусть плечо не уходит так далеко. Пока кираса надета, ключица в клипах упирается в 40 градусов, а рука смотрит туда же.",
+      "sub_ru": "Ход плеч: до 40°",
+      "show": [
+        "img/11_godot_shoulder_cap.jpg"
+      ]
     }
   ],
   "reproduce_in_app": [
     "Экипировка → Мастерская → Нагрудник → стиль «Латы»",
     "Ползунки «Низ», «Мыс внизу», «Вырез горловины», «Проймы»",
-    "Галочка «Сварить с кожей» (у «Лат» включена), ползунок «За плечами» в «Движении»",
+    "Галочка «Сварить с кожей» (у «Лат» включена), ползунки «За плечами» и «Ход плеч» в «Движении»",
     "Сгенерировать, затем «Godot»"
   ],
   "regenerate": [
     "bash work/cuirass_round/final3.sh",
     "bash work/cuirass_round/final6.sh",
     "bash work/cuirass_round/final10.sh",
-    "bash work/cuirass_round/final13.sh"
+    "bash work/cuirass_round/final13.sh",
+    "bash work/cuirass_round/final15.sh",
+    "bash work/cuirass_round/final17.sh"
   ]
 }

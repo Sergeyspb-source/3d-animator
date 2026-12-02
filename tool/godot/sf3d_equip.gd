@@ -137,11 +137,13 @@ static func wear(character: Node, piece: PackedScene, mask := "", layer := -1.0)
 		var press := _mask_press(path)
 		var press_reach := _mask_reach(path)
 		var weld := _mask_weld(path.trim_suffix(".mask.json") + ".weld.json")
-		if not keys.is_empty() or not press.is_empty() or not weld.is_empty():
+		var cap := _mask_cap(path.trim_suffix(".mask.json") + ".weld.json")
+		if not keys.is_empty() or not press.is_empty() or not weld.is_empty() or not cap.is_empty():
 			out[0].set_meta("sf3d_mask", keys)
 			out[0].set_meta("sf3d_press", press)
 			out[0].set_meta("sf3d_press_reach", press_reach)
 			out[0].set_meta("sf3d_weld", weld)
+			out[0].set_meta("sf3d_shoulders", cap)
 			out[0].set_meta("sf3d_character", character)
 			_hide_body(character)
 	if out.size() > 0 and not kind in OVER_SKIP:   # a belt over clothes cinches them, belts and sheaths go over what is worn
@@ -1682,6 +1684,14 @@ static func _mask_weld(path: String) -> Dictionary:
 	return out
 
 
+static func _name_key(n: String) -> String:   # (a bone's name by its letters and digits, lower case)
+	var out := ""
+	for ch in n.to_lower():
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
+			out += ch
+	return out
+
+
 static func _bone_key(n: String) -> String:   # (Godot's import writes a bone's «:» and «/» as «_»)
 	return n.replace(":", "_").replace("/", "_")
 
@@ -1700,6 +1710,77 @@ static func _bind_slots(mi: MeshInstance3D, skel: Skeleton3D) -> Dictionary:
 			nm = skel.get_bone_name(sk.get_bind_bone(i))
 		out[_bone_key(nm)] = i
 	return out
+
+
+## The collarbones held under a cap while a shown piece asks for it (<piece>.weld.json "shoulders": {"from", "max" degrees,
+## "pairs": [[collarbone, upper arm], ...]}; 2026-12-02, the user, of a slash under a rigid cuirass: «the shoulder came out
+## of its place... or the arm should not come out of its place so much»). A collarbone's turn off its rest as the clip has
+## it up to "from" (the rest is a T-pose: arms down, a collarbone is 15-25 degrees off it), past it held under "max"
+## (tanh); the upper arm keeps its way - the arm's root goes less far forward and up, the hand where the clip sends it.
+## Measured under the welded cuirass in work/cuirass_round (measure_weld.py shoulders_from / shoulders_max).
+class ShoulderCap extends SkeletonModifier3D:
+	var from_deg := 30.0
+	var max_deg := 40.0
+	var pairs: Array = []   # [[collarbone, its upper arm], ...] (bone indices)
+
+	func _process_modification() -> void:
+		var sk := get_skeleton()
+		if sk == null:
+			return
+		var f0 := deg_to_rad(from_deg)
+		var m := deg_to_rad(max_deg) - f0
+		if m <= 0.0:
+			return
+		for p in pairs:
+			var s: int = p[0]
+			var u: int = p[1]
+			var rest := sk.get_bone_rest(s).basis.get_rotation_quaternion()
+			var off := rest.inverse() * sk.get_bone_pose_rotation(s)
+			var ang := off.get_angle()
+			if ang > PI:
+				ang = TAU - ang
+			if ang <= f0:
+				continue
+			var arm_g := sk.get_bone_global_pose(u).basis.get_rotation_quaternion()
+			sk.set_bone_pose_rotation(s, rest * Quaternion.IDENTITY.slerp(off, (f0 + m * tanh((ang - f0) / m)) / ang))
+			var par := sk.get_bone_global_pose(s).basis.get_rotation_quaternion()
+			sk.set_bone_pose_rotation(u, par.inverse() * arm_g)
+
+
+static func _mask_cap(path: String) -> Dictionary:   # (<piece>.weld.json's "shoulders", or nothing)
+	if not FileAccess.file_exists(path):
+		return {}
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if data is Dictionary and data.get("shoulders") is Dictionary:
+		return data["shoulders"]
+	return {}
+
+
+## The skeleton's ShoulderCap set to the cap (the first of its modifiers: the grip, the cloth, the springs after it), or
+## taken away when no shown piece asks for one.
+static func _cap_shoulders(skel: Skeleton3D, cap: Dictionary) -> void:
+	var node := skel.get_node_or_null("SF3DShoulderCap") as ShoulderCap
+	if cap.is_empty():
+		if node != null:
+			skel.remove_child(node)
+			node.free()
+		return
+	if node == null:
+		node = ShoulderCap.new()
+		node.name = "SF3DShoulderCap"
+		skel.add_child(node)
+		skel.move_child(node, 0)
+	var idx := {}   # (by the name's letters and digits: the editor's three.js drops the «:» of mixamorig:LeftShoulder, Godot makes it «_»)
+	for b in skel.get_bone_count():
+		idx[_name_key(skel.get_bone_name(b))] = b
+	node.pairs = []
+	for pr in cap.get("pairs", []):
+		var s: int = idx.get(_name_key(String(pr[0])), -1)
+		var u: int = idx.get(_name_key(String(pr[1])), -1)
+		if s >= 0 and u >= 0:
+			node.pairs.append([s, u])
+	node.from_deg = float(cap.get("from", 30.0))
+	node.max_deg = float(cap.get("max", 40.0))
 
 
 static func _press_at(moved: Dictionary, v: Vector3) -> Variant:   # (found as _in_mask finds a place)
@@ -1727,11 +1808,16 @@ static func _hide_body(character: Node) -> void:
 	var hide := {}   # (and the pieces' parts out over shown higher ones: _hide_pieces, at the end)
 	var press := {}
 	var weld := {}
+	var cap := {}   # (the collarbones' cap: the shown pieces' tightest)
 	for node in skel.get_children():
 		if node is MeshInstance3D and node.has_meta("sf3d_mask") and node.visible:
 			hide.merge(node.get_meta("sf3d_mask"))
 			_merge_deeper(press, node.get_meta("sf3d_press", {}))   # (under two pressing pieces: the deeper move)
 			weld.merge(node.get_meta("sf3d_weld", {}))
+			var c: Dictionary = node.get_meta("sf3d_shoulders", {})
+			if not c.is_empty() and (cap.is_empty() or float(c.get("max", 90.0)) < float(cap.get("max", 90.0))):
+				cap = c
+	_cap_shoulders(skel, cap)
 	for node in character.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.has_meta("sf3d_piece") or mi.mesh == null:

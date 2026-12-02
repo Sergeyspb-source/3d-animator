@@ -81,6 +81,8 @@
  "ag.skin_weld_info": "The skin under the plate is welded to it: a reserve band by the edge stretches, its weights going over from its own to the plate's; deeper the skin moves with the plate. Pressed in as without the weld, nothing taken away. The reserve: from 12 mm on the chest to 60 mm by the arm's root (for 1.75 m).",
  "ag.shoulder_follow": "With the shoulders",
  "ag.shoulder_follow_info": "The collarbones' share, the same over the whole plate: the cuirass turns and lifts a little with the shoulders as a whole, without bending. 0: with the spine only",
+ "ag.shoulder_cap": "Shoulders' travel",
+ "ag.shoulder_cap_info": "While the cuirass is worn the collarbones turn in the clips no further than this: up to 10 degrees under it as the clip has it, past that they come to rest softly. The arm points the same way, its root just goes less far out of the armhole. 0: the clips as they are",
  "ag.mat_brass": "Brass",
  "ag.mat_bronze": "Bronze",
  "ag.mat_cloth": "Cloth",

@@ -7360,7 +7360,12 @@ function cuirassPattern(p, P0, fam, mid) {
   }
   // (the bake keeps the plate's unwrap: the pattern; «Weld to the skin»: the skin under the plate welded to it past a reserve
   // of 12-60 mm of a 1.75 m body by place instead of pressed in - tool/body_weld.py)
-  const out = [{ side: 'C', acc, R: P.R, thick, uvKeep: [PLATE], weld: p.skin_weld ? { slots: [PLATE], r_min: 12, r_max: 60 } : null }];
+  // (and the collarbones held under «Shoulders' travel» while it is worn: a big swing's shoulder went far out of the rigid
+  // plate's armhole, the user: «the arm should not come out of its place so much»; SF3DEquip.ShoulderCap - as in the clip
+  // up to 10 degrees under it)
+  const capPairs = ['L', 'R'].filter((s) => PB['shoulder_' + s] && PB['arm_' + s]).map((s) => [PB['shoulder_' + s].name, PB['arm_' + s].name]);
+  const shoulders = p.shoulder_cap > 0 && capPairs.length ? { from: Math.max(0, p.shoulder_cap - 10), max: p.shoulder_cap, pairs: capPairs } : null;
+  const out = [{ side: 'C', acc, R: P.R, thick, uvKeep: [PLATE], weld: p.skin_weld ? { slots: [PLATE], r_min: 12, r_max: 60, shoulders } : null }];
   // straps: over each shoulder from the breastplate's tab to the backplate's (as the ring-and-cap cuirass's: on the plates at
   // their ends, on the shirt between, each edge on what is under it; the skin's weights over the shoulder held to it)
   const plateG = accGeo([acc]), C = limb.axis(tPit), st = MM(STRAP_T), w = Math.max(.08, p.strap_width * .5) * P.R, gapS = MM(2);   // (2 mm: at 1 the shirt's collar folds came through a strap between its rows)
@@ -8470,7 +8475,7 @@ const STYLES = {
   },
   cuirass: {
     leather: { surface: 'plain', material: 'leather', low_surface: 'same', sector: 360, relief: .25, cell: 5, shoulders: 'yoke', yoke: 70, opening: 'left', closure: 'across', straps: 3, stitch: true, neckline: 10, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: '', thickness: 10, hammer: 0 },
-    steel: { form: 'pattern', skin_weld: true, shoulder_follow: 0, surface: 'plates', plates: 1, material: 'steel', low_surface: 'same', sector: 360, relief: 0, cell: 5, shoulders: 'straps', opening: 'left', closure: 'across', straps: 2, stitch: false, neckline: 12, armhole: 55, point: 6, ridge: .4, mail_under: false, two_plates: false, spaulders: 0, rim: 5, rivets: 0, trim: '', hammer: .1, thickness: 9 },
+    steel: { form: 'pattern', skin_weld: true, shoulder_follow: 0, shoulder_cap: 40, surface: 'plates', plates: 1, material: 'steel', low_surface: 'same', sector: 360, relief: 0, cell: 5, shoulders: 'straps', opening: 'left', closure: 'across', straps: 2, stitch: false, neckline: 12, armhole: 55, point: 6, ridge: .4, mail_under: false, two_plates: false, spaulders: 0, rim: 5, rivets: 0, trim: '', hammer: .1, thickness: 9 },
     mail: { surface: 'mail', material: 'iron', low_surface: 'same', sector: 360, relief: .5, cell: 5, shoulders: 'yoke', yoke: 70, opening: 'none', straps: 0, neckline: 8, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: '' },
     lamellar: { surface: 'lamellar', material: 'steel', low_surface: 'same', sector: 360, relief: .2, cell: 5, shoulders: 'yoke', yoke: 70, opening: 'right', closure: 'lace', straps: 3, neckline: 10, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: 'leather', scale_size: 22, overlap: 35 },
     brigandine: { surface: 'brigandine', splints: 7, material: 'leather', relief: .2, cell: 5, rivets: 18, rivet_size: 4, low_surface: 'same', sector: 360, shoulders: 'straps', opening: 'left', closure: 'across', straps: 3, stitch: true, neckline: 10, armhole: 55, point: 0, ridge: 0, mail_under: false, two_plates: false, spaulders: 0, trim: '' },
@@ -8701,6 +8706,7 @@ const SPEC = [
   ['{{js:ag.motion_group}}', [], [
     ['rigidity', 0, 1, .05, '{{js:ed.rigidity}}', '{{js:ag.rigidity_info}}', '', () => S.piece !== 'pauldron'],
     ['shoulder_follow', 0, .6, .05, '{{js:ag.shoulder_follow}}', '{{js:ag.shoulder_follow_info}}', '', () => S.piece === 'cuirass' && S.p.form === 'pattern'],
+    ['shoulder_cap', 0, 70, 5, '{{js:ag.shoulder_cap}}', '{{js:ag.shoulder_cap_info}}', 'deg', () => S.piece === 'cuirass' && S.p.form === 'pattern' && S.p.skin_weld],
     ['arm_share', 0, 1, .05, '{{js:ag.arm_share}}', '{{js:ag.arm_share_info}}', '', () => S.piece === 'pauldron' || (S.piece === 'cuirass' && S.p.spaulders > 0)]]],
 ];
 // pieces the generators make (vendor/blender_armour), in Blender: a style and a few parameters of theirs
