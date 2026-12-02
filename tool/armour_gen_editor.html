@@ -3524,7 +3524,10 @@ function clothPiece(p, o) {
   // the hem: the edge's lowest run (a whole loop round a shirt; from one front edge round to the other on a vest)
   // the hem: the edge's lowest loop (round a shirt: the torso's skin ends there, a ring round the pelvis); on a vest the
   // main edge's run low on the body that is not its front edges (from one front corner round the back to the other)
-  const lowest = rim.loops.map((l) => [l, Math.min(...l.map((i) => torsoT(HH.pos[i])))]).sort((x, y) => x[1] - y[1])[0];
+  // (only of the edge's big loops: a small hole in a generated skin low on the hips - hero_goblin_undercloth's - was the
+  // lowest loop, the skirt grew from it as one strip down a thigh)
+  const perim = (l) => l.reduce((s, i, k) => s + HH.pos[i].distanceTo(HH.pos[l[(k + 1) % l.length]]), 0), bigL = Math.max(...rim.loops.map(perim));
+  const lowest = rim.loops.filter((l) => perim(l) > .25 * bigL).map((l) => [l, Math.min(...l.map((i) => torsoT(HH.pos[i])))]).sort((x, y) => x[1] - y[1])[0];
   const loop = lowest[0], tMin = lowest[1], opened = !!(o.front || o.vNeck);
   // (a front edge's point: on the opening's cut, by the skin's place - the skirt's front edges then go on from the
   // body's, not 6 degrees out: a step at the waist)
