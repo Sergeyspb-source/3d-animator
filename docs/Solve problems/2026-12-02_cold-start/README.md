@@ -110,5 +110,6 @@
 ## Для любопытных
 
 - Замеры и прототипы (в `work/`, в git не попадают): `work/cold_start/` — `bench.py` + `coldhook/sitecustomize.py` (хронометр: чтение весов, перенос на GPU, CUDA), `coldhook/fastload.py` (сборка без случайной инициализации + проверка), `hy_warm.py` / `warm_drive.py` (спящий работник Hunyuan), `p3ext4/` (сборка дистрибутива SF3D-P3), `disk_speed.py`, `wsl_io.sh`, `REPORT.md` (все числа и откуда они).
+- Коммит: `94b1fdb` — этот разбор (код приложения не менялся).
 - Движки не менялись: `tool/sf3d_ui.py`, `tool/hy_pipeline.py`, `tool/pixal3d/`, `tool/rigging.py`.
 - Как повторить: `bash work/cold_start/q.sh <метка> <папка> :: <команда движка>` — любой замер через общую очередь.
