@@ -1,0 +1,186 @@
+{
+ "id": "2026-12-02_outfit-from-model",
+ "title_ru": "Можно ли переодеть гоблина, повторив одежду с готовой модели своим генератором?",
+ "title_en": "Can we re-make a generated outfit with our own clothes generator?",
+ "hook_ru": "Ползунки дали 4 из 10, посадка на образец - силуэт на 94 %",
+ "status": "partial",
+ "date": "2026-12-02",
+ "sessions": [
+  {
+   "name": "Одежда по образцу (пилот)",
+   "id": "this session"
+  }
+ ],
+ "commits": [
+  "50e463c"
+ ],
+ "tags": [
+  "equipment",
+  "generator",
+  "texture",
+  "tripo"
+ ],
+ "video": {
+  "potential": 4,
+  "why_ru": "Нейросеть одевает, наш генератор повторяет и надевает на любого",
+  "wow_moment_ru": "шторка: только ползунки -> посадка на образец; тот же комплект на худом и крупном",
+  "length_seconds": 90,
+  "thumbnail": {
+   "image": "src/hero_goblin_undercloth_final2_front.png",
+   "text_ru": "ШУБА ПО ОБРАЗЦУ"
+  }
+ },
+ "numbers": [
+  {
+   "what_ru": "Шуба: среднее расстояние образец -> копия",
+   "before": 1.53,
+   "after": 0.74,
+   "unit_ru": "% роста",
+   "better": "lower",
+   "measured_on": "hero_goblin_undercloth, поза покоя",
+   "run": "",
+   "note_ru": "до: только ползунки; после: посадка на образец"
+  },
+  {
+   "what_ru": "Шуба: IoU сбоку",
+   "before": 0.7,
+   "after": 0.81,
+   "unit_ru": "",
+   "better": "higher",
+   "measured_on": "hero_goblin_undercloth",
+   "run": "",
+   "note_ru": ""
+  },
+  {
+   "what_ru": "Весь комплект: IoU сбоку",
+   "before": 0.81,
+   "after": 0.92,
+   "unit_ru": "",
+   "better": "higher",
+   "measured_on": "hero_goblin_undercloth",
+   "run": "",
+   "note_ru": ""
+  },
+  {
+   "what_ru": "Сапоги: среднее расстояние",
+   "before": 1.4,
+   "after": 0.57,
+   "unit_ru": "% роста",
+   "better": "lower",
+   "measured_on": "hero_goblin_undercloth",
+   "run": "",
+   "note_ru": ""
+  }
+ ],
+ "media": [
+  {
+   "file": "img/01_pair.jpg",
+   "clean": null,
+   "kind": "render",
+   "role": "context",
+   "pair": null,
+   "caption_ru": "Одетая и голая модель одного гоблина"
+  },
+  {
+   "file": "img/03_sliders_only.jpg",
+   "clean": null,
+   "kind": "render",
+   "role": "before",
+   "pair": null,
+   "caption_ru": "Только ползунки: 4 из 10"
+  },
+  {
+   "file": "img/04_texture_ray_vs_texel.jpg",
+   "clean": null,
+   "kind": "render",
+   "role": "process",
+   "pair": null,
+   "caption_ru": "Лучи против точек"
+  },
+  {
+   "file": "img/05_sample_vs_copy.jpg",
+   "clean": "src/hero_goblin_undercloth_final2_front.png",
+   "kind": "render",
+   "role": "after",
+   "pair": null,
+   "caption_ru": "Образец и копия"
+  },
+  {
+   "file": "img/06_thin_and_broad.jpg",
+   "clean": null,
+   "kind": "render",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Комплект на худом и крупном"
+  },
+  {
+   "file": "img/08_godot.jpg",
+   "clean": null,
+   "kind": "screenshot",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Примерочная Godot"
+  }
+ ],
+ "models": [
+  {
+   "role": "before",
+   "path": "work/outfit_from_model/src/winter.glb",
+   "label_ru": "Образец",
+   "height_m": null,
+   "front_yaw_deg": 0,
+   "quirks_ru": "Tripo, нормирован по ширине 1"
+  },
+  {
+   "role": "after",
+   "path": "work/outfit_from_model/export/character/hero_goblin_undercloth/clothes/winter_coat_thin.glb",
+   "label_ru": "Шуба генератором",
+   "height_m": null,
+   "front_yaw_deg": 0,
+   "quirks_ru": "тестовая копия"
+  }
+ ],
+ "beats": [
+  {
+   "n": 1,
+   "seconds": 10,
+   "say_ru": "Нейросеть одела гоблина в шубу.",
+   "sub_ru": "образец",
+   "show": [
+    "img/01_pair.jpg"
+   ]
+  },
+  {
+   "n": 2,
+   "seconds": 12,
+   "say_ru": "Ползунки генератора дали четыре из десяти.",
+   "sub_ru": "4/10",
+   "show": [
+    "img/03_sliders_only.jpg"
+   ]
+  },
+  {
+   "n": 3,
+   "seconds": 15,
+   "say_ru": "Оставили генератору крой, форму и рисунок сняли с образца.",
+   "sub_ru": "IoU 0,94",
+   "show": [
+    "img/05_sample_vs_copy.jpg"
+   ]
+  },
+  {
+   "n": 4,
+   "seconds": 10,
+   "say_ru": "И тот же комплект на худом и крупном.",
+   "sub_ru": "",
+   "show": [
+    "img/06_thin_and_broad.jpg"
+   ]
+  }
+ ],
+ "reproduce_in_app": [],
+ "regenerate": [
+  "python work/outfit_from_model/scripts/finish.py",
+  "bash work/outfit_from_model/scripts/render_all.sh final2"
+ ]
+}
