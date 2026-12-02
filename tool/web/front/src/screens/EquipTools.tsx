@@ -8,7 +8,7 @@ import { notifications } from '@mantine/notifications';
 import { IconUpload } from '@tabler/icons-react';
 import { live, onTaskFinished, post, upload, useStore } from '../api';
 import { plain, useT } from '../i18n';
-import { asCharacter, useCurrent } from '../objects';
+import { asCharacter, useCurrent, useObjects } from '../objects';
 import EditorFrame from '../components/EditorFrame';
 import { ZoomImage } from '../components/Zoom';
 
@@ -42,13 +42,16 @@ function KnifePanel({ pick }: { pick: ReactNode }) {
   const cur = useCurrent();
   const id = asCharacter(cur) ? cur.id : '';
   const [model, setModel] = useLocalStorage<{ name: string; path: string } | null>({ key: 'sf3d.knife_model', defaultValue: null });
+  // (the same character bare, rigged by landmarks: the dressed model put onto it, no UniRig - tool/blender_outfit_twin.py)
+  const [twin, setTwin] = useLocalStorage<string>({ key: 'sf3d.knife_twin', defaultValue: '' });
+  const twins = useObjects().characters.filter((c) => c.landmark);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [n, setN] = useState(0);   // (the frame opened anew after a preparation)
   const prepare = async (m: { name: string; path: string }) => {
     setReady(false); setBusy(true);
     try {
-      const r = await post<{ ready?: boolean; task?: { id: string } }>('/api/knife/prepare', { model: m.path });
+      const r = await post<{ ready?: boolean; task?: { id: string } }>('/api/knife/prepare', { model: m.path, twin: twin || undefined });
       if (r.ready) { setReady(true); setBusy(false); setN((x) => x + 1); }
     } catch (e) { setBusy(false); notifications.show({ color: 'rust', message: String(e) }); }
   };
@@ -58,7 +61,7 @@ function KnifePanel({ pick }: { pick: ReactNode }) {
     if (tk.status === 'done') { setReady(true); setN((x) => x + 1); }
     if (tk.status === 'error') notifications.show({ color: 'rust', title: tk.title, message: tk.error || '' });
   }), []);
-  useEffect(() => { if (model) prepare(model); }, [model?.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (model) prepare(model); }, [model?.path, twin]); // eslint-disable-line react-hooks/exhaustive-deps
   const src = model ? `/editor/knife?model=${encodeURIComponent(model.path)}&id=${encodeURIComponent(id)}&theme=${colorScheme}&n=${n}` : '';
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -67,6 +70,9 @@ function KnifePanel({ pick }: { pick: ReactNode }) {
         <FileButton accept=".glb" onChange={async (f) => { if (!f) return; const [u] = await upload([f]); setModel(u); }}>
           {(b) => <Button {...b} size="xs" variant="default" leftSection={<IconUpload size={14} />}>{model ? model.name : t('web.knife_upload')}</Button>}
         </FileButton>
+        <Select size="xs" w={240} value={twin} onChange={(v) => setTwin(v || '')} allowDeselect={false} title={plain(t('web.knife_twin_tip'))}
+          aria-label={plain(t('web.knife_twin'))} placeholder={plain(t('web.knife_twin'))}
+          data={[{ value: '', label: plain(t('web.knife_twin_none')) }, ...twins.map((c) => ({ value: c.id, label: `${plain(t('web.knife_twin'))}: ${c.name}` }))]} />
         {busy && <Group gap={6} wrap="nowrap"><Loader size="xs" /><Text size="xs" c="dimmed">{t('web.knife_preparing')}</Text></Group>}
         {!id && <Text size="xs" c="ember.3">{t('web.need_character')}</Text>}
       </Group>

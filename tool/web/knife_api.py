@@ -92,16 +92,19 @@ def mount(app, tasks, Task, allowed, char):
         KN = _kn()
         cfg = T.load_config()
         w = KN.work_of(cfg, m)
-        if (w / "prep.json").exists():   # ready already (the same file): no task
+        twin = rigged_of(p.get("twin")) if p.get("twin") else None   # (the same character bare: the dressed model put onto it)
+        if p.get("twin") and (twin is None or KN.twin_landmarks(twin) is None):
+            raise HTTPException(400, _t("knife.twin_needs_marks"))
+        if (w / "prep.json").exists():   # ready already (the same file, the same twin): no task
             meta = json.loads((w / "prep.json").read_text(encoding="utf-8"))
-            if meta.get("stamp") == KN._stamp(m) and Path(meta.get("preview", "")).exists():
-                return {"ok": True, "ready": True}
+            if meta.get("stamp") == KN.prep_stamp(m, twin) and Path(meta.get("preview", "")).exists():
+                return {"ok": True, "ready": True, "twin_report": meta.get("twin_report")}
 
         def run(task):
             task.set_lines([_t("knife.preparing")])
             res = KN.prepare(T.load_config(), m, rig_with_unirig(T.load_config(), m.stem),
-                             log=lambda s: task.set_lines([_t("knife.rigging")]))
-            return {"ready": True, "info": res.get("info")}
+                             log=lambda s: task.set_lines([_t("knife.twinning" if s == "twin" else "knife.rigging")]), twin=twin)
+            return {"ready": True, "info": res.get("info"), "twin_report": res.get("twin_report")}
         t = tasks.submit(Task("equip", _t("knife.task_prepare") + " · " + m.stem, run, meta={"what": "knife_prep"}))
         return {"ok": True, "task": t.summary()}
 

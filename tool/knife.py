@@ -2,12 +2,16 @@
 the clothes and the body in one surface) and put on our character — instead of Tripo's Smart Segment
 («Equipment → Workshop → Off a dressed model» → «Cut with the knife»; the page: tool/knife_editor.html).
 
-prepare(cfg, model, rig)  the dressed model with a skeleton (rigged once by `rig` when it has none: outfit.py's
-                          UniRig, cached per file), its light copy for the page and its joints (blender_knife.py prep);
+prepare(cfg, model, rig, twin=None)  the dressed model with a skeleton (rigged once by `rig` when it has none: outfit.py's
+                          UniRig, cached per file; or, with `twin` - the same character bare, rigged by landmarks -
+                          put onto the twin by the head and the bones and skinned to its skeleton: blender_outfit_twin.py),
+                          its light copy for the page and its joints (blender_knife.py prep);
 cut(cfg, req)             the exact cut and cleaning in Blender (blender_knife.py cut): the segment (skinned to the
                           dressed skeleton), a copy with its wall, its light copy and its open edges for the page;
-fit(cfg, req, rigged)     the last cut put on the character (blender_knife_fit.py), with pictures of its own (not the
-                          generated model's whole atlas: own_atlas), as any fitted piece:
+fit(cfg, req, rigged)     the last cut put on the character (blender_knife_fit.py; a tunic, a vest, a skirt then given
+                          the cloth finish, knife_cloth.py: skirt hull and weights, collar with the head, the face kept
+                          open, the covered skin hidden), with pictures of its own (not the generated model's whole
+                          atlas: own_atlas), as any fitted piece:
                           <item>.glb, .mask.json, .src.glb (the cut with its wall and the dressed skeleton: the
                           «Finished piece» editor places it by its own skeleton) and .fit.json (the knife's settings);
 save_ready(cfg, req, rigged)  only .src.glb + .fit.json: the piece opens in «Finished piece (GLB)» to be placed by hand;
@@ -79,20 +83,49 @@ def _line(out, tag):
     return next((x for x in out.splitlines() if x.startswith(tag + " ")), None)
 
 
-def prepare(cfg, model, rig=None, log=print) -> dict:
+def twin_landmarks(twin) -> Path | None:
+    """a landmark rig's markup beside it (<stem>_landmarks_rigged.glb -> <stem>_landmarks.json)"""
+    t = Path(twin)
+    lm = t.with_name(t.name.replace("_landmarks_rigged.glb", "_landmarks.json"))
+    return lm if lm != t and lm.exists() else None
+
+
+def prep_stamp(model, twin=None) -> str:
+    """what a preparation is made from: the dressed model's file and, on the twin's way, the twin's"""
+    return _stamp(model) + (f"|twin:{Path(twin).as_posix()}:{_stamp(twin)}" if twin else "")
+
+
+def prepare(cfg, model, rig=None, log=print, twin=None) -> dict:
     """The dressed model ready for the page: {model (with a skeleton), preview, joints, info, work}. rig(src, dst)
-    makes dst a rigged copy of src (True on success); a model with a skeleton is used as it is."""
+    makes dst a rigged copy of src (True on success); a model with a skeleton is used as it is. twin: the bare
+    character the dressed model was generated from (its landmark rig): the dressed model is put onto it and skinned
+    to its skeleton (no UniRig), and the knife's fit measures the twin's skin, not the clothes (no squeeze)."""
     model = Path(model)
     w = work_of(cfg, model)
     w.mkdir(parents=True, exist_ok=True)
     meta = w / "prep.json"
-    stamp = _stamp(model)
+    stamp = prep_stamp(model, twin)
     if meta.exists():
         m = json.loads(meta.read_text(encoding="utf-8"))
         if m.get("stamp") == stamp and Path(m.get("preview", "")).exists() and Path(m.get("rigged", "")).exists():
             return {**m, "joints": json.loads((w / "joints.json").read_text(encoding="utf-8"))}
     rigged = model
-    if not has_skeleton(model):
+    twin_rep = None
+    if twin:
+        lm = twin_landmarks(twin)
+        if lm is None:
+            raise ValueError("the twin needs a skeleton by landmarks (its _landmarks.json)")
+        rigged = w / "dressed_twin.glb"
+        log("twin")
+        tj = w / "twin_job.json"
+        tj.write_text(json.dumps({"dressed": str(model), "twin": str(twin), "landmarks": str(lm), "out": str(rigged),
+                                  "report": str(w / "twin_report.json")}, ensure_ascii=False), encoding="utf-8")
+        out, err = blender(cfg, "blender_outfit_twin.py", tj, 900)
+        line = _line(out, "TWIN_OK")
+        if not line:
+            raise RuntimeError(_line(out, "TWIN_FAIL") or (out + err)[-600:])
+        twin_rep = json.loads(line.split(" ", 1)[1])
+    elif not has_skeleton(model):
         if rig is None:
             raise ValueError("the dressed model has no skeleton")
         rigged = w / "dressed_rigged.glb"
@@ -107,7 +140,7 @@ def prepare(cfg, model, rig=None, log=print) -> dict:
         raise RuntimeError((_line(out, "KNIFE_FAIL") or (out + err)[-600:]))
     info = json.loads(line.split(" ", 1)[1])
     m = {"stamp": stamp, "source": str(model), "rigged": str(rigged), "preview": (w / "preview.glb").as_posix(),
-         "info": info, "work": w.as_posix()}
+         "info": info, "work": w.as_posix(), "twin": str(twin) if twin else None, "twin_report": twin_rep}
     meta.write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
     return {**m, "joints": json.loads((w / "joints.json").read_text(encoding="utf-8"))}
 
@@ -217,8 +250,8 @@ def item_name(rigged, kind, name=None) -> str:
 
 
 def _knife_state(req, p):
-    keys = ("knives", "keep", "edits", "clean", "kind", "side", "mirror", "thick", "gap", "rigid", "budget")
-    return {"source": p["source"], "rigged_source": p["rigged"], **{k: req.get(k) for k in keys if k in req}}
+    keys = ("knives", "keep", "edits", "clean", "kind", "side", "mirror", "thick", "gap", "rigid", "budget", "cloth")
+    return {"source": p["source"], "rigged_source": p["rigged"], "twin": p.get("twin"), **{k: req.get(k) for k in keys if k in req}}
 
 
 def _write_fit(rigged, item, kind, req, p, src_glb: Path):
@@ -247,12 +280,17 @@ def fit(cfg, req, rigged) -> dict:
     under = [str(WF.path(rigged, u, ".glb")) for u in req.get("under") or [] if u != item and WF.path(rigged, u, ".glb").exists()]
     fw = Path(p["work"]) / "fit" / item
     fw.mkdir(parents=True, exist_ok=True)
-    job = {"segment": str(seg), "dressed": p["rigged"], "character": str(rigged), "kind": kind,
+    job = {"segment": str(seg), "dressed": p.get("twin") or p["rigged"], "character": str(rigged), "kind": kind,
            "side": req.get("side") or "L", "mirror": bool(req.get("mirror", sided)) and sided,
            "thick": float(req.get("thick") or .0025), "gap": float(req.get("gap") or .003),
            "rigid": req.get("rigid"), "budget": int(req.get("budget") or budget), "under": under,
            "press_in": req.get("press_in"), "item": item, "out": str(fw / "piece.glb"), "mask": str(fw / "mask.json"),
            "report": str(fw / "report.json")}
+    import knife_cloth as KC
+    if kind in KC.SKIRT_KINDS:   # (cloth as the sample has it: pushed off what is under it, a coat's skirt tore into strips)
+        job["push"] = bool(req.get("push", False))
+    if p.get("twin") and kind in ("glove", "footwear"):   # (the hand, the foot hidden whole: a goblin's straight fingers and big toes came out)
+        job.update({"mask_way": "bones", "descend": True})
     (fw / "job.json").write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
     o, e = blender(cfg, "blender_knife_fit.py", fw / "job.json", 1800)
     (fw / "blender.log").write_text(o + e, encoding="utf-8")
@@ -261,6 +299,9 @@ def fit(cfg, req, rigged) -> dict:
         fail = _line(o, "KFIT_FAIL")
         raise RuntimeError(fail.split(" ", 1)[1] if fail else (o + e)[-800:])
     rep = json.loads(line.split(" ", 1)[1])
+    if kind in KC.SKIRT_KINDS and req.get("cloth", True) and (fw / "mask.json").exists():
+        lm = twin_landmarks(rigged)
+        rep["cloth"] = KC.finish(fw / "piece.glb", fw / "mask.json", rigged, lm, kind) if lm else "no landmarks: skipped"
     rep["bytes_saved"] = shrink_images(fw / "piece.glb")
     rep["own_atlas"] = own_atlas(fw / "piece.glb")
     out.write_bytes((fw / "piece.glb").read_bytes())

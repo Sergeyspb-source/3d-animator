@@ -93,6 +93,7 @@
         <label class="chk"><input type="checkbox" id="mirror" checked> {{knife.mirror}}</label></div>
       <div class="row"><span class="note">{{knife.name}}</span><input type="text" id="item" style="flex:1"></div>
       <div class="row"><span class="note">{{knife.under}}</span><select id="under" multiple size="3" style="flex:1"></select></div>
+      <div class="row" id="clothRow"><label class="chk" title="{{knife.cloth_tip}}"><input type="checkbox" id="cloth" checked> {{knife.cloth}}</label></div>
       <div class="row"><button id="doFit" class="main" disabled>{{knife.fit}}</button><button id="doQa" disabled>{{knife.qa}}</button></div>
       <div class="row"><button id="doReady" disabled title="{{knife.ready_tip}}">{{knife.ready}}</button></div>
       <div class="note" id="charNote"></div>
@@ -830,14 +831,15 @@ for (const [k, label, sided] of KINDS) { const o = document.createElement('optio
 for (const it of D.pieces || []) { const o = document.createElement('option'); o.value = it; o.textContent = it; $('under').appendChild(o); }
 let side = 'L', lastFit = null;
 const sided = () => $('kind').selectedOptions[0]?.dataset.sided === '1';
-function sideUi() { $('sL').classList.toggle('on', side === 'L'); $('sR').classList.toggle('on', side === 'R'); $('sideRow').style.display = sided() ? '' : 'none'; }
+function sideUi() { $('sL').classList.toggle('on', side === 'L'); $('sR').classList.toggle('on', side === 'R'); $('sideRow').style.display = sided() ? '' : 'none';
+  $('clothRow').style.display = ['tunic', 'vest', 'skirt'].includes($('kind').value) ? '' : 'none'; }   // (knife_cloth.py: the cloth kinds' finish)
 $('sL').onclick = () => { side = 'L'; sideUi(); saveState(); };
 $('sR').onclick = () => { side = 'R'; sideUi(); saveState(); };
 $('kind').onchange = () => { sideUi(); if (!$('item').dataset.touched) $('item').value = $('kind').value + '_' + (D.name || 'cut'); saveState(); };
 $('item').oninput = () => { $('item').dataset.touched = '1'; };
 $('charNote').textContent = D.rigged ? f(TX.char, D.char || '') : TX.no_char;
 const pieceReq = () => ({ model: D.model, id: D.char, kind: $('kind').value, side, mirror: $('mirror').checked && sided(), item: $('item').value,
-  under: [...$('under').selectedOptions].map((o) => o.value), knives, keep: keep.map((k) => k.p), edits, clean: cleanOpts() });
+  under: [...$('under').selectedOptions].map((o) => o.value), knives, keep: keep.map((k) => k.p), edits, clean: cleanOpts(), cloth: $('cloth').checked });
 const log = (s) => { $('log').textContent = s; };
 $('doFit').onclick = async () => {
   try {
@@ -863,9 +865,10 @@ let saveTimer = 0;
 function saveState() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => post('/api/knife/state', { model: D.model, state: { knives, keep: keep.map((k) => ({ p: k.p })), edits, kind: $('kind').value,
-    side, item: $('item').value, mirror: $('mirror').checked } }).catch(() => {}), 600);
+    side, item: $('item').value, mirror: $('mirror').checked, cloth: $('cloth').checked } }).catch(() => {}), 600);
 }
 $('mirror').onchange = saveState;
+$('cloth').onchange = saveState;
 
 // ------------------------------------------------------------------------------------------------ start
 resize();
@@ -875,6 +878,7 @@ knives = st.knives || []; keep = st.keep || []; edits = st.edits || [];
 if (st.kind) $('kind').value = st.kind;
 side = st.side || 'L';
 if (st.mirror === false) $('mirror').checked = false;
+if (st.cloth === false) $('cloth').checked = false;
 $('item').value = st.item || ($('kind').value + '_' + (D.name || 'cut'));
 if (st.item) $('item').dataset.touched = '1';
 sideUi(); drawEdits(); setMode('move'); histUi();
