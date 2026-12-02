@@ -136,6 +136,12 @@ export default function CharOverview({ go }: { go: (r: Route) => void }) {
             <Row title={t('ui.skeleton')} ok={!!rig} onOpen={step('character', 'skeleton')}
               state={rig ? `${t(rig.kind === 'landmark' ? 'web.ov_landmark' : 'web.ov_auto')}, ${t('web.ov_bones', rig.bones)}` : t('web.ov_none')}
               note={rig ? `${rig.file}, ${rig.when}` : t('web.ov_skeleton_hint')} />
+            {o.source && (   // the character's own model in «Models → Improve» (the fingers split apart, its texture); its skeleton built again after
+              <Row title={t('web.step_improve')} onOpen={() => {
+                localStorage.setItem('sf3d.improve_sel', `export:${o.id}`);
+                localStorage.setItem('sf3d.imp_step', JSON.stringify('uv'));
+                go({ section: 'models', step: 'improve' });
+              }} state={t('web.ov_improve')} note={t('web.ov_improve_note')} />)}
             <Row title={t('web.step_face')} ok={!!(rig && (rig.mouth || rig.eyes))} onOpen={step('character', 'face')}
               state={rig && (rig.mouth || rig.eyes) ? [mouth, rig.eyes && t('web.ov_eyes'), rig.retopo && t('web.ov_retopo')].filter(Boolean).join(', ') : t('web.ov_none')}
               note={o.speech ? t('web.ov_speech', o.speech) : undefined} />

@@ -112,6 +112,8 @@ def traces(mid: str, draft: bool, cfg=None) -> list[Path]:
             out += [x for x in d.iterdir() if x.is_dir() and re.fullmatch(re.escape(name) + r"-\d{8}-\d{6}", x.name)]
     for eng in ("hunyuan", "trellis", "improve"):
         out.append(work / eng / cat / name)
+    if not draft:   # («Improve» on the released model: its own state, web/improve.py)
+        out.append(work / "improve" / "_export" / cat / name)
     out.append(work / cat / name)   # (SF3D's own work folder, by category)
     v = work / "_viewer"
     if v.is_dir():

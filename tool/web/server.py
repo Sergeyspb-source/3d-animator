@@ -501,6 +501,19 @@ async def improve_undo(req: Request):
     return IM.undo(p["category"], p["stem"])
 
 
+@app.get("/api/models/improve/characters")
+def improve_characters():
+    """the released characters «Improve» takes too (category export:character)"""
+    return IM.characters()
+
+
+@app.post("/api/models/improve/original")
+async def improve_original(req: Request):
+    """«Вернуть как было»: a released character's model as it was before «Improve»"""
+    p = await req.json()
+    return await asyncio.to_thread(IM.original, p["category"], p["stem"])
+
+
 # ------------------------------------------------------------------ «Equipment» and «Looks»: the procedural editor
 @app.get("/editor/equip")
 def editor_equip(rigged: str):

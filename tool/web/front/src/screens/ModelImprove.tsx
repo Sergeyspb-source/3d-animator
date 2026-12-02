@@ -15,6 +15,7 @@ import PinEditor, { type AlignData, type Pin, type Stroke } from '../components/
 import ModelPaint, { type AiFrame, type CloseupSpec, type Stroke3D } from '../components/ModelPaint';
 import FingerCut, { type Fingers } from '../components/FingerCut';
 import { CAT_KEY, ModelList } from './ModelCheck';
+import { useObjects } from '../objects';
 import './ModelImprove.css';
 import { ZoomImage } from '../components/Zoom';
 
@@ -39,6 +40,9 @@ interface Status {
   can_undo: boolean; before: string | null; fit: Record<string, number | null>; brush3d?: number;
   face?: { available: boolean; found?: boolean; on_picture?: boolean; on_model?: boolean };
   fingers?: Partial<Fingers> & { cut: boolean; applied?: { cuts: number; when: string } }; before_time?: number | null;
+  // a released character (export/character/<name>): its model changed in place, the original kept, its skeleton to rebuild
+  released?: { dir: string; glb: string; backup: string | null; changed: boolean; rigged: string | null; rig_kind: 'landmark' | 'auto' | null;
+    rig_old: boolean; markup: boolean; face_edits: boolean; clips: string[]; worn: number };
 }
 
 export default function ModelImprove({ go }: { go: (r: Route) => void }) {
@@ -87,10 +91,13 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const m = items.find((x) => `${x.category}/${x.stem}` === sel);
   const q = m ? `category=${encodeURIComponent(m.category)}&stem=${encodeURIComponent(m.stem)}` : '';
 
-  const loadList = () => get<ModelInfo[]>('/api/models/drafts').then((d) => {
+  // the drafts, then the released characters (category export:character: «Improve» changes their model in place)
+  const loadList = () => Promise.all([get<ModelInfo[]>('/api/models/drafts'), get<ModelInfo[]>('/api/models/improve/characters').catch(() => [] as ModelInfo[])]).then(([dr, ch]) => {
+    const d = [...dr, ...ch];
     setItems(d);
     setSel((s) => (s && d.some((x) => `${x.category}/${x.stem}` === s) ? s : d[0] ? `${d[0].category}/${d[0].stem}` : null));
   });
+  const objs = useObjects();
   const loadStatus = () => (m ? get<Status>(`/api/models/improve/status?${q}`).then((s) => {
     setSt(s);
     setOpts((o) => o ?? { ...s.defaults, ...s.options });
@@ -265,6 +272,15 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     setSt(r); loadList();
     notifications.show({ color: r.ok ? 'gray' : 'red', message: t(r.ok ? 'web.imp_undone' : 'web.imp_nothing_to_undo') });
   };
+  // a released character: its model as it was before «Improve» back in place; its skeleton built again on the new model
+  const rel = st?.released;
+  const restoreOriginal = async () => {
+    if (!m || !rel?.backup || !window.confirm(t('web.imp_rel_restore_ask'))) return;
+    const r = await post<Status & { ok: boolean }>('/api/models/improve/original', { category: m.category, stem: m.stem });
+    setSt(r); loadList();
+    notifications.show({ color: r.ok ? 'gray' : 'red', message: t(r.ok ? 'web.imp_rel_restored' : 'web.imp_nothing_to_undo') });
+  };
+  const toSkeleton = () => { if (!m) return; objs.choose(`character/${m.stem}`); go({ section: 'character', step: 'skeleton' }); };
   const set = (k: keyof Opts, v: any) => setOpts((o) => (o ? { ...o, [k]: v } : o));
   const missing = st ? VIEWS.filter((v) => !st.pictures[v]) : [];
   const waiting = st ? Object.entries(st.codex).filter(([v, c]) => !c.accepted && !st.pictures[v]).map(([v]) => v) : [];   // (the AI's pictures not judged yet)
@@ -312,7 +328,10 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     <div className="work three">
       <div className="side">
         <div className="side-title">{t('web.drafts')}</div>
-        <ModelList items={items} sel={sel} onPick={pick} empty={t('web.no_drafts')} />
+        <ModelList items={items.filter((x) => !x.category.startsWith('export:'))} sel={sel} onPick={pick} empty={t('web.no_drafts')} />
+        {/* the released characters: a skeleton built on them is built again after the change (the panel says so) */}
+        <div className="side-title">{t('web.imp_rel_list')}</div>
+        <ModelList items={items.filter((x) => x.category.startsWith('export:'))} sel={sel} onPick={pick} empty={t('web.imp_rel_none')} />
       </div>
       <div className="stage">
         {fcut && m && st ? <FingerCut key={`${sel}/fingers`} url={fileUrl(st.before || m.glb, st.before_time || m.time)} init={st.fingers}
@@ -336,7 +355,23 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
         {m && st && opts ? (
           <Stack gap="sm" p="sm">
             <div><div className="panel-title">{m.stem}</div>
-              <div className="field-note">{t(CAT_KEY[m.category] || m.category)} · {({ hunyuan: 'Hunyuan3D', trellis: 'TRELLIS.2', pixal3d: 'Pixal3D', tripo: 'Tripo' } as Record<string, string>)[st.engine] || 'SF3D'}</div></div>
+              <div className="field-note">{t(CAT_KEY[m.category] || m.category)}{rel && !m.engine ? '' : ` · ${({ hunyuan: 'Hunyuan3D', trellis: 'TRELLIS.2', pixal3d: 'Pixal3D', tripo: 'Tripo' } as Record<string, string>)[st.engine] || 'SF3D'}`}</div></div>
+            {rel && <div className="imp-block">   {/* a released character: where the change goes, the original, the skeleton */}
+              <div className="imp-head">{t('web.imp_rel')}</div>
+              <div className="field-note">{t('web.imp_rel_note', `${m.stem}.glb`, `${m.stem}_backup/`)}</div>
+              {rel.rig_old ? <>
+                <Text size="sm" c="yellow.5">{t(rel.rig_kind === 'auto' ? 'web.imp_rel_rebuild_auto' : 'web.imp_rel_rebuild')}</Text>
+                {rel.markup && <Text size="xs" c="dimmed">{t('web.imp_rel_keep_markup')}</Text>}
+                {rel.face_edits && <Text size="xs" c="dimmed">{t('web.imp_rel_keep_face')}</Text>}
+                {rel.clips.length > 0 && <Text size="xs" c="yellow.5">{t('web.imp_rel_clips', rel.clips.join(', '))}</Text>}
+                {rel.worn > 0 && <Text size="xs" c="dimmed">{t('web.imp_rel_worn', rel.worn)}</Text>}
+                <Text size="xs" c="dimmed">{t('web.imp_rel_weights')}</Text>
+                <Button variant="light" onClick={toSkeleton}>{t('web.imp_rel_to_skeleton')}</Button>
+              </> : rel.changed && rel.rigged ? <Text size="xs" c="dimmed">{t('web.imp_rel_rig_fresh')}</Text>
+                : !rel.rigged ? <Text size="xs" c="dimmed">{t('web.imp_rel_norig')}</Text> : null}
+              {rel.backup && <Tooltip label={t('web.imp_rel_restore_tip')} multiline w={300}>
+                <Button variant="subtle" color="gray" size="compact-sm" leftSection={<IconArrowBackUp size={14} />} onClick={restoreOriginal}>{t('web.imp_rel_restore')}</Button></Tooltip>}
+            </div>}
             <Group gap={4} className="imp-steps">{IMP_STEPS.map(([id, key], i) => (
               <Button key={id} size="compact-sm" variant={step === id ? 'filled' : 'default'} onClick={() => goStep(id)}
                 style={{ flex: '1 1 auto' }}>{`${i + 1}. ${t(key)}`}</Button>))}</Group>
@@ -469,7 +504,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
             <Button variant="default" leftSection={<IconArrowBackUp size={16} />} disabled={!st.can_undo} onClick={undo}>{t('web.imp_undo')}</Button>
             <div className="field-note">{t('web.imp_time_note')}</div>
             {st.improved && <div className="field-note">{t('web.imp_last', st.improved.when, st.improved.seconds?.total ?? '—', st.improved.steps.join(', '))}</div>}
-            <Button variant="subtle" color="gray" onClick={() => go({ section: 'models', step: 'check' })}>{t('web.imp_to_check')}</Button>
+            {!rel && <Button variant="subtle" color="gray" onClick={() => go({ section: 'models', step: 'check' })}>{t('web.imp_to_check')}</Button>}
             </>}
             {step !== 'run' && (() => {   // (on to the next step)
               const i = IMP_STEPS.findIndex(([id]) => id === step), next = IMP_STEPS[i + 1];

@@ -12,7 +12,7 @@ import { ZoomImage } from '../components/Zoom';
 import { askRemove } from '../components/RemoveModels';
 
 export const CAT_KEY: Record<string, string> = { item: 'ui.inventory_item', prop: 'ui.prop_environment', building: 'ui.building',
-  character: 'ui.character', vegetation: 'ui.vegetation_trees_bushes_grass' };
+  character: 'ui.character', vegetation: 'ui.vegetation_trees_bushes_grass', 'export:character': 'web.imp_rel_cat' };
 const ENGINE: Record<string, string> = { sf3d: 'SF3D', hunyuan: 'Hunyuan3D', trellis2: 'TRELLIS.2', trellis: 'TRELLIS.2', pixal3d: 'Pixal3D', tripo: 'Tripo' };
 
 export function ModelList({ items, sel, onPick, empty, checked }: { items: ModelInfo[]; sel: string | null; onPick: (m: ModelInfo) => void; empty: string;
@@ -35,7 +35,7 @@ export function ModelList({ items, sel, onPick, empty, checked }: { items: Model
                   <Text size="xs" c="dimmed" truncate>{t(CAT_KEY[m.category] || m.category)}</Text>
                 </div>
                 <Stack gap={3} align="flex-end">
-                  <span className="tag">{ENGINE[m.engine] || m.engine}</span>
+                  {m.engine && <span className="tag">{ENGINE[m.engine] || m.engine}</span>}
                   {m.in_export && <span className="tag warm">{t('web.in_export')}</span>}
                 </Stack>
               </Group>

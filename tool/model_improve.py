@@ -1066,8 +1066,14 @@ def prepare_high(raw_mesh, shape_glb, final_glb, out_ply, zup=False):
 
 
 # ------------------------------------------------------------------ the draft, its pictures, its state
+def improve_root(cfg) -> Path:
+    """work_dir/improve - or the web's own root for a released model (web/improve.py: «improve_root» in cfg, so a
+    character in export and a draft of its name never share a state)"""
+    return Path(cfg.get("improve_root") or Path(cfg["work_dir"]) / "improve")
+
+
 def improve_dir(cfg, cat, stem) -> Path:
-    d = Path(cfg["work_dir"]) / "improve" / cat / stem
+    d = improve_root(cfg) / cat / stem
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -2060,11 +2066,52 @@ def finger_cuts_of(st: dict, M) -> tuple:
     if fg.get("sym", True):
         mid_of = lambda c: (np.asarray(c["top"], float).mean(0) + np.asarray(c["bottom"], float).mean(0)) / 2  # noqa: E731
         have = [mid_of(c) for c in cuts]
+        fits = {}   # (one fit a hand: the marked hand's side)
         for c in list(cuts):
             m = {"top": [[-p[0], p[1], p[2]] for p in c["top"]], "bottom": [[-p[0], p[1], p[2]] for p in c["bottom"]]}
             if all(np.linalg.norm(mid_of(m) - h) > 0.02 * height for h in have):
-                cuts.append(m)
+                side = mid_of(c)[0] > centre[0]
+                if side not in fits:
+                    fits[side] = mirror_fit(V, [x for k in cuts if (mid_of(k)[0] > centre[0]) == side for x in (*k["top"], *k["bottom"])], height)
+                R, t = fits[side]
+                cuts.append({k: [list(np.asarray(p) @ R.T + t) for p in m[k]] for k in ("top", "bottom")})
     return cuts, float(fg.get("gap", 0.0012)) * height, centre
+
+
+def mirror_fit(V, pts, height, rounds=40):
+    """(R, t) laying the mirror image of one hand onto the other: the model's points round the marks (pts) mirrored
+    across x = 0, then fitted rigidly to the model there (ICP, the nearest 70 % of the pairs a round). A generated
+    character's hands are seldom mirror images (one turned a few degrees, its fingers spread another way): marks only
+    mirrored missed the other hand's gaps by millimetres - a sliver cut off a finger, the web left whole (the right hand
+    of hero_goblin_undercloth). No better fit than the plain mirror: the plain mirror (identity)."""
+    from scipy.spatial import cKDTree
+    P = np.asarray(pts, float)[:, :3]
+    c = P.mean(0)
+    r = max(float(np.linalg.norm(P - c, axis=1).max()) * 1.6, 0.035 * height)
+    src = V[np.linalg.norm(V - c, axis=1) < r] * [-1, 1, 1]
+    cm = c * [-1, 1, 1]
+    dst = V[np.linalg.norm(V - cm, axis=1) < r * 1.5]
+    eye = (np.eye(3), np.zeros(3))
+    if len(src) < 50 or len(dst) < 50:
+        return eye
+    tree = cKDTree(dst)
+
+    def err(R, t):
+        d, _ = tree.query(src @ R.T + t)
+        return float(np.sort(d)[: int(len(d) * 0.7)].mean())
+    R, t = eye
+    e0 = err(R, t)
+    for _ in range(rounds):
+        X = src @ R.T + t
+        d, j = tree.query(X)
+        keep = d <= np.quantile(d, 0.7)
+        A, B = X[keep], dst[j[keep]]
+        a, b = A.mean(0), B.mean(0)
+        U, _, Wt = np.linalg.svd((A - a).T @ (B - b))
+        D = np.diag([1, 1, np.sign(np.linalg.det(Wt.T @ U.T))])
+        dR = Wt.T @ D @ U.T
+        R, t = dR @ R, dR @ (t - a) + b
+    return (R, t) if err(R, t) < e0 else eye
 
 
 def finger_walls_fill(glb: Path, walls_npy: Path, out: Path, cutter_npz: Path = None) -> dict:
@@ -4825,7 +4872,7 @@ def status(cat: str, stem: str, cfg: dict, draft_dir: Path) -> dict:
     options, whether D can work, the last run"""
     info_p = Path(draft_dir) / f"{stem}.json"
     info = json.loads(info_p.read_text(encoding="utf-8")) if info_p.exists() else {}
-    d = Path(cfg["work_dir"]) / "improve" / cat / stem
+    d = improve_root(cfg) / cat / stem
     st = load_state(d) if d.exists() else load_state(Path("."))
     pics = pictures(st, info)
     has_raw = engine_of(info) == "hunyuan" and raw_mesh_of(info) is not None
