@@ -111,5 +111,5 @@
 
 - Замеры и прототипы (в `work/`, в git не попадают): `work/cold_start/` — `bench.py` + `coldhook/sitecustomize.py` (хронометр: чтение весов, перенос на GPU, CUDA), `coldhook/fastload.py` (сборка без случайной инициализации + проверка), `hy_warm.py` / `warm_drive.py` (спящий работник Hunyuan), `p3ext4/` (сборка дистрибутива SF3D-P3), `disk_speed.py`, `wsl_io.sh`, `REPORT.md` (все числа и откуда они).
 - Встроено: `pixal3d-ext4.ps1`, `tool/pixal3d/ext4_rootfs.sh`, `tool/pixal3d/ext4_fill.sh`, `tool/pixal3d/run.sh` (подкладывает копии по `/opt/p3/binds`), `tool/fastload.py` + `tool/hy_pipeline.py` (`load_shape`); описание — `docs/GUIDE.md` 5c и 5, `docs/GUIDE.ru.md` 5в и 5.
-- Коммиты: `94b1fdb` — разбор с замерами; следующий — встраивание.
+- Коммиты: `94b1fdb` — разбор с замерами; `27d94bb` — встраивание (Pixal3D на ext4, быстрая сборка Hunyuan).
 - Как повторить: `bash work/cold_start/q.sh <метка> <папка> :: <команда движка>` — любой замер через общую очередь.
