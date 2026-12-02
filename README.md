@@ -42,7 +42,7 @@ git clone https://github.com/VAST-AI-Research/UniRig.git unirig-src
 
 Then apply the patches and set up the `sf3d`, `hunyuan` and `unirig` environments (and TRELLIS.2 if you want it) step by step: [Installation](docs/GUIDE.md#installation).
 
-> **Pixal3D is optional and needs WSL.** This engine gives the most exact shape from 4 views. It needs **WSL2** (Linux inside Windows) and about **36 GB of weights**. The main installation does not install it, and **everything else works without it**: the engine is then greyed out with «not installed: needs WSL, see the README». To add it, turn WSL on and run its two scripts: [5c. Pixal3D](docs/GUIDE.md#5c-pixal3d-optional-the-most-exact-shape-from-4-views).
+> **Pixal3D is optional and needs WSL.** This engine gives the most exact shape from 4 views. It needs **WSL2** (Linux inside Windows) and about **36 GB of weights**. The main installation does not install it, and **everything else works without it**: the engine is then greyed out with «not installed: needs WSL, see the README». To add it, turn WSL on and run its two scripts: [5c. Pixal3D](docs/GUIDE.md#5c-pixal3d-optional-the-most-exact-shape-from-4-views). A third one, `pixal3d-ext4.ps1`, gives it its own Linux disk on D: and makes it start about 3 times faster (443 → 157 s for the first model).
 
 ## Run
 

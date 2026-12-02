@@ -129,9 +129,12 @@ say(_t("hy.loading_the_shape_model"))
 
 
 def load_shape(turbo, flashvdm):
-    p = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
+    # built without the random fill the checkpoint overwrites anyway (tool/fastload.py): 38-49 s -> 13 s, same shape
+    import fastload
+    p, info = fastload.build(lambda: Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
         "tencent/Hunyuan3D-2mv", subfolder="hunyuan3d-dit-v2-mv-turbo" if turbo else "hunyuan3d-dit-v2-mv",
-        variant="fp16")
+        variant="fp16"), "hunyuan shape")
+    stats.setdefault("shape_load", []).append(info)
     if flashvdm:
         p.enable_flashvdm(replace_vae=False)   # (the turbo VAE is another download; the checkpoint's own works)
     return p

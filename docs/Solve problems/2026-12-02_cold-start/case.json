@@ -3,51 +3,190 @@
   "title_ru": "Почему Pixal3D пять минут «просыпался», а работал две?",
   "title_en": "Why did Pixal3D spend five minutes waking up and two working?",
   "hook_ru": "Половину времени движок не рисовал модель, а перебирал 50 тысяч мелких файлов через узкую трубу между Windows и Linux.",
-  "status": "partial",
+  "status": "solved",
   "date": "2026-12-02",
-  "sessions": [{"name": "замеры холодного старта", "id": "side session of local_e34b3455-30a6-47ca-b378-81932d2b8d06"}],
-  "commits": ["94b1fdb"],
-  "tags": ["speed", "pixal3d", "hunyuan", "wsl", "cold-start"],
+  "sessions": [
+    {
+      "name": "замеры холодного старта",
+      "id": "side session of local_e34b3455-30a6-47ca-b378-81932d2b8d06"
+    }
+  ],
+  "commits": [
+    "94b1fdb"
+  ],
+  "tags": [
+    "speed",
+    "pixal3d",
+    "hunyuan",
+    "wsl",
+    "cold-start"
+  ],
   "video": {
     "potential": 3,
     "why_ru": "Понятная история: диск быстрый, а тормозит «калитка» между Windows и Linux; плюс нейросеть, которую заполняют случайными числами, чтобы тут же стереть.",
     "wow_moment_ru": "Синяя полоса «импорт библиотек» у Pixal3D занимает полграфика и почти исчезает: 443 → 157 с.",
     "length_seconds": 90,
-    "thumbnail": {"image": "img/01_phases_before_after.png", "text_ru": "443 → 157 с"}
+    "thumbnail": {
+      "image": "img/01_phases_before_after.png",
+      "text_ru": "443 → 157 с"
+    }
   },
   "numbers": [
-    {"what_ru": "Pixal3D, первая модель после перерыва", "before": 443, "after": 157, "unit_ru": "секунд", "better": "lower",
-     "measured_on": "RTX 4060 Laptop 8 ГБ, WSL2", "run": "first", "note_ru": "до: файлы на /mnt/d (9P); после: ext4-диск на D:, кэш Triton прогрет"},
-    {"what_ru": "Pixal3D, следующая модель подряд", "before": 357, "after": 123, "unit_ru": "секунд", "better": "lower",
-     "measured_on": "RTX 4060 Laptop 8 ГБ, WSL2", "run": "repeat", "note_ru": ""},
-    {"what_ru": "Pixal3D, три модели подряд", "before": 1157, "after": 403, "unit_ru": "секунд", "better": "lower",
-     "measured_on": "RTX 4060 Laptop 8 ГБ, WSL2", "run": "first+2 repeats", "note_ru": "сумма замеренных прогонов"},
-    {"what_ru": "Pixal3D, импорт библиотек", "before": 139, "after": 16, "unit_ru": "секунд", "better": "lower",
-     "measured_on": "WSL2", "run": "repeat", "note_ru": "до: от 139 до 786 с в разных прогонах"},
-    {"what_ru": "Hunyuan3D, сборка модели формы", "before": 38, "after": 13, "unit_ru": "секунд", "better": "lower",
-     "measured_on": "RTX 4060 Laptop 8 ГБ", "run": "repeat", "note_ru": "форма совпала бит в бит; после перерыва было 49 с"},
-    {"what_ru": "Hunyuan3D, три модели подряд, фазы подготовки", "before": 249, "after": 141, "unit_ru": "секунд", "better": "lower",
-     "measured_on": "RTX 4060 Laptop 8 ГБ", "run": "first+2 repeats", "note_ru": "работник (один импорт) + быстрая сборка; веса в памяти не удержались — мало свободной RAM"},
-    {"what_ru": "Скорость диска NVMe (веса)", "before": 2.8, "after": 2.8, "unit_ru": "ГБ/с", "better": "higher",
-     "measured_on": "XPG GAMMIX S11 Pro", "run": "first", "note_ru": "в 1, 4 и 8 потоков одинаково: диск не узкое место"}
+    {
+      "what_ru": "Pixal3D, первая модель после перерыва",
+      "before": 443,
+      "after": 157,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop 8 ГБ, WSL2",
+      "run": "first",
+      "note_ru": "до: файлы на /mnt/d (9P); после: ext4-диск на D:, кэш Triton прогрет"
+    },
+    {
+      "what_ru": "Pixal3D, следующая модель подряд",
+      "before": 357,
+      "after": 123,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop 8 ГБ, WSL2",
+      "run": "repeat",
+      "note_ru": ""
+    },
+    {
+      "what_ru": "Pixal3D, три модели подряд",
+      "before": 1157,
+      "after": 403,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop 8 ГБ, WSL2",
+      "run": "first+2 repeats",
+      "note_ru": "сумма замеренных прогонов"
+    },
+    {
+      "what_ru": "Pixal3D, импорт библиотек",
+      "before": 139,
+      "after": 16,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "WSL2",
+      "run": "repeat",
+      "note_ru": "до: от 139 до 786 с в разных прогонах"
+    },
+    {
+      "what_ru": "Hunyuan3D, сборка модели формы",
+      "before": 38,
+      "after": 13,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop 8 ГБ",
+      "run": "repeat",
+      "note_ru": "форма совпала бит в бит; после перерыва было 49 с"
+    },
+    {
+      "what_ru": "Hunyuan3D, три модели подряд, фазы подготовки",
+      "before": 249,
+      "after": 141,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "RTX 4060 Laptop 8 ГБ",
+      "run": "first+2 repeats",
+      "note_ru": "работник (один импорт) + быстрая сборка; веса в памяти не удержались — мало свободной RAM"
+    },
+    {
+      "what_ru": "Скорость диска NVMe (веса)",
+      "before": 2.8,
+      "after": 2.8,
+      "unit_ru": "ГБ/с",
+      "better": "higher",
+      "measured_on": "XPG GAMMIX S11 Pro",
+      "run": "first",
+      "note_ru": "в 1, 4 и 8 потоков одинаково: диск не узкое место"
+    }
   ],
   "media": [
-    {"file": "img/01_phases_before_after.png", "clean": null, "kind": "chart", "role": "before_after", "pair": null,
-     "caption_ru": "Фазы первого запуска после перерыва для пяти движков, до и после"},
-    {"file": "img/02_three_in_a_row.png", "clean": null, "kind": "chart", "role": "result", "pair": null,
-     "caption_ru": "Три модели подряд: Pixal3D целиком, Hunyuan3D — только фазы подготовки"}
+    {
+      "file": "img/01_phases_before_after.png",
+      "clean": null,
+      "kind": "chart",
+      "role": "before_after",
+      "pair": null,
+      "caption_ru": "Фазы первого запуска после перерыва для пяти движков, до и после"
+    },
+    {
+      "file": "img/02_three_in_a_row.png",
+      "clean": null,
+      "kind": "chart",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Три модели подряд: Pixal3D целиком, Hunyuan3D — только фазы подготовки"
+    }
   ],
   "models": [
-    {"role": "before", "path": "work/cold_start/tmp/p3_1/shape.glb", "label_ru": "Pixal3D, файлы через 9P", "height_m": null, "front_yaw_deg": 0, "quirks_ru": "только форма, без текстуры"},
-    {"role": "after", "path": "work/cold_start/tmp/p3e_3/shape.glb", "label_ru": "Pixal3D с ext4 на D:", "height_m": null, "front_yaw_deg": 0, "quirks_ru": "та же форма (расхождение как между двумя обычными прогонами)"}
+    {
+      "role": "before",
+      "path": "work/cold_start/tmp/p3_1/shape.glb",
+      "label_ru": "Pixal3D, файлы через 9P",
+      "height_m": null,
+      "front_yaw_deg": 0,
+      "quirks_ru": "только форма, без текстуры"
+    },
+    {
+      "role": "after",
+      "path": "work/cold_start/tmp/p3e_3/shape.glb",
+      "label_ru": "Pixal3D с ext4 на D:",
+      "height_m": null,
+      "front_yaw_deg": 0,
+      "quirks_ru": "та же форма (расхождение как между двумя обычными прогонами)"
+    }
   ],
   "beats": [
-    {"n": 1, "seconds": 10, "say_ru": "Мы засекли, на что уходит время, когда ноутбук делает 3D-модель по картинке.", "sub_ru": "5 движков, 7 фаз", "show": ["img/01_phases_before_after.png"]},
-    {"n": 2, "seconds": 10, "say_ru": "Диск ни при чём: он отдаёт три гигабайта в секунду.", "sub_ru": "NVMe 2,8 ГБ/с", "show": []},
-    {"n": 3, "seconds": 20, "say_ru": "Пиксал-три-дэ из четырёхсот сорока секунд работал сто двадцать. Остальное — пятьдесят тысяч файлов через узкую калитку между Виндоус и Линуксом.", "sub_ru": "импорт 139–786 с", "show": ["img/01_phases_before_after.png"]},
-    {"n": 4, "seconds": 20, "say_ru": "Переселили файлы на родной диск Линукса, а сам диск положили на D. Сто пятьдесят семь секунд вместо четырёхсот сорока трёх.", "sub_ru": "443 → 157 с", "show": ["img/02_three_in_a_row.png"]},
-    {"n": 5, "seconds": 15, "say_ru": "А Хуньюань заполнял нейросеть случайными числами, чтобы через секунду их стереть. Убрали — сборка за тринадцать секунд вместо сорока.", "sub_ru": "38 → 13 с, модель та же", "show": []}
+    {
+      "n": 1,
+      "seconds": 10,
+      "say_ru": "Мы засекли, на что уходит время, когда ноутбук делает 3D-модель по картинке.",
+      "sub_ru": "5 движков, 7 фаз",
+      "show": [
+        "img/01_phases_before_after.png"
+      ]
+    },
+    {
+      "n": 2,
+      "seconds": 10,
+      "say_ru": "Диск ни при чём: он отдаёт три гигабайта в секунду.",
+      "sub_ru": "NVMe 2,8 ГБ/с",
+      "show": []
+    },
+    {
+      "n": 3,
+      "seconds": 20,
+      "say_ru": "Пиксал-три-дэ из четырёхсот сорока секунд работал сто двадцать. Остальное — пятьдесят тысяч файлов через узкую калитку между Виндоус и Линуксом.",
+      "sub_ru": "импорт 139–786 с",
+      "show": [
+        "img/01_phases_before_after.png"
+      ]
+    },
+    {
+      "n": 4,
+      "seconds": 20,
+      "say_ru": "Переселили файлы на родной диск Линукса, а сам диск положили на D. Сто пятьдесят семь секунд вместо четырёхсот сорока трёх.",
+      "sub_ru": "443 → 157 с",
+      "show": [
+        "img/02_three_in_a_row.png"
+      ]
+    },
+    {
+      "n": 5,
+      "seconds": 15,
+      "say_ru": "А Хуньюань заполнял нейросеть случайными числами, чтобы через секунду их стереть. Убрали — сборка за тринадцать секунд вместо сорока.",
+      "sub_ru": "38 → 13 с, модель та же",
+      "show": []
+    }
   ],
-  "reproduce_in_app": ["Модели → Создание → Pixal3D по 4 видам (до); после — только на копии, в приложение не встроено"],
-  "regenerate": ["D:\\conda\\envs\\sf3d\\python.exe work\\cold_start\\chart.py \"docs\\Solve problems\\2026-12-02_cold-start\\img\""]
+  "reproduce_in_app": [
+    "Модели → Создание → Pixal3D по 4 видам: после pixal3d-ext4.ps1 первая модель ~160 с вместо ~440",
+    "Модели → Создание → Hunyuan3D: в журнале задачи загрузка модели формы ~13 с"
+  ],
+  "regenerate": [
+    "D:\\conda\\envs\\sf3d\\python.exe work\\cold_start\\chart.py \"docs\\Solve problems\\2026-12-02_cold-start\\img\""
+  ]
 }
