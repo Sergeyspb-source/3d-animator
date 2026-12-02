@@ -763,7 +763,7 @@ def face_state(id: str):
 @app.get("/editor/face")
 def editor_face(id: str, mode: str = "mark", clip: str = ""):
     v = _char(id)
-    return _page_or_note(lambda: FC.say_page(v, clip) if mode == "say" else FC.mark_page(v))
+    return _page_or_note(lambda: FC.say_page(v, clip) if mode == "say" else FC.magic_page(v) if mode == "magic" else FC.mark_page(v))
 
 
 @app.post("/api/face/build")
@@ -771,6 +771,20 @@ async def face_build(req: Request):
     p = await req.json()
     v = _char(p.get("id") or "")
     return _char_task("web.task_face", v, FC.build_task(v, p.get("markup") or ""), "face")
+
+
+@app.post("/api/face/magic")
+async def face_magic(req: Request):
+    p = await req.json()
+    v = _char(p.get("id") or "")
+    return _char_task("web.task_magic_eyes", v, FC.magic_task(v, p.get("text") or "{}"), "magic")
+
+
+@app.post("/api/face/magic_godot")
+async def face_magic_godot(req: Request):
+    p = await req.json()
+    v = _char(p.get("id") or "")
+    return _char_task("web.task_wardrobe", v, FC.magic_godot_task(v), "wardrobe")
 
 
 @app.post("/api/face/parts/preview")

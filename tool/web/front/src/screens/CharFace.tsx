@@ -14,8 +14,8 @@ import EditorFrame, { fieldValue } from '../components/EditorFrame';
 import Viewer3D from '../components/Viewer3D';
 import { ZoomImage } from '../components/Zoom';
 
-type Mode = 'face' | 'parts' | 'speech';
-interface FaceState { rigged: string | null; landmark: boolean; auto: boolean; summary: Record<string, any>; speech_model: string | null; clips: string[];
+type Mode = 'face' | 'parts' | 'speech' | 'magic';
+interface FaceState { rigged: string | null; landmark: boolean; auto: boolean; magic?: boolean; summary: Record<string, any>; speech_model: string | null; clips: string[];
   videos?: Record<string, string> }
 
 // The camera recorded in the page (MediaRecorder, webm with the microphone when there is one): asked for only when this
@@ -149,7 +149,7 @@ function PartsPanel() {
   );
 }
 
-export default function CharFace({ go, bridges }: { go: (r: Route) => void; bridges: { rigface: string } }) {
+export default function CharFace({ go, bridges }: { go: (r: Route) => void; bridges: { rigface: string; creature: [string, string] } }) {
   const t = useT();
   const { colorScheme } = useMantineColorScheme();
   const cur = useCurrent();
@@ -181,7 +181,7 @@ export default function CharFace({ go, bridges }: { go: (r: Route) => void; brid
     else if (tk.status === 'done' && (tk.kind === 'face_parts' || (tk.kind === 'char' && tk.meta?.char === id))) notifications.show({ color: 'patina', message: tk.title });
     if (tk.kind === 'char' && tk.meta?.char === id && tk.status === 'done') {
       if ((tk.meta?.what === 'lipsync' || tk.meta?.what === 'mocap') && tk.result?.clip) { setClip(tk.result.clip); setV(Date.now()); }
-      if (tk.meta?.what === 'face') setV(Date.now());
+      if (tk.meta?.what === 'face' || tk.meta?.what === 'magic') setV(Date.now());
     }
   }), [id]);
 
@@ -190,10 +190,14 @@ export default function CharFace({ go, bridges }: { go: (r: Route) => void; brid
   const head = (
     <Group className="equip-head" gap="md" wrap="nowrap">
       <SegmentedControl size="xs" value={mode} onChange={(m) => setMode(m as Mode)} data={[
-        { value: 'face', label: t('web.face_on_rig') }, { value: 'parts', label: t('web.face_parts') }, { value: 'speech', label: t('web.face_speech') }]} />
+        { value: 'face', label: t('web.face_on_rig') }, { value: 'parts', label: t('web.face_parts') }, { value: 'speech', label: t('web.face_speech') },
+        { value: 'magic', label: t('web.face_magic') }]} />
       <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>
-        {mode === 'face' ? (st?.auto ? plain(t('lm.rig_face_mark_hint')) : '') : mode === 'speech' ? plain(t('lm.the_model_is_taken_from_the_skeleton')) : ''}
+        {mode === 'face' ? (st?.auto ? plain(t('lm.rig_face_mark_hint')) : '') : mode === 'speech' ? plain(t('lm.the_model_is_taken_from_the_skeleton'))
+          : mode === 'magic' ? plain(t('web.face_magic_hint')) : ''}
       </Text>
+      {mode === 'magic' && <Button size="compact-sm" variant="default" disabled={!st?.magic || running} data-testid="magic-godot"
+        onClick={() => post('/api/face/magic_godot', { id })}>{t('web.face_open_godot')}</Button>}
       {mode === 'face' && st?.auto && <Button size="compact-sm" disabled={!hasMarks || running}
         onClick={() => post('/api/face/build', { id, markup: fieldValue(bridges.rigface) })}>{t('lm.rig_face_build')}</Button>}
     </Group>
@@ -201,6 +205,10 @@ export default function CharFace({ go, bridges }: { go: (r: Route) => void; brid
 
   let body;
   if (mode === 'parts') body = <PartsPanel />;
+  else if (mode === 'magic') body = st?.rigged
+    ? <EditorFrame src={`/editor/face?${q}&mode=magic`} fields={[bridges.creature[0]]} title={t('web.face_magic')}
+      go={[{ id: bridges.creature[1], field: bridges.creature[0], onGo: (text) => post('/api/face/magic', { id, text }) }]} />
+    : <div className="placeholder"><Text c="dimmed">{t('lm.rig_pose_needs_a_skeleton')}</Text></div>;
   else if (mode === 'face') {
     if (st?.auto) body = <EditorFrame src={`/editor/face?${q}&mode=mark`} fields={[bridges.rigface]} onField={(_, val) => setHasMarks(!!val)} title={t('web.step_face')} />;
     else body = (

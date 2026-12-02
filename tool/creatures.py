@@ -448,6 +448,10 @@ def restore(cfg, d: Path, name: str):
 # iris, the pupil (eye_tex.py; the viewer draws the same live). The model before its eyes is kept beside it
 # (<stem>.noeyes.glb): every change of the eyes starts from it, a new jaw or a straightened rest makes the model anew
 # and puts them back. The passport keeps them: "eyes": {"L": [4 points], "R": [4 points], "look": {...}, "size": k}.
+# "kind": "magic" (+ "magic": {...}) puts glowing spheres instead (a skeleton's, a ghost's, a demon's eyes): an empty
+# socket is not cut, a painted eye is (blender_creature_eyes.py MAGIC). A character's model (a humanoid not taken as a
+# creature: «Character → Face → Magic eyes») stays a character; its clips' models (<stem>_anim.glb, <stem>_fbx.glb: what
+# the fitting room plays) get the new body (blender_body_swap.py) instead of the creature's clips made again.
 EYE_LOOK = {"sclera": [0.93, 0.91, 0.87], "iris": [0.85, 0.62, 0.12], "pupil_color": [0.015, 0.012, 0.012],
             "iris_size": 40, "pupil": 0.42, "slit": "round", "veins": 0.2, "fibres": 1.0, "glow": 0.0}
 
@@ -475,21 +479,31 @@ def set_eyes(cfg, d: Path, name: str, eyes: dict, rigged: Path | None = None):
     work = Path(cfg["work_dir"]) / "creature_rebuild"
     work.mkdir(parents=True, exist_ok=True)
     job = work / f"{name}_eyes.json"
+    kind = "magic" if eyes.get("kind") == "magic" else "normal"
+    magic = dict(eyes.get("magic") or {}) if kind == "magic" else None
+    creature = meta.get("kind") == "creature" or not is_humanoid(base)
     job.write_text(json.dumps({"src": str(base), "out": str(rigged), "eyes": sides, "look": look,
                                "size": float(eyes.get("size", 1.0)), "forward": float(eyes.get("forward", 0.5)), "head_bone": jaw.get("jaw_parent") or "head",
-                               "preview": str(d / f"{name}_eyes.png")}), encoding="utf-8")
-    yield _t("cr.eyes_running")
+                               "kind": kind, "magic": magic, "preview": str(d / f"{name}_eyes.png")}), encoding="utf-8")
+    yield _t("cr.magic_running" if magic else "cr.eyes_running")
     try:
         rep = json.loads(_run(cfg, "blender_creature_eyes.py", [job], "EYES_OK").split(" ", 1)[1])
     except RuntimeError as e:
         shutil.copy2(base, rigged)   # (a failed cut: the model without eyes, not half made)
         raise RuntimeError(_t("cr.eyes_failed", str(e)[-400:])) from e
     meta["eyes"] = {**sides, "look": look, "size": float(eyes.get("size", 1.0)), "forward": float(eyes.get("forward", 0.5)),
-                    "mirror": bool(eyes.get("mirror", True))}
-    meta["kind"] = "creature"
+                    "mirror": bool(eyes.get("mirror", True)), "kind": kind, **({"magic": magic} if magic else {}),
+                    "cut": kind != "magic" or any(v.get("magic") == "cut" for v in rep["eyes"].values())}
+    if creature:
+        meta["kind"] = "creature"
     (d / f"{name}_rig.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
     yield _t("cr.eyes_done", ", ".join(f"{s} r {v['radius']:.3g} · {v['bone']}" for s, v in rep["eyes"].items()))
-    if (d / f"{name}_clips.glb").exists():   # (the clips' model again: with the eyes; the variants after it)
+    if kind == "magic":
+        yield _t("cr.magic_done", ", ".join(_t("cr.magic_socket") if v.get("magic") == "socket" else _t("cr.magic_cut")
+                                            for v in rep["eyes"].values()))
+    if not creature:   # (a character: the models the fitting room plays get the new body)
+        yield from swap_body(cfg, rigged)
+    elif (d / f"{name}_clips.glb").exists():   # (the clips' model again: with the eyes; the variants after it)
         yield from reclip(cfg, d, name)
     elif paint_variants(d, name):   # (the colouring's variants on the new model)
         yield _t("cr.paint_refreshed", len(paint_refresh(d, name)))
@@ -509,10 +523,34 @@ def eyes_off(cfg, d: Path, name: str, rigged: Path | None = None):
     (d / f"{name}_eyes_front.png").unlink(missing_ok=True)
     (d / f"{name}_eyes_eye.png").unlink(missing_ok=True)
     yield _t("cr.eyes_off_done")
-    if (d / f"{name}_clips.glb").exists():   # (the clips' model again: with the eyes; the variants after it)
+    if meta.get("kind") != "creature" and is_humanoid(rigged):
+        yield from swap_body(cfg, rigged)
+    elif (d / f"{name}_clips.glb").exists():   # (the clips' model again: with the eyes; the variants after it)
         yield from reclip(cfg, d, name)
     elif paint_variants(d, name):   # (the colouring's variants on the new model)
         yield _t("cr.paint_refreshed", len(paint_refresh(d, name)))
+
+
+def animated_models(rigged: Path) -> list:
+    """a character's models with clips made from its skeleton's model (hanim / Mixamo FBX): <stem>_anim.glb, _fbx.glb"""
+    rigged = Path(rigged)
+    st = rigged.stem.replace("_landmarks_rigged", "").replace("_rigged", "")
+    return [p for p in (rigged.parent / f"{st}_anim.glb", rigged.parent / f"{st}_fbx.glb") if p.exists()]
+
+
+def swap_body(cfg, rigged: Path):
+    """the character's clip models get its body as it is now (its eyes put in or taken out): blender_body_swap.py puts
+    the rigged model's meshes on each one's skeleton, the clips kept as they are (their names checked). Yields log lines."""
+    targets = animated_models(rigged)
+    if not targets:
+        return
+    work = Path(cfg["work_dir"]) / "creature_rebuild"
+    work.mkdir(parents=True, exist_ok=True)
+    job = work / f"{Path(rigged).stem}_swap.json"
+    job.write_text(json.dumps({"body": str(rigged), "targets": [str(p) for p in targets]}), encoding="utf-8")
+    yield _t("cr.swap_running", ", ".join(p.name for p in targets))
+    rep = json.loads(_run(cfg, "blender_body_swap.py", [job], "SWAP_OK").split(" ", 1)[1])
+    yield _t("cr.swap_done", ", ".join(f"{Path(k).name}: {v}" for k, v in rep.items()))
 
 
 def eye_pictures(d: Path, name: str) -> list:
@@ -748,6 +786,8 @@ def godot_view(cfg, d: Path, name: str) -> str:
     (proj / "sf3d_creature.gd").write_text(i18n.fill((ROOT / "godot" / "sf3d_creature.gd").read_text(encoding="utf-8")), encoding="utf-8")
     # (the paws onto uneven ground: the skeleton modifier the window puts under the creature's skeleton)
     (proj / "sf3d_creature_feet.gd").write_text((ROOT / "godot" / "sf3d_creature_feet.gd").read_text(encoding="utf-8"), encoding="utf-8")
+    # (magic eyes brought to life: their pulse, halo and light; the glow on)
+    (proj / "sf3d_magic_eyes.gd").write_text((ROOT / "godot" / "sf3d_magic_eyes.gd").read_text(encoding="utf-8"), encoding="utf-8")
     (proj / "project.godot").write_text(f"""config_version=5
 
 [application]

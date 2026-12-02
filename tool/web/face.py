@@ -30,7 +30,7 @@ def state(value: str) -> dict:
     cfg = T.load_config()
     videos = {c: v.as_posix() for c in clips if (v := FM.source_of(cfg, c))}
     return {"rigged": r.as_posix() if r else None, "landmark": bool(r and LM.is_landmark_rig(r)),
-            "auto": bool(r and LM.is_rig(r) and not LM.is_landmark_rig(r)),
+            "auto": bool(r and LM.is_rig(r) and not LM.is_landmark_rig(r)), "magic": bool(r and LM.has_magic_eyes(r)),
             "summary": LM.rig_summary(r) if r else {},
             "speech_model": lm.as_posix() if lm and lm.exists() else None,
             "clips": clips, "videos": videos}
@@ -64,6 +64,37 @@ def build_task(value: str, markup: str):
             else:
                 lines.append(str(step))
                 task.set_lines(lines)
+        return res
+    return run
+
+
+# ------------------------------------------------------------------ magic eyes (a skeleton's, a ghost's, a demon's)
+def magic_page(value: str) -> str:
+    """The skeleton viewer opened on the eyes, «Magic» picked: glowing spheres in the sockets (creatures.set_eyes with
+    "kind": "magic"); its requests reach the creature's hidden field (the same request as «Creatures → Eyes»)."""
+    import creatures as CR
+    f = UI._char_files(value) or {}
+    r = f.get("rigged")
+    if not r:
+        raise ValueError(_t("lm.rig_pose_needs_a_skeleton"))
+    edit = {**CR.viewer_data(f["dir"], f["name"]), "mode": "eyes", "eye_kind": "magic"}
+    return inject(CR.viewer_page(Path(r), title=f["name"], kind=_t("web.face_magic"), edit=edit))
+
+
+def magic_task(value: str, text: str):
+    """the viewer's request (eyes / eyes_off) on the character: the eyes put in, its clip models given the new body"""
+    import creature as CRW
+    return CRW.request_task(value, text)
+
+
+def magic_godot_task(value: str):
+    """The fitting room in Godot with the magic eyes (they pulse there; glow on)."""
+    def run(task):
+        r = rigged_of(value)
+        if not r:
+            raise ValueError(_t("lm.rig_pose_needs_a_skeleton"))
+        res = LM.wardrobe(T.load_config(), r)
+        task.set_lines(str(res.get("log") or "").splitlines())
         return res
     return run
 

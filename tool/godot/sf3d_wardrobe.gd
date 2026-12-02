@@ -14,9 +14,13 @@
 ## [--focus=RightHand] (the point looked at: that bone, where the clip has it when the picture is taken)
 ## [--face=<line> [--face_at=1.5]] (a face line said from the start: a lip-sync or a face recording copied to res://face;
 ## --face_at holds its face at that moment, without the sound - for a picture)
+## [--dark] (the lights down to a glimmer: magic eyes judged in the dark)
+## Magic eyes (MagicEye_* meshes, SF3D «Eyes → Magic»): sf3d_magic_eyes.gd brings them to life (pulse, soft halo, the
+## socket's light) and the environment's glow is turned on for them.
 extends Node3D
 
 const Equip = preload("sf3d_equip.gd")
+const MagicEyes = preload("sf3d_magic_eyes.gd")
 
 @export var character: PackedScene
 @export var pieces: Array[PackedScene] = []
@@ -50,6 +54,9 @@ var _faces := PackedStringArray()
 var _face: Node   # the FaceCurvesPlayer of the line being said (face_curves_player.gd beside this script)
 var _voice: AudioStreamPlayer3D
 var _face_hold := -1.0   # a line's face held at this moment (a picture), else < 0
+var _env: Environment
+var _sun: DirectionalLight3D
+var _magic: Node   # the magic eyes' controller (sf3d_magic_eyes.gd), when the character has them
 
 
 func _ready() -> void:
@@ -88,6 +95,13 @@ func _ready() -> void:
 	_gallery()
 	_faces = _face_lines()
 	_stage(box)
+	_magic = MagicEyes.apply(_model)
+	if _magic:
+		MagicEyes.glow(_env)
+	if _args.has("dark"):   # (night: the eyes' own light judged)
+		_env.background_color = Color(0.01, 0.01, 0.014)
+		_env.ambient_light_energy = 0.04
+		_sun.light_energy = 0.03
 	_ui()
 	_place_camera()
 	var args := _args
@@ -556,10 +570,12 @@ func _stage(box: AABB) -> void:
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color(0.55, 0.57, 0.62)
 	add_child(env)
+	_env = env.environment
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50, 35, 0)
 	sun.shadow_enabled = true
 	add_child(sun)
+	_sun = sun
 	var floor := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2.ONE * maxf(box.size.y, 1.0) * 4

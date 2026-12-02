@@ -16,6 +16,7 @@ side) go - the opening's edge is the curve. The ball (UV mapped with its pole al
 sits with its front just behind the eyelids' middle, radius 0.42 of the opening's width (a character's proportion)
 times "size"; a dark cup behind it from the opening's edge (what shows round the ball in the corners is a shadowed
 socket, not the inside of the head). Both are weighted 100 % to the bone that leads the skin round the eye.
+"kind": "magic" (+ "magic": {...}) puts glowing spheres instead (a skeleton's, a ghost's, a demon's eyes): see MAGIC below.
 Prints EYES_OK {report}.
 """
 import json
@@ -38,7 +39,7 @@ bpy.ops.import_scene.gltf(filepath=job["src"])
 scene = bpy.context.scene
 arm = next(o for o in scene.objects if o.type == "ARMATURE")
 for o in list(scene.objects):   # the importer's bone shapes; eyes from before (a copy made with them)
-    if o.type == "MESH" and (not any(m.type == "ARMATURE" for m in o.modifiers) or o.name.startswith(("Eye_", "EyeSocket_"))):
+    if o.type == "MESH" and (not any(m.type == "ARMATURE" for m in o.modifiers) or o.name.startswith(("Eye_", "EyeSocket_", "EyeLid_", "MagicEye_", "MagicHalo_"))):
         bpy.data.objects.remove(o, do_unlink=True)
 meshes = [o for o in scene.objects if o.type == "MESH"]
 arm.data.pose_position = "REST"
@@ -46,6 +47,21 @@ bpy.context.view_layer.update()
 bl = lambda p: Vector((p[0], -p[2], p[1]))  # noqa: E731  glTF -> Blender
 LOOK = job.get("look") or {}
 report = {"eyes": {}}
+# MAGIC: glowing spheres in the sockets instead of eyeballs (job "kind": "magic", "magic": these keys, all optional).
+# An empty socket (a skull's: the ray through the outline's middle goes deep or through) is not cut - the sphere hangs
+# in it at "depth" (its front that many opening widths behind the rim), never through the socket's walls or back (rays
+# from its centre: the radius shrinks to fit); a painted eye is cut as a creature's and the sphere sits in its cup.
+# Core: an emissive sphere (glTF emissive + KHR_materials_emissive_strength = "strength", a whiter middle, a dark slit
+# or round pupil or none); halo: two thin see-through emissive shells (the game's shader, godot/sf3d_magic_eyes.gd,
+# makes them a soft glow fading to the edge and pulses everything). The settings ride in the core's glTF extras
+# ("sf3d_magic") and, as Godot's importer drops a skinned node's extras, in the core material's name too
+# (magic_eye_core__c<rrggbb>_p<pulse%>_s<speed%>_f<flicker%>_h<halo%>_l<0|1>_e<energy%>_r<range%>, see magic_tag): colour,
+# strength (the emission's own), pulse (speed Hz, amount), flicker, the light (on, energy, range in the eyes' spans -
+# models come in metres and in centimetres).
+MAGIC_DEF = {"color": [0.35, 0.75, 1.0], "strength": 6.0, "halo": 0.6, "pupil": "none", "pupil_size": 0.5, "depth": 0.3,
+             "cut": "auto", "pulse_speed": 0.6, "pulse": 0.25, "flicker": 0.1, "light": False, "light_energy": 0.6,
+             "light_range": 1.5}   # (the light's reach in the eyes' spans: the distance between them)
+MAGIC = {**MAGIC_DEF, **(job.get("magic") or {})} if job.get("kind") == "magic" else None
 
 
 def catmull(pts, n=12):
@@ -131,10 +147,10 @@ def eye_material():
     return m
 
 
-def ball_mesh(name, r):
+def ball_mesh(name, r, bulge=True, seg=48):
     """a UV sphere, its pole along -Y (eye_tex.py's picture: row = the angle from the gaze), the cornea bulging"""
     bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=24, radius=r)
+    bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=seg // 2, radius=r)
     bmesh.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0), matrix=Matrix.Rotation(math.radians(90), 3, "X"))
     uv = bm.loops.layers.uv.verify()
     for f in bm.faces:
@@ -143,7 +159,7 @@ def ball_mesh(name, r):
             th = math.acos(max(-1, min(1, -v.y)))
             ph = math.atan2(v.z, v.x) % (2 * math.pi)
             l[uv].uv = (ph / (2 * math.pi), 1 - th / math.pi)
-    for v in bm.verts:
+    for v in bm.verts if bulge else ():
         th = math.acos(max(-1, min(1, -v.co.normalized().y)))
         if th < math.radians(38):
             v.co += Vector((0, -1, 0)) * r * 0.08 * math.cos(th / math.radians(38) * math.pi / 2) ** 2
@@ -297,7 +313,146 @@ def lids(side, c, r, n, ex, ey, rim, width, bone, col_dark):
     kb.value = 0.0
 
 
-mat_eye = eye_material()
+# ---------------------------------------------------------------- magic eyes
+def srgb_lin(c):
+    return [((v + 0.055) / 1.055) ** 2.4 if v > 0.04045 else v / 12.92 for v in c]
+
+
+def magic_place(tris, centre0, n, ex, ey, width, height, d_lids, d_back):
+    """A sphere in an empty socket: its front "depth" opening widths behind the rim's plane, radius 0.3 of the opening
+    times "size" - never through the socket's back (the middle's ray) nor its walls (rays from the centre to 48 points
+    spread evenly round it: 24 across and slanted back left 2 % of a skull's core in the wall): it moves forward off the
+    back, then shrinks to fit. -> (centre, r)"""
+    r = 0.30 * max(width, height) * size
+    cd = d_lids - float(MAGIC["depth"]) * width - r   # (the centre's depth along the gaze, from the outline's middle)
+    pts = [p for tr in tris for p in tr]
+    big = BVHTree.FromPolygons(pts, [(3 * j, 3 * j + 1, 3 * j + 2) for j in range(len(tris))])
+    if d_back is not None and d_back < d_lids:   # (the back wall: the sphere's back a hair in front of it)
+        cd = max(cd, d_back + 1.04 * r)
+        if cd + r > d_lids:   # (a shallow socket: smaller, sitting on its back)
+            r = max(0.08 * width, (d_lids - d_back) / 2.08)
+            cd = d_back + 1.04 * r
+    dirs = []   # (a Fibonacci sphere: 48 even directions)
+    for k in range(48):
+        z = 1 - 2 * (k + 0.5) / 48
+        a = k * math.pi * (3 - math.sqrt(5))
+        q = math.sqrt(1 - z * z)
+        dirs.append(ex * (q * math.cos(a)) + ey * (q * math.sin(a)) + n * z)
+    for _ in range(4):   # the walls: shrink to the nearest one (its centre kept)
+        c = centre0 + n * cd
+        near = 1e9
+        for d in dirs:
+            h = big.ray_cast(c, d, 4 * r)
+            if h[0] is not None:
+                near = min(near, h[3])
+        if near >= 1.06 * r:
+            break
+        r = max(0.06 * width, near / 1.08)
+    return centre0 + n * cd, r
+
+
+def magic_texture(col, pupil, pupil_size, w=256, h=128):
+    """the core's light (equirect as eye_tex.py's: row = the angle from the gaze, column = the azimuth, 0 = across,
+    a quarter turn = up): the colour, whiter toward the front's middle (a hot heart), a dark slit / round pupil"""
+    th = ((np.arange(h)[:, None] + 0.5) / h * math.pi) * np.ones((1, w))
+    ph = ((np.arange(w)[None, :] + 0.5) / w * 2 * math.pi) * np.ones((h, 1))
+    c = np.array(col, dtype=np.float64)
+    hot = np.clip(1 - th / (math.pi * 0.42), 0, 1) ** 2 * 0.55
+    img = c[None, None, :] * (1 - hot[..., None]) + hot[..., None]
+    img *= (0.55 + 0.45 * np.clip(1 - th / math.pi, 0, 1))[..., None]   # (dimmer to the back: it is never seen lit)
+    x, y = np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph)
+    front = th < math.pi / 2
+    k = float(pupil_size)
+    if pupil == "slit":
+        m = front & (np.abs(x) < 0.16 * k * np.clip(1 - (y / (0.85 * max(k, 0.2) + 0.15)) ** 2, 0, 1))
+    elif pupil == "round":
+        m = front & (np.hypot(x, y) < 0.38 * k)
+    else:
+        m = np.zeros_like(front)
+    img[m] = c * 0.03
+    return np.clip(img, 0, 1)
+
+
+_magic_mats = {}
+
+
+def magic_tag():
+    """the settings in a material's name (godot/sf3d_magic_eyes.gd reads them back): sRGB colour hex, the rest x100"""
+    c = "".join(f"{max(0, min(255, round(float(v) * 255))):02x}" for v in MAGIC["color"])
+    pc = lambda k: int(round(float(MAGIC[k]) * 100))  # noqa: E731
+    return (f"c{c}_p{pc('pulse')}_s{pc('pulse_speed')}_f{pc('flicker')}_h{pc('halo')}_l{1 if MAGIC['light'] else 0}"
+            f"_e{pc('light_energy')}_r{pc('light_range')}")
+
+
+def magic_materials():
+    """the core's (emissive picture x strength, a dark base) and the halo's two shells (see-through emissive)"""
+    if _magic_mats:
+        return _magic_mats
+    col = [float(v) for v in MAGIC["color"]]
+    arr = magic_texture(col, MAGIC["pupil"], MAGIC["pupil_size"])
+    h, w, _ = arr.shape
+    img = bpy.data.images.new("magic_eye", w, h, alpha=False)
+    img.pixels.foreach_set(np.concatenate([arr[::-1], np.ones((h, w, 1))], axis=2).astype(np.float32).ravel())
+    img.pack()
+    lin = srgb_lin(col)
+    m = bpy.data.materials.new("magic_eye_core__" + magic_tag()); m.use_nodes = True
+    b = next(nd for nd in m.node_tree.nodes if nd.type == "BSDF_PRINCIPLED")
+    t = m.node_tree.nodes.new("ShaderNodeTexImage"); t.image = img
+    b.inputs["Base Color"].default_value = (*[v * 0.08 for v in lin], 1)
+    b.inputs["Roughness"].default_value = 0.35
+    key = "Emission Color" if "Emission Color" in b.inputs else "Emission"
+    m.node_tree.links.new(t.outputs["Color"], b.inputs[key])
+    b.inputs["Emission Strength"].default_value = float(MAGIC["strength"])
+    m.diffuse_color = (*lin, 1)
+    _magic_mats["core"] = m
+    for nm, a in (("magic_eye_halo", 0.22), ("magic_eye_halo_outer", 0.09)):
+        hm = bpy.data.materials.new(nm); hm.use_nodes = True
+        hb = next(nd for nd in hm.node_tree.nodes if nd.type == "BSDF_PRINCIPLED")
+        hb.inputs["Base Color"].default_value = (0, 0, 0, 1)
+        hb.inputs["Alpha"].default_value = a * float(MAGIC["halo"])
+        hb.inputs[key].default_value = (*lin, 1)
+        hb.inputs["Emission Strength"].default_value = max(1.0, 0.5 * float(MAGIC["strength"]))
+        hb.inputs["Roughness"].default_value = 1.0
+        for attr, val in (("surface_render_method", "BLENDED"), ("blend_method", "BLEND"), ("use_backface_culling", True)):
+            try:
+                setattr(hm, attr, val)
+            except (AttributeError, TypeError):
+                pass
+        hm.diffuse_color = (*lin, a)
+        _magic_mats[nm] = hm
+    return _magic_mats
+
+
+def magic_eye(side, centre, r, n, ex, ey, bone):
+    """MagicEye_<side> (the core, UV mapped with its pole along the gaze) and MagicHalo_<side> (two shells, 1.35 and
+    1.75 of it), on the eye's bone; the core carries the settings in its extras"""
+    mats = magic_materials()
+    rot = Matrix((ex, -n, ey)).transposed()
+    me = ball_mesh(f"MagicEye_{side}", r, bulge=False, seg=32)
+    me.transform(Matrix.Translation(centre) @ rot.to_4x4())
+    me.materials.append(mats["core"])
+    ob = bpy.data.objects.new(me.name, me); scene.collection.objects.link(ob)
+    attach(ob, bone)
+    ob["sf3d_magic"] = json.dumps({**{k: MAGIC[k] for k in ("color", "strength", "halo", "pupil", "pulse_speed", "pulse",
+                                                             "flicker", "light", "light_energy", "light_range")},
+                                   "side": side, "bone": bone, "radius": r})
+    if float(MAGIC["halo"]) > 0:
+        bm = bmesh.new()
+        for k, mi in ((1.35, 0), (1.75, 1)):
+            res = bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r * k)
+            for f in {f for v in res["verts"] for f in v.link_faces}:
+                f.material_index = mi
+                f.smooth = True
+        hm = bpy.data.meshes.new(f"MagicHalo_{side}")
+        bm.to_mesh(hm); bm.free()
+        hm.transform(Matrix.Translation(centre) @ rot.to_4x4())
+        hm.materials.append(mats["magic_eye_halo"]); hm.materials.append(mats["magic_eye_halo_outer"])
+        ho = bpy.data.objects.new(hm.name, hm); scene.collection.objects.link(ho)
+        attach(ho, bone)
+
+
+
+mat_eye = eye_material() if not MAGIC else None
 size, depth = float(job.get("size", 1.0)), float(job.get("depth", 0.0))
 balls = []
 for side, marks in job["eyes"].items():
@@ -335,6 +490,7 @@ for side, marks in job["eyes"].items():
     far = 3 * max(width, height)
     hit = bvh.ray_cast(centre0 + n * far, -n, 2 * far)
     d_front = dn(hit[0]) if hit[0] is not None else 0.0
+    d_front_raw = d_front if hit[0] is not None else None   # (a skull's empty socket: deep, or nothing at all)
     if abs(d_front) > span:
         d_front = 0.0
     rim, rim_hits = [], []
@@ -344,17 +500,23 @@ for side, marks in job["eyes"].items():
             rim.append(h[0])
             rim_hits.append((near_k[h[2]], h[0]))
     sock_col = rim_colour(face, tris, lts, rim_hits)   # (before the cut: its UVs as they are)
+    if MAGIC and len(rim) < len(curve) * 0.6:   # (a socket's rim seen edge on: the outline itself lies on the bone)
+        rim = list(curve)
     if len(rim) < len(curve) * 0.6:
         print(f"EYES_FAIL {side}: outline off the skin ({len(rim)}/{len(curve)})", flush=True)
         sys.exit(1)
     d_lids = sum(dn(p) for p in rim) / len(rim)
+    # a magic eye: an empty socket (the middle's ray deep behind the rim, or through) is not cut
+    empty = d_front_raw is None or d_front_raw < d_lids - 0.25 * width
+    do_cut = not MAGIC or MAGIC["cut"] == "yes" or (MAGIC["cut"] == "auto" and not empty)
+    kill = []
     # the cut: edges crossing the outline split there, the faces inside it near its plane deleted
     ins = lambda p: inside(poly, *q2(p))  # noqa: E731
     reach = 2 * max(width, height)   # (and near the eye: the head's far side, an arm, never cut)
     near_plane = lambda p: d_front - 0.6 * width < dn(p) < d_front + 1.0 * width and (p - centre0).length < reach  # noqa: E731
     bm = bmesh.new(); bm.from_mesh(face.data)
     cuts = set()
-    for e in list(bm.edges):
+    for e in list(bm.edges) if do_cut else ():
         a_, b_ = fw @ e.verts[0].co, fw @ e.verts[1].co
         if ins(a_) == ins(b_) or not (near_plane(a_) or near_plane(b_)):
             continue
@@ -374,7 +536,7 @@ for side, marks in job["eyes"].items():
                 bmesh.ops.connect_verts(bm, verts=cv)
             except Exception:  # noqa: BLE001
                 pass
-    kill = [f for f in bm.faces if near_plane(fw @ f.calc_center_median()) and ins(fw @ f.calc_center_median())]
+    kill = [f for f in bm.faces if near_plane(fw @ f.calc_center_median()) and ins(fw @ f.calc_center_median())] if do_cut else []
     bmesh.ops.delete(bm, geom=kill, context="FACES")
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
     bm.to_mesh(face.data); bm.free()
@@ -383,16 +545,30 @@ for side, marks in job["eyes"].items():
     ring = [i for i, p in enumerate(fw_now) if abs(dn(p) - d_lids) < width and
             min((p - q).length for q in rim[::4]) < 0.5 * width]
     bone = lead_bone(face, ring) or job.get("head_bone") or "head"
+    if MAGIC and not do_cut:   # the sphere in the empty socket: no cup, no lids
+        centre, r = magic_place(tris, centre0, n, ex, ey, width, height, d_lids, d_front_raw)
+        magic_eye(side, centre, r, n, ex, ey, bone)
+        balls.append((side, centre, r, n))
+        report["eyes"][side] = {"radius": round(r, 5), "opening": [round(width, 5), round(height, 5)], "deleted_faces": 0,
+                                "bone": bone, "mesh": face.name, "magic": "socket", "empty": bool(empty),
+                                "gaze": [round(n.x, 3), round(n.z, 3), round(-n.y, 3)]}
+        continue
     # the ball: its front just behind the lids' middle (or the painted eye, whichever is further out)
     r = 0.42 * max(width, height) * size
     gap = 0.02 * width + depth * width
     centre = centre0 + n * (max(d_front, d_lids) - gap - r)
-    me = ball_mesh(f"Eye_{side}", r)
-    ball = bpy.data.objects.new(me.name, me); scene.collection.objects.link(ball)
-    rot = Matrix((ex, -n, ey)).transposed()   # local X -> ex, -Y (the pole) -> n, Z -> ey
-    me.transform(Matrix.Translation(centre) @ rot.to_4x4())
-    me.materials.append(mat_eye)
-    attach(ball, bone)
+    if MAGIC:   # a painted eye cut: the glowing sphere in the cup, a little smaller than an eyeball (its halo round it)
+        r *= 0.85
+        centre = centre0 + n * (max(d_front, d_lids) - gap - r - float(MAGIC["depth"]) * 0.3 * width)
+        magic_eye(side, centre, r, n, ex, ey, bone)
+        r /= 0.85
+    else:
+        me = ball_mesh(f"Eye_{side}", r)
+        ball = bpy.data.objects.new(me.name, me); scene.collection.objects.link(ball)
+        rot = Matrix((ex, -n, ey)).transposed()   # local X -> ex, -Y (the pole) -> n, Z -> ey
+        me.transform(Matrix.Translation(centre) @ rot.to_4x4())
+        me.materials.append(mat_eye)
+        attach(ball, bone)
     # the socket: a dark cup from the opening's edge (just behind the skin) back round the ball to its back pole
     sm = bpy.data.meshes.new(f"EyeSocket_{side}")
     sock = bpy.data.objects.new(sm.name, sm); scene.collection.objects.link(sock)
@@ -440,13 +616,15 @@ for side, marks in job["eyes"].items():
     report["eyes"][side] = {"radius": round(r, 5), "opening": [round(width, 5), round(height, 5)],   # (the model's units)
                             "deleted_faces": len(kill), "bone": bone, "mesh": face.name, "socket": [round(v, 3) for v in sock_col],
                             "gaze": [round(n.x, 3), round(n.z, 3), round(-n.y, 3)]}   # (glTF)
+    if MAGIC:
+        report["eyes"][side]["magic"] = "cut"
 arm.data.pose_position = "POSE"
 bpy.ops.object.select_all(action="DESELECT")
 for o in scene.objects:
     o.select_set(o.type in ("ARMATURE", "MESH"))
 bpy.context.view_layer.objects.active = arm
 bpy.ops.export_scene.gltf(filepath=job["out"], export_format="GLB", use_selection=True, export_skins=True,
-                          export_animations=False, export_morph=True)
+                          export_animations=False, export_morph=True, export_extras=True)
 
 if job.get("preview") and balls:   # the head from the front and from the first eye's gaze
     sc = scene

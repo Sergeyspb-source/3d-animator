@@ -787,6 +787,18 @@ def _layer_hide(cfg, pieces, proj: Path) -> None:
         out.write_text("{}", encoding="utf-8")
 
 
+def has_magic_eyes(glb: Path) -> bool:
+    """the model carries magic eyes (MagicEye_* meshes: blender_creature_eyes.py "kind": "magic") - its glTF's text"""
+    try:
+        with open(glb, "rb") as f:
+            f.read(12)
+            n = int.from_bytes(f.read(4), "little")
+            f.read(4)
+            return b'"MagicEye_' in f.read(n)
+    except OSError:
+        return False
+
+
 def wardrobe(cfg, rigged: Path, face: str = "", open_window: bool = True) -> dict:
     """A small Godot project (work_dir/wardrobe/<stem>) with the character, every fitted piece put on through
     SF3DEquip (godot/sf3d_equip.gd) and godot/sf3d_wardrobe.gd: clips to play, pieces on/off, an orbiting camera,
@@ -799,7 +811,7 @@ def wardrobe(cfg, rigged: Path, face: str = "", open_window: bool = True) -> dic
     stem = _stem(rigged)
     pieces = WF.pieces(rigged)
     lines = face_clips(rigged)
-    if not pieces and not lines:   # (nothing on, no face lines: nothing to try)
+    if not pieces and not lines and not has_magic_eyes(rigged):   # (nothing on, no face lines, no magic eyes: nothing to try)
         raise RuntimeError(_t("lm.no_piece_is_put_on_yet_fit_a_piece"))
     proj = Path(cfg["work_dir"]) / "wardrobe" / _slug(stem)
     proj.mkdir(parents=True, exist_ok=True)
@@ -843,7 +855,7 @@ def wardrobe(cfg, rigged: Path, face: str = "", open_window: bool = True) -> dic
         (proj / "fist.json").write_text(json.dumps(fist), encoding="utf-8")
     else:
         (proj / "fist.json").unlink(missing_ok=True)
-    for gd in ("sf3d_equip.gd", "sf3d_wardrobe.gd"):   # the texts in the interface language
+    for gd in ("sf3d_equip.gd", "sf3d_wardrobe.gd", "sf3d_magic_eyes.gd"):   # the texts in the interface language
         (proj / gd).write_text(i18n.fill((ROOT / "godot" / gd).read_text(encoding="utf-8")), encoding="utf-8")
     _face_lines_to(proj, lines)
     (proj / "project.godot").write_text(f"""config_version=5

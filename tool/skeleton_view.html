@@ -160,6 +160,29 @@
         <label class="chk"><input type="checkbox" id="eyeMirror" checked> {{sv.eyes_mirror}}</label>
         <button id="eyeSmaller" title="{{sv.eyes_cut_tip}}">{{sv.eyes_cut}} −</button><button id="eyeLarger" title="{{sv.eyes_cut_tip}}">{{sv.eyes_cut}} +</button>
       </div>
+      <div class="row" id="eyeKind" style="margin-top:8px" title="{{sv.eye_kind_tip}}"><button data-k="normal" class="on">{{sv.eye_kind_normal}}</button><button data-k="magic">{{sv.eye_kind_magic}}</button></div>
+      <div id="eyeMagic" hidden>
+        <div class="small" style="margin-top:4px">{{sv.mg_hint}}</div>
+        <div style="margin-top:6px">{{sv.mg_colour}}</div>
+        <div class="row" id="mgPresets"></div>
+        <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:4px">{{sv.mg_own}}<input type="color" id="mgColor" style="width:56px;height:24px;padding:0;border:1px solid var(--line);background:none"></label>
+        <label class="small" style="display:block;margin-top:4px">{{sv.mg_strength}}<input type="range" id="mgStrength" min="1" max="16" step="0.5"></label>
+        <label class="small" style="display:block">{{sv.mg_halo}}<input type="range" id="mgHalo" min="0" max="1" step="0.05"></label>
+        <label class="small" style="display:block;margin-top:2px">{{sv.mg_pupil}}
+          <select id="mgPupil"><option value="none">{{sv.mg_pupil_none}}</option><option value="slit">{{sv.pupil_slit}}</option><option value="round">{{sv.pupil_round}}</option></select></label>
+        <label class="small" style="display:block">{{sv.eye_pupil_size}}<input type="range" id="mgPupilSize" min="0.1" max="1" step="0.05"></label>
+        <label class="small" style="display:block;margin-top:2px" title="{{sv.mg_socket_tip}}">{{sv.mg_socket}}
+          <select id="mgCut"><option value="auto">{{sv.mg_cut_auto}}</option><option value="no">{{sv.mg_cut_no}}</option><option value="yes">{{sv.mg_cut_yes}}</option></select></label>
+        <label class="small" style="display:block" title="{{sv.mg_depth_tip}}">{{sv.mg_depth}}<input type="range" id="mgDepth" min="0" max="0.8" step="0.02"></label>
+        <div style="margin-top:6px">{{sv.mg_pulse_grp}}</div>
+        <label class="small" style="display:block">{{sv.mg_pulse_speed}}<input type="range" id="mgPulseSpeed" min="0" max="3" step="0.05"></label>
+        <label class="small" style="display:block">{{sv.mg_pulse}}<input type="range" id="mgPulse" min="0" max="1" step="0.05"></label>
+        <label class="small" style="display:block">{{sv.mg_flicker}}<input type="range" id="mgFlicker" min="0" max="1" step="0.05"></label>
+        <label class="chk small" style="margin-top:4px" title="{{sv.mg_light_tip}}"><input type="checkbox" id="mgLight"> {{sv.mg_light}}</label>
+        <label class="small" style="display:block">{{sv.mg_light_energy}}<input type="range" id="mgLightEnergy" min="0.1" max="3" step="0.1"></label>
+        <label class="chk small" style="margin-top:4px"><input type="checkbox" id="mgDark"> {{sv.mg_dark}}</label>
+      </div>
+      <div id="eyeNormal">
       <div style="margin-top:8px">{{sv.eye_presets}}</div>
       <div class="row" id="eyePresets"></div>
       <div class="eyecols" style="margin-top:6px">
@@ -174,6 +197,7 @@
       <label class="small" style="display:block">{{sv.eye_pattern}}<input type="range" id="eyeFibres" min="0" max="1" step="0.05"></label>
       <label class="small" style="display:block">{{sv.eye_veins}}<input type="range" id="eyeVeins" min="0" max="1" step="0.05"></label>
       <label class="small" style="display:block">{{sv.eye_glow}}<input type="range" id="eyeGlow" min="0" max="1" step="0.05"></label>
+      </div>
       <label class="small" style="display:block">{{sv.eye_size}}<input type="range" id="eyeSize" min="0.6" max="1.6" step="0.02"></label>
       <label class="small" style="display:block" title="{{sv.eye_forward_tip}}">{{sv.eye_forward}}<input type="range" id="eyeForward" min="0" max="1" step="0.05"></label>
       <div class="row" style="margin-top:6px"><button id="eyesGo" class="primary">{{sv.eyes_go}}</button><button id="eyesOff">{{sv.eyes_off}}</button></div>
@@ -689,6 +713,7 @@ function initEdit() {
   eyesInit();
   let was = null;   // (the mode the page was left in: a request reopens it on the new model)
   try { was = sessionStorage.getItem('sv_mode'); } catch (e) { /* none */ }
+  if (DATA.mode) was = DATA.mode;   // (opened for one job: «Character → Face → Magic eyes» opens the eyes)
   if (was && was !== 'view' && !$('modes').querySelector(`[data-m=${was}]`).disabled) setTimeout(() => setMode(was), 0);
 }
 
@@ -889,6 +914,7 @@ function setMode(m) {
   $('mouthBox').hidden = m !== 'mouth';
   $('eyesBox').hidden = m !== 'eyes';
   if (m !== 'eyes' && eyeXray != null) { $('xray').checked = eyeXray; eyeXray = null; }   // (see-through as before the eyes)
+  if (typeof magicDark === 'function') magicDark();
   try { sessionStorage.setItem('sv_mode', m); } catch (e) { /* (a private window: the mode not kept) */ }
   $('jawBox').hidden = !(m === 'view' && bones.some((b) => b.name === 'jaw') && DATA.close_deg);
   gizmo.setMode(m === 'view' ? 'rotate' : 'translate');
@@ -1239,7 +1265,7 @@ const eyes = { L: null, R: null };   // side -> [V3 x4] (glTF world, rest)
 const eyeMarks = { L: [], R: [] };
 const eyeView = new THREE.Group();   // the balls and the sockets
 scene.add(eyeView);
-const isEyePart = (m) => /^Eye(Socket)?_/.test(m.name) || /^Eye(Socket)?_/.test((m.parent && m.parent.name) || '');
+const isEyePart = (m) => /^(Eye(Socket|Lid)?|Magic(Eye|Halo))_/.test(m.name) || /^(Eye(Socket|Lid)?|Magic(Eye|Halo))_/.test((m.parent && m.parent.name) || '');
 const EYE_DEF = { sclera: [0.93, 0.91, 0.87], iris: [0.85, 0.62, 0.12], pupil_color: [0.015, 0.012, 0.012], iris_size: 40, pupil: 0.42,
   slit: 'round', veins: 0.2, fibres: 1, glow: 0 };
 const EYE_PRESETS = {
@@ -1418,6 +1444,7 @@ function eyeSolve(P) {   // blender_creature_eyes.py's frame, cut and ball for o
   const far = 3 * Math.max(width, height), back = n.clone().negate();
   const cast = (p) => { rc.set(p.clone().addScaledVector(n, far), back); rc.far = 2 * far; const h = rc.intersectObject(lm, false)[0]; return h ? h.point : null; };
   const hf = cast(centre0);
+  const dFrontRaw = hf ? dn(hf) : null;   // (a skull's empty socket: deep, or nothing at all)
   let dFront = hf ? dn(hf) : 0;
   if (Math.abs(dFront) > span) dFront = 0;
   const rim = [];
@@ -1426,10 +1453,15 @@ function eyeSolve(P) {   // blender_creature_eyes.py's frame, cut and ball for o
     const hh = rc.intersectObject(lm, false)[0];
     if (hh && Math.abs(dn(hh.point) - dFront) < Math.max(width, height)) { rim.push(hh.point); if (hh.uv) rimUv.push(hh.uv.clone()); }
   });
+  if (magicOn() && rim.length < curve.length * 0.6) rim.splice(0, rim.length, ...curve);   // (a socket's rim seen edge on)
   const dLids = rim.length ? rim.reduce((a, p) => a + dn(p), 0) / rim.length : dFront;
+  // the skin within 2.5 of the span, for a magic sphere's rays (blender_creature_eyes.py magic_place: its walls)
+  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(loc, 3));
+  const big = new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), rcb = new THREE.Raycaster();
+  const castBig = (p, d, far) => { rcb.set(p, d); rcb.far = far; const h = rcb.intersectObject(big, false)[0]; return h ? h.distance : Infinity; };
   const r = 0.42 * Math.max(width, height) * +$('eyeSize').value;
   const centre = centre0.clone().addScaledVector(n, Math.max(dFront, dLids) - 0.02 * width - r);
-  return { face, c0, ex, ey, n, poly, q2, dn, dFront, width, height, centre, centre0, r, rim, rimCol: rimColour(face.mesh, rimUv),
+  return { face, c0, ex, ey, n, poly, q2, dn, dFront, dFrontRaw, dLids, castBig, width, height, centre, centre0, r, rim, rimCol: rimColour(face.mesh, rimUv),
            ok: rim.length >= curve.length * 0.6 };
 }
 // the skin's colour along the opening's edge (its picture at the edge's UVs, the median), a little darker - the socket's:
@@ -1530,7 +1562,8 @@ function eyeBuild() {   // the openings, the balls and their sockets as the eyes
   eyeView.traverse((o) => { if (o.isMesh || o.isLine) o.geometry.dispose(); if (o.isLine) o.material.dispose(); });
   eyeView.clear();
   EYE_U.eyeN.value = 0;
-  if (mode !== 'eyes') return;
+  mgEyes.length = 0;
+  if (mode !== 'eyes') { magicLight(); return; }
   skinRests().forEach((r) => { const ms = r.mesh.userData.mat || r.mesh.material; (Array.isArray(ms) ? ms : [ms]).forEach(holeMaterial); });
   let k = 0;
   const bad = [];
@@ -1542,13 +1575,17 @@ function eyeBuild() {   // the openings, the balls and their sockets as the eyes
       new THREE.LineBasicMaterial({ color: S.ok && S.face ? 0x5fd38a : 0xff4040, depthTest: false, transparent: true }));
     ln.renderOrder = 11; eyeView.add(ln);
     if (!S.ok || !S.face) { bad.push(SIDE[side]); continue; }
+    const M = magicOn() ? magicSolve(S) : null;
+    if (M) mgEyes.push(M);
+    if (M && !M.cut) { magicAdd(M, S); continue; }   // (an empty socket: not cut, no cup)
     EYE_U.eC0.value[k].copy(S.c0); EYE_U.eEx.value[k].copy(S.ex); EYE_U.eEy.value[k].copy(S.ey); EYE_U.eN.value[k].copy(S.n);
     EYE_U.eCtr.value[k].copy(S.centre0);
     EYE_U.eBand.value[k].set(S.dFront - 0.6 * S.width, S.dFront + S.width, 2 * Math.max(S.width, S.height), 0);
     S.poly.forEach(([x, y], i) => { if (i < 48) EYE_U.ePoly.value[k * 48 + i].set(x, y); });
     k++;
+    if (M) magicAdd(M, S);
     const g = new THREE.SphereGeometry(S.r, 48, 24), uv = g.attributes.uv, pos = g.attributes.position;
-    for (let i = 0; i < uv.count; i++) {   // (three's sphere: its poles on Y as Blender's ball; eye_tex.py's mapping)
+    for (let i = 0; i < uv.count && !M; i++) {   // (three's sphere: its poles on Y as Blender's ball; eye_tex.py's mapping)
       uv.setXY(i, 0.5 - uv.getX(i), 1 - uv.getY(i));
       const v = new V3().fromBufferAttribute(pos, i), th = Math.acos(Math.min(1, Math.max(-1, -v.y / S.r)));
       if (th < THREE.MathUtils.degToRad(38)) pos.setY(i, v.y - S.r * 0.08 * Math.cos(th / THREE.MathUtils.degToRad(38) * Math.PI / 2) ** 2);
@@ -1557,15 +1594,140 @@ function eyeBuild() {   // the openings, the balls and their sockets as the eyes
     const ball = new THREE.Mesh(g, eyeMat);
     ball.matrix.makeBasis(S.ex, S.n.clone().negate(), S.ey).setPosition(S.centre);
     ball.matrixAutoUpdate = false;
-    eyeView.add(ball);
+    if (!M) eyeView.add(ball); else g.dispose();
     sockMats[side].color.copy(S.rimCol);
     eyeView.add(new THREE.Mesh(socketGeo(S), sockMats[side]));
   }
   EYE_U.eyeN.value = k;
+  magicLight();
   eyeMat.emissive.set(look.glow > 0 ? '#ffffff' : '#000000'); eyeMat.emissiveMap = look.glow > 0 ? eyeTex : null;
   eyeMat.emissiveIntensity = look.glow * 1.2; eyeMat.needsUpdate = true;
   $('eStatus').textContent = !eyes.L && !eyes.R ? '{{js:sv.eyes_click}}' : bad.length ? bad.join(', ') + ': {{js:sv.eyes_off_skin}}' : '';
 }
+// ---- magic eyes (blender_creature_eyes.py "kind": "magic"): a glowing sphere in each socket - an empty one (a skull's)
+// not cut, the sphere at its depth and never through its walls; a painted eye cut as ever, the sphere in its cup. The
+// live view as the game's shader (godot/sf3d_magic_eye.gdshader) draws it: the core's light, a soft halo fading to its
+// edge, the pulse and the flicker; the socket's small light; «in the dark» dims the scene to judge the glow
+const MG_DEF = { color: [0.35, 0.75, 1.0], strength: 6, halo: 0.6, pupil: 'none', pupil_size: 0.5, depth: 0.3, cut: 'auto',
+  pulse_speed: 0.6, pulse: 0.25, flicker: 0.1, light: false, light_energy: 0.6, light_range: 1.5 };   // (light_range: in the eyes' spans)
+const MG_PRESETS = { ghost: ['{{js:sv.mg_p_ghost}}', [0.35, 0.75, 1.0]], necro: ['{{js:sv.mg_p_necro}}', [0.35, 1.0, 0.3]],
+  demon: ['{{js:sv.mg_p_demon}}', [1.0, 0.12, 0.05]], violet: ['{{js:sv.mg_p_violet}}', [0.72, 0.3, 1.0]], gold: ['{{js:sv.mg_p_gold}}', [1.0, 0.72, 0.15]] };
+let eyeKind = 'normal';
+let mg = { ...MG_DEF };
+const mgEyes = [];   // this build's spheres: {centre, r, cut}
+const magicOn = () => eyeKind === 'magic';
+// (the model shown already has its eyes put in: their opening was cut from a painted eye - not an empty socket; Blender
+// starts from the model before its eyes and sees the paint)
+const hadCut = !!(DATA.eyes && (DATA.eyes.kind !== 'magic' || DATA.eyes.cut));
+function magicSolve(S) {   // blender_creature_eyes.py: magic_place (an empty socket) or the cup's sphere (a cut one)
+  const empty = !hadCut && (S.dFrontRaw == null || S.dFrontRaw < S.dLids - 0.25 * S.width);
+  const cut = mg.cut === 'yes' || (mg.cut === 'auto' && !empty), w = S.width, size = +$('eyeSize').value;
+  if (cut) {
+    const r = S.r * 0.85;
+    return { cut, empty, r, centre: S.centre0.clone().addScaledVector(S.n, Math.max(S.dFront, S.dLids) - 0.02 * w - r - mg.depth * 0.3 * w) };
+  }
+  let r = 0.30 * Math.max(S.width, S.height) * size, cd = S.dLids - mg.depth * w - r;
+  if (S.dFrontRaw != null && S.dFrontRaw < S.dLids) {
+    cd = Math.max(cd, S.dFrontRaw + 1.04 * r);
+    if (cd + r > S.dLids) { r = Math.max(0.08 * w, (S.dLids - S.dFrontRaw) / 2.08); cd = S.dFrontRaw + 1.04 * r; }
+  }
+  for (let it = 0; it < 4; it++) {
+    const c = S.centre0.clone().addScaledVector(S.n, cd);
+    let near = Infinity;
+    for (let k = 0; k < 48; k++) {   // (a Fibonacci sphere: 48 even directions, as Blender's)
+      const z = 1 - 2 * (k + 0.5) / 48, a = k * Math.PI * (3 - Math.sqrt(5)), q = Math.sqrt(1 - z * z);
+      const d = S.ex.clone().multiplyScalar(q * Math.cos(a)).addScaledVector(S.ey, q * Math.sin(a)).addScaledVector(S.n, z);
+      near = Math.min(near, S.castBig(c, d, 4 * r));
+    }
+    if (near >= 1.06 * r) break;
+    r = Math.max(0.06 * w, near / 1.08);
+  }
+  return { cut: false, empty, r, centre: S.centre0.clone().addScaledVector(S.n, cd) };
+}
+const mgCanvas = document.createElement('canvas');
+mgCanvas.width = 256; mgCanvas.height = 128;
+const mgTex = new THREE.CanvasTexture(mgCanvas);
+mgTex.colorSpace = THREE.SRGBColorSpace; mgTex.wrapS = THREE.RepeatWrapping;
+function magicTexture() {   // blender_creature_eyes.py magic_texture: the colour, a whiter heart in front, the pupil
+  const w = mgCanvas.width, h = mgCanvas.height, img = new ImageData(w, h), D = img.data, c = mg.color, k = mg.pupil_size;
+  for (let i = 0; i < h; i++) {
+    const th = (i + 0.5) / h * Math.PI, hot = Math.max(0, 1 - th / (Math.PI * 0.42)) ** 2 * 0.55, dim = 0.55 + 0.45 * (1 - th / Math.PI);
+    for (let j = 0; j < w; j++) {
+      const ph = (j + 0.5) / w * 2 * Math.PI, x = Math.sin(th) * Math.cos(ph), y = Math.sin(th) * Math.sin(ph), front = th < Math.PI / 2;
+      let dark = false;
+      if (front && mg.pupil === 'slit') dark = Math.abs(x) < 0.16 * k * Math.max(0, 1 - (y / (0.85 * Math.max(k, 0.2) + 0.15)) ** 2);
+      else if (front && mg.pupil === 'round') dark = Math.hypot(x, y) < 0.38 * k;
+      const q = (i * w + j) * 4;
+      for (let a = 0; a < 3; a++) D[q + a] = 255 * Math.min(1, dark ? c[a] * 0.03 : (c[a] * (1 - hot) + hot) * dim);
+      D[q + 3] = 255;
+    }
+  }
+  mgCanvas.getContext('2d').putImageData(img, 0, 0);
+  mgTex.needsUpdate = true;
+}
+const mgCore = new THREE.MeshBasicMaterial({ map: mgTex, toneMapped: false });
+const mgHalo = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { col: { value: new THREE.Color() }, k: { value: 1 } },
+  vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+  fragmentShader: 'uniform vec3 col; uniform float k; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(max(dot(normalize(vN), normalize(vV)), 0.0), 2.2); gl_FragColor = vec4(col * f * k, 1.0); }' });
+const mgLight = new THREE.PointLight(0xffffff, 0, 1, 2);
+scene.add(mgLight);
+function magicAdd(M, S) {   // the core (UV mapped as the eye's ball: its pole along the gaze) and the halo's shell
+  const g = new THREE.SphereGeometry(M.r, 32, 16), uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 - uv.getX(i), 1 - uv.getY(i));
+  const core = new THREE.Mesh(g, mgCore);
+  core.matrix.makeBasis(S.ex, S.n.clone().negate(), S.ey).setPosition(M.centre);
+  core.matrixAutoUpdate = false;
+  eyeView.add(core);
+  if (mg.halo > 0) {
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(M.r * 1.75, 32, 16), mgHalo);
+    halo.position.copy(M.centre); halo.renderOrder = 5;
+    eyeView.add(halo);
+  }
+}
+function magicLight() {   // one small light between the eyes (cheap: no shadow), as the game's script puts it
+  const on = mode === 'eyes' && magicOn() && mg.light && mgEyes.length > 0;
+  mgLight.visible = on;
+  if (on) { mgLight.position.set(0, 0, 0); mgEyes.forEach((m) => mgLight.position.add(m.centre)); mgLight.position.multiplyScalar(1 / mgEyes.length); }
+}
+const sceneLights = () => scene.children.filter((o) => o.isLight && o !== mgLight);
+let mgLit = null;
+function magicDark() {   // «in the dark»: the scene's lights down to a tenth, the background black
+  const on = mode === 'eyes' && magicOn() && $('mgDark').checked;
+  if (on && !mgLit) { mgLit = { bg: scene.background, i: sceneLights().map((l) => l.intensity) }; sceneLights().forEach((l) => { l.intensity *= 0.08; }); scene.background = new THREE.Color(0x020203); }
+  if (!on && mgLit) { sceneLights().forEach((l, i) => { l.intensity = mgLit.i[i]; }); scene.background = mgLit.bg; mgLit = null; }
+}
+// the pulse (the shader's own formula): a sine of «speed» Hz, «amount» deep, and the flicker - noise, 18 steps a second
+const mgHash = (x) => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); };
+function magicTick(t) {
+  const n0 = Math.floor(t * 18), f = t * 18 - n0, nz = (mgHash(n0) * (1 - f) + mgHash(n0 + 1) * f) * 2 - 1;
+  const k = Math.max(0.05, 1 + mg.pulse * Math.sin(2 * Math.PI * mg.pulse_speed * t) + mg.flicker * nz * 0.35);
+  const c = new THREE.Color().setRGB(...mg.color, THREE.SRGBColorSpace);
+  mgCore.color.setScalar(Math.min(1, 0.55 + 0.45 * k * mg.strength / 6));
+  mgHalo.uniforms.col.value.copy(c); mgHalo.uniforms.k.value = mg.halo * k * Math.min(2.5, mg.strength / 4);
+  const span = mgEyes.length > 1 ? mgEyes[0].centre.distanceTo(mgEyes[1].centre) : mgEyes.length ? mgEyes[0].r * 4 : 1;
+  mgLight.color.copy(c); mgLight.intensity = mg.light_energy * k * 0.6 * span * span * 4; mgLight.distance = mg.light_range * span;
+}
+function magicUi() {
+  document.querySelectorAll('#eyeKind button').forEach((b) => b.classList.toggle('on', b.dataset.k === eyeKind));
+  $('eyeMagic').hidden = !magicOn(); $('eyeNormal').hidden = magicOn();
+  $('mgColor').value = hex(mg.color); $('mgStrength').value = mg.strength; $('mgHalo').value = mg.halo; $('mgPupil').value = mg.pupil;
+  $('mgPupilSize').value = mg.pupil_size; $('mgCut').value = mg.cut; $('mgDepth').value = mg.depth; $('mgPulseSpeed').value = mg.pulse_speed;
+  $('mgPulse').value = mg.pulse; $('mgFlicker').value = mg.flicker; $('mgLight').checked = !!mg.light; $('mgLightEnergy').value = mg.light_energy;
+}
+function magicRead() {
+  mg = { ...mg, color: unhex($('mgColor').value), strength: +$('mgStrength').value, halo: +$('mgHalo').value, pupil: $('mgPupil').value,
+    pupil_size: +$('mgPupilSize').value, cut: $('mgCut').value, depth: +$('mgDepth').value, pulse_speed: +$('mgPulseSpeed').value,
+    pulse: +$('mgPulse').value, flicker: +$('mgFlicker').value, light: $('mgLight').checked, light_energy: +$('mgLightEnergy').value };
+  magicTexture();
+}
+document.querySelectorAll('#eyeKind button').forEach((b) => b.onclick = () => { eyeKind = b.dataset.k; magicUi(); magicDark(); eyeLater(); });
+['mgColor', 'mgStrength', 'mgHalo', 'mgPupil', 'mgPupilSize', 'mgPulseSpeed', 'mgPulse', 'mgFlicker', 'mgLight', 'mgLightEnergy'].forEach((id) => {
+  $(id).oninput = () => { magicRead(); if (id === 'mgHalo' || id === 'mgLight') eyeLater(); }; });
+['mgCut', 'mgDepth'].forEach((id) => { $(id).oninput = () => { magicRead(); eyeLater(); }; });
+$('mgDark').onchange = magicDark;
+$('mgPresets').innerHTML = Object.entries(MG_PRESETS).map(([k, [nm, c]]) => `<button data-p="${k}"><span class="sw" style="background:${hex(c)}"></span>${nm}</button>`).join('');
+$('mgPresets').querySelectorAll('button').forEach((el) => el.onclick = () => { mg.color = [...MG_PRESETS[el.dataset.p][1]]; magicUi(); magicTexture(); });
 let eyeQueued = false;
 const eyeLater = () => { if (!eyeQueued) { eyeQueued = true; requestAnimationFrame(() => { eyeQueued = false; eyeBuild(); }); } };
 const mirrorPt = (p) => new V3(2 * mk.cx - p.x, p.y, p.z);
@@ -1631,10 +1793,13 @@ function eyesInit() {
   $('eyeMirror').checked = !DATA.eyes || DATA.eyes.mirror !== false;
   $('eyeSize').value = (DATA.eyes && DATA.eyes.size) || 1;
   $('eyeForward').value = DATA.eyes && DATA.eyes.forward != null ? DATA.eyes.forward : 0.5;
-  lookUi(); eyeTexture(); eyeMarksUi();
+  eyeKind = (DATA.eyes && DATA.eyes.kind) || (DATA.eye_kind) || 'normal';
+  mg = { ...MG_DEF, ...((DATA.eyes && DATA.eyes.magic) || {}) };
+  lookUi(); eyeTexture(); eyeMarksUi(); magicUi(); magicTexture();
 }
 const eyesReq = () => ({ ...Object.fromEntries(['L', 'R'].filter((s) => eyes[s]).map((s) => [s, eyes[s].map(arr)])),
-  look, size: +$('eyeSize').value, forward: +$('eyeForward').value, mirror: $('eyeMirror').checked });
+  look, size: +$('eyeSize').value, forward: +$('eyeForward').value, mirror: $('eyeMirror').checked, kind: eyeKind,
+  ...(magicOn() ? { magic: { ...mg } } : {}) });
 $('eyesGo').onclick = () => {
   if (!eyes.L && !eyes.R) { $('eStatus').textContent = '{{js:sv.eyes_click}}'; return; }
   send({ action: 'eyes', eyes: eyesReq() }, $('eStatus'));
@@ -1693,6 +1858,8 @@ $('keepPose').onclick = () => {
 gizmo.addEventListener('objectChange', () => { if (EDIT && mode === 'view') $('keepPose').hidden = false; });
 // (test hooks: work/wear_test/ui/test_creature_markup.mjs moves the marks the way the arrows would)
 window.sv = { mouth, mk, bones, setMode, pickMark, mouthPaint, castRest, H: () => H,
+  setEyes: (e) => { for (const k of ['L', 'R']) eyes[k] = e[k] ? e[k].map((p) => new THREE.Vector3(...p)) : null; eyeMarksUi(); eyeBuild(); },
+  magic: () => ({ mg, eyes: mgEyes.map((m) => ({ cut: m.cut, empty: m.empty, r: m.r, centre: m.centre.toArray() })) }),
   look: (c, d, dir) => { const w = dir ? new THREE.Vector3(...dir).normalize() : new THREE.Vector3(0, .05, 1); camera.position.set(c.x + w.x * d, c.y + w.y * d, c.z + w.z * d); camera.near = d / 50; camera.updateProjectionMatrix(); controls.target.copy(c); controls.update(); },
   screen: (p) => { const v = new THREE.Vector3(...p).project(camera), r = renderer.domElement.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; },
   eyes, eyeSolve, eyeBuild, eyesReq, placeEye: (p, n) => placeEye(new THREE.Vector3(...p), new THREE.Vector3(...n).normalize()),
@@ -1760,6 +1927,7 @@ function frame() {
   });
   const ms = mouth.hinge && mouth.upper ? Math.min(Math.max(mouth.hinge.distanceTo(mouth.upper) * .07, H * .002), H * .008) : H * .008;
   MOUTH.forEach((k) => { const s = mouthMarks[k]; if (s && mouth[k]) { s.position.copy(mouth[k]); s.scale.setScalar(ms); } });
+  if (mode === 'eyes' && magicOn()) magicTick(clock.elapsedTime);
   if (mode === 'eyes') ['L', 'R'].forEach((s) => { if (!eyes[s]) return;
     const es = Math.min(Math.max(eyes[s][0].distanceTo(eyes[s][2]) * .06, H * .0015), H * .006);
     eyeMarks[s].forEach((x, i) => { x.position.copy(eyes[s][i]); x.scale.setScalar(es); x.visible = true; }); });

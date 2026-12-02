@@ -30,6 +30,8 @@ var _ground: Node3D        # a slope or a step to stand on (with a collider), or
 var _grid: MeshInstance3D
 var _box := AABB()
 var _h := 1.0
+var _env: Environment
+var _magic: Node   # the magic eyes' controller (sf3d_magic_eyes.gd), when the creature has them
 
 
 func _ready() -> void:
@@ -86,6 +88,10 @@ func _load(scene: PackedScene) -> void:   # the model (the base or a variant) in
 		_model.queue_free()
 	_model = scene.instantiate()
 	add_child(_model)
+	# magic eyes (MagicEye_* meshes): pulse, soft halo, the socket's light; the glow on for them (_world)
+	_magic = load("res://sf3d_magic_eyes.gd").apply(_model) if ResourceLoader.exists("res://sf3d_magic_eyes.gd") else null
+	if _magic and _env:
+		_magic.glow(_env)
 	var found := _model.find_children("*", "AnimationPlayer", true, false)
 	_player = found[0] if found.size() > 0 else null
 	var sks := _model.find_children("*", "Skeleton3D", true, false)
@@ -139,8 +145,14 @@ func _world(box: AABB, h: float) -> void:
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.environment = e
 	add_child(env)
+	_env = e
+	if _magic:
+		_magic.glow(e)
 	var sun := DirectionalLight3D.new()
-	sun.light_energy = 1.6
+	sun.light_energy = 1.6 if not _args.has("dark") else 0.03
+	if _args.has("dark"):   # (--dark: night, the magic eyes' own light judged)
+		e.background_color = Color(0.01, 0.01, 0.014)
+		e.ambient_light_energy = 0.04
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = h * 12.0
 	sun.rotation = Vector3(deg_to_rad(-55), deg_to_rad(35), 0)
