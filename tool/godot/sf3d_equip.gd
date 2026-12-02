@@ -1871,6 +1871,15 @@ static func _islands_of(m: Mesh) -> PackedInt32Array:
 # the belts and sheaths shown out over what is under them by OVER_GAP: in cells round the torso's axis the outermost of
 # the body and every other piece worn (not the arms past OVER_PEN), each island of theirs - a band going round way round
 # by way round, a piece hanging from it whole along its own way out; a quiver's arrows as the quiver
+## the character's own surface for laying pieces over it - not a piece, and not the eyes' extras inside the head (magic
+## eyes' cores and halos, the cups behind cut eyes: a halo near the face could push a helmet out)
+static func _is_body_surface(mi: Node) -> bool:
+	if not (mi is MeshInstance3D) or mi.has_meta("sf3d_piece") or (mi as MeshInstance3D).mesh == null:
+		return false
+	var nm := String(mi.name)
+	return not (nm.begins_with("MagicEye_") or nm.begins_with("MagicHalo_") or nm.begins_with("EyeSocket_"))
+
+
 static func _items_over(skel: Skeleton3D, items: Array, ax: Dictionary, ctx := {}) -> void:
 	var mm: float = ax["mm"]
 	var NA := CINCH_NA
@@ -1916,7 +1925,7 @@ static func _items_over(skel: Skeleton3D, items: Array, ax: Dictionary, ctx := {
 			var sft: bool = kd in CINCH_SOFT or (kd == "tassets" and "mail" in String(node.name).to_lower())
 			add.call(node.get_meta("sf3d_full_mesh") if node.has_meta("sf3d_full_mesh") else node.mesh, node.transform, float(node.get_meta("sf3d_layer", 0.0)), sft)
 	for node in skel.find_children("*", "MeshInstance3D", true, false):
-		if not node.has_meta("sf3d_piece") and node.mesh != null:
+		if _is_body_surface(node):
 			add.call(node.get_meta("sf3d_body_mesh") if node.has_meta("sf3d_body_mesh") else node.mesh, _relative(skel, node), -1.0, true)
 	var fl2 := _cells(NR, NA, -INF)   # (the cells between a piece's vertices: their neighbours')
 	var fly2 := _cells(NR, NA, -1.0)
@@ -2288,7 +2297,7 @@ static func _under_weights(skel: Skeleton3D, items: Array, pts: PackedVector3Arr
 	if cand.is_empty():
 		body = true
 		for node in skel.find_children("*", "MeshInstance3D", true, false):
-			if not node.has_meta("sf3d_piece") and node.mesh != null:
+			if _is_body_surface(node):
 				cand.append([node, node.get_meta("sf3d_body_mesh") if node.has_meta("sf3d_body_mesh") else node.mesh, _relative(skel, node)])
 	var grid := {}
 	var at := PackedVector3Array()
@@ -2618,7 +2627,7 @@ static func _tight(skel: Skeleton3D, ctx: Dictionary, soft: Array) -> void:
 						lo[i][j] = minf(lo[i][j], c.z)
 	var own := _cells(NR, NA, -INF)
 	for node in skel.find_children("*", "MeshInstance3D", true, false):
-		if not node.has_meta("sf3d_piece") and node.mesh != null:
+		if _is_body_surface(node):
 			bin.call(node.get_meta("sf3d_body_mesh") if node.has_meta("sf3d_body_mesh") else node.mesh, _relative(skel, node), own, [])
 	own = _grow(own)
 	var hard := _cells(NR, NA, -INF)
@@ -2785,7 +2794,7 @@ static func _cinch_press(skel: Skeleton3D, pieces: Array, ctx: Dictionary) -> Ar
 	var floor_ := _cells(NR, NA, -INF)   # (the body's outermost under them, not an arm past them)
 	for node in skel.find_children("*", "MeshInstance3D", true, false):
 		var bm := node as MeshInstance3D
-		if bm.has_meta("sf3d_piece") or bm.mesh == null:
+		if not _is_body_surface(bm):
 			continue
 		var m: Mesh = bm.get_meta("sf3d_body_mesh") if bm.has_meta("sf3d_body_mesh") else bm.mesh
 		var btr := _relative(skel, bm)
