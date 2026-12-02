@@ -111,7 +111,7 @@ TEXTS = {
     "web.kf_for_note": ("персонаж, на которого надевается вырезанное (он же «Объект» вверху)", "the character the cut piece is put on (the «Object» at the top too)"),
     "web.kf_pick_char": ("выберите персонажа", "choose a character"),
     "web.kf_s1": ("Одетая модель", "The dressed model"),
-    "web.kf_s2": ("Нож: три точки — круг режет", "The knife: three points, the disc cuts"),
+    "web.kf_s2": ("Нож: круг по трём точкам или линия точек вокруг", "The knife: a disc through three points or a line of points round it"),
     "web.kf_s3": ("Кусок: щелчком «оставить»", "The piece: kept with a click"),
     "web.kf_s4": ("Надеть на персонажа или сохранить готовой вещью", "Put on the character or kept as a finished piece"),
     "web.knife_upload": ("GLB одетой модели (Tripo, Hunyuan, TRELLIS.2, Pixal3D)", "GLB of the dressed model (Tripo, Hunyuan, TRELLIS.2, Pixal3D)"),
