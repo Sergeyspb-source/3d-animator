@@ -1,0 +1,41 @@
+{
+  "id": "2026-12-01_anim-fix-gallery-game",
+  "title_ru": "Как донести исправленную анимацию до игры и ничего не сломать по дороге?",
+  "title_en": "How to carry a fixed animation into the game without breaking anything on the way?",
+  "hook_ru": "Клипы встали в файл игры правильно, а лицо персонажа пропало: вместе со старыми анимациями ушли данные мимики.",
+  "status": "solved",
+  "date": "2026-12-01",
+  "sessions": [{"name": "Редактор правки анимаций (по заданию ветки «Правки проекта»)", "id": "local_e34b3455-30a6-47ca-b378-81932d2b8d06"}],
+  "commits": ["d474c3f", "d71fb63", "bf7c994", "d2ce83b"],
+  "tags": ["animation", "gltf", "morph-targets", "gallery", "editor", "godot"],
+  "video": {
+    "potential": 3,
+    "why_ru": "Понятная ловушка: исправили анимацию — пропало лицо; имена клипов с _loop",
+    "wow_moment_ru": "Файл похудел на треть и лицо застыло; после исправления размер растёт ровно на новые клипы",
+    "length_seconds": 80,
+    "thumbnail": {"image": "img/01_godot_gallery.jpg", "text_ru": "В игру"}
+  },
+  "numbers": [
+    {"what_ru": "Проблемы в стойке со щитом (галерея)", "before": 1, "after": 0, "unit_ru": "проблем", "better": "lower", "measured_on": "копия man_muscul", "run": "repeat", "note_ru": ""},
+    {"what_ru": "Проблемы в ударе мечом (галерея)", "before": 6, "after": 0, "unit_ru": "проблем", "better": "lower", "measured_on": "копия man_muscul", "run": "repeat", "note_ru": ""},
+    {"what_ru": "Запечённые клипы галереи против предпросмотра", "before": null, "after": 0.0, "unit_ru": "градуса", "better": "lower", "measured_on": "verify_gal.mjs", "run": "repeat", "note_ru": ""},
+    {"what_ru": "Размер файла тела после переноса", "before": 6.3, "after": 9.33, "unit_ru": "МБ", "better": "higher", "measured_on": "копия wiry.glb (исходно 9,03 МБ)", "run": "repeat", "note_ru": "6,3 МБ — первая версия, потеряла мимику"},
+    {"what_ru": "Описания мимики после переноса", "before": 0, "after": 216, "unit_ru": "из 216", "better": "higher", "measured_on": "inject_test.mjs", "run": "repeat", "note_ru": "совпадают байт в байт"}
+  ],
+  "media": [
+    {"file": "img/01_godot_gallery.jpg", "clean": "src/base_Idle_Shield_30.png", "kind": "render", "role": "result", "pair": null, "caption_ru": "Примерочная Godot: блок «Правленые: Меч и щит»"}
+  ],
+  "models": [
+    {"role": "before", "path": "work/anim_editor/bench/work/anim_gallery/man_muscul_no_segment_no_rig/blocks/sword_and_shield.glb", "label_ru": "Блок «Меч и щит» на man_muscul", "height_m": 1.0, "front_yaw_deg": 0, "quirks_ru": "скелет без тела, смотреть вместе с моделью персонажа"},
+    {"role": "after", "path": "work/anim_editor/game_test/assets/models/goblin_archers/bodies/wiry.glb", "label_ru": "Копия тела лучника из игры с правлеными клипами", "height_m": 1.0, "front_yaw_deg": 0, "quirks_ru": "имена клипов с _loop"}
+  ],
+  "beats": [
+    {"n": 1, "seconds": 12, "say_ru": "Исправленная анимация должна попасть в игру. Делаем кнопку «В игру».", "sub_ru": "В игру", "show": ["img/01_godot_gallery.jpg"]},
+    {"n": 2, "seconds": 20, "say_ru": "Клипы на месте, а лицо застыло: файл похудел на треть. Мимика хранится только теми точками, что двигаются, и чистка выкинула её.", "sub_ru": "9,0 → 6,3 МБ", "show": []},
+    {"n": 3, "seconds": 15, "say_ru": "Исправили: размер растёт ровно на новые клипы, все 216 кусочков мимики совпадают.", "sub_ru": "216 из 216", "show": []},
+    {"n": 4, "seconds": 13, "say_ru": "Игра повторяет клип, если имя кончается на «луп», поэтому новый клип берёт имя старого.", "sub_ru": "_loop", "show": []},
+    {"n": 5, "seconds": 20, "say_ru": "Теперь правится и вся галерея: в ударе мечом было шесть проблем, стало ноль.", "sub_ru": "6 → 0", "show": ["img/01_godot_gallery.jpg"]}
+  ],
+  "reproduce_in_app": ["Персонаж → Анимации → Правка → Галерея → группа → «Собрать блок» / правка → «Применить»", "Правка → «В игру»: путь к GLB тела в проекте игры", "Персонаж → Анимации → Смотреть клипы: правленые с ✎"],
+  "regenerate": ["node work/anim_editor/scripts/inject_test.mjs", "node work/anim_editor/scripts/verify_gal.mjs"]
+}
