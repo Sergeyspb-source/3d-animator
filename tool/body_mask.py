@@ -832,6 +832,20 @@ def press_under(body, pieces, depth, fade, reach=.06, deg=30, by_bone=False):
     under = [p for _k, p, _n, u in pts if u]
     if not under:
         return []
+    # the way in averaged over 1 % of the height round each point (2026-12-02: a shirt's folds turn the skin's normals every
+    # few mm - moved along each its own, the hero goblin's shirt baked into his skin crumpled into spikes over the shoulder
+    # under the cuirass's straps; a seam's split vertices at one place got two moves). Measured on his and an archer's
+    # clips (work/wear_test/torso_band/measure.py, the round cuirass): skin out 296 -> 338 and 34 -> 25 vertices, 0 holes;
+    # the straps not counted as covering 424 / 43; the middle hidden as well left 18 holes - both dropped
+    ka = KDTree(len(pts))
+    for i, (_k, p, _n, _u) in enumerate(pts):
+        ka.insert(p, i)
+    ka.balance()
+    sm = []
+    for _k, p, n, _u in pts:
+        m = sum((pts[j][2] for _q, j, _d in ka.find_range(p, .01 * _H) if pts[j][2].dot(n) > 0), Vector())
+        sm.append(m.normalized() if m.length > 1e-9 else n)
+    pts = [(k, p, sm[i], u) for i, (k, p, _n, u) in enumerate(pts)]
     kd = KDTree(len(under))
     for i, q in enumerate(under):
         kd.insert(q, i)
