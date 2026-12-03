@@ -172,7 +172,7 @@ def template(tpl_id: str, opts: dict | None = None, joints: dict | None = None) 
 PROC_CLIPS = {"quadruped": ["idle", "walk", "walk_left", "walk_right", "trot", "run", "run_left", "run_right", "jump", "attack"],
               "bird": ["idle", "walk", "run", "flap", "glide", "attack"],
               "serpent": ["idle", "walk", "run", "attack"],
-              "multileg": ["idle", "walk", "walk_left", "walk_right", "run", "run_left", "run_right", "attack", "claw_snap",
+              "multileg": ["idle", "walk", "walk_left", "walk_right", "run", "run_left", "run_right", "attack", "attack_strong", "claw_snap",
                            "claw_attack", "sting", "death"]}
 PROC_LOOPS = {"idle", "walk", "walk_left", "walk_right", "trot", "run", "run_left", "run_right", "flap", "glide"}
 # the clips that need a part: pincers, a tail's stinger (a multi-legged creature without them takes the rest)
