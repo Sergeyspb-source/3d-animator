@@ -1106,6 +1106,42 @@ async def settings_save(req: Request):
     return TA.save_settings(await req.json(), TEST_BENCH)
 
 
+# ------------------------------------------------------------------ model thumbnails for the pickers (web/thumbs.py: F3D)
+@app.get("/api/thumb")
+async def model_thumb(path: str, alt: str = ""):
+    """A GLB's thumbnail (about 256 px, rendered once, kept in work/thumbs); alt: another file of the same model to
+    render when this one cannot be (a source model for a rigged one). 404: none can be made."""
+    import thumbs as TH
+    from concurrent.futures import Future
+    p = _allowed(path)
+    alts = [_allowed(a) for a in alt.split("|") if a]
+    out = TH.request(p, alts)   # (a made one at once; else its render awaited, no thread held meanwhile)
+    if isinstance(out, Future):
+        try:
+            out = await asyncio.wait_for(asyncio.wrap_future(out), 180)
+        except Exception:  # noqa: BLE001
+            out = None
+    if not out:
+        raise HTTPException(404, "no thumbnail")
+    return FileResponse(out, media_type="image/png", headers={"Cache-Control": "no-cache"})  # revalidated (ETag): a model changed shows anew
+
+
+@app.get("/api/knife/recent")
+def knife_recent():
+    """The dressed models the knife has worked on (its work folders' prep.json), the newest first: {name, path, light}."""
+    out = []
+    d = Path(T.load_config()["work_dir"]) / "knife"
+    for meta in sorted(d.glob("*/prep.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:12]:
+        try:
+            m = json.loads(meta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        src = Path(m.get("source") or "")
+        if src.is_file():
+            out.append({"name": src.name, "path": src.as_posix(), "light": m.get("preview") or ""})
+    return out
+
+
 # ------------------------------------------------------------------ the styles' pictures (hair, beards: on their buttons)
 STYLE_THUMBS = HERE / "style_thumbs"
 

@@ -4461,6 +4461,7 @@
  "web.kf_s2": "The knife: a disc through three points or a line of points round it",
  "web.kf_s3": "The piece: kept with a click",
  "web.kf_s4": "Put on the character or kept as a finished piece",
+ "web.kf_recent": "or one used before (hover to see it larger):",
  "knife.not_figure": "«{}» does not look like a dressed full-height figure: its height is {} % of its width (a standing character's is 50 % or more). The knife takes pieces off a dressed character standing in a T or A pose, and UniRig rigs only humanoids. Choose another model.",
  "knife.rig_failed": "UniRig could not rig the dressed model: {}"
 }

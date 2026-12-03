@@ -230,3 +230,13 @@ body { overflow: hidden; font-variant-numeric: tabular-nums; background: var(--r
 .rm-item { border: 1px solid var(--seam); border-radius: 6px; padding: 8px 10px; background: var(--lift); display: flex; flex-direction: column; gap: 3px; }
 .rm-item.off { opacity: .6; }
 .rm-path { padding-left: 10px; border-left: 2px solid var(--seam); }
+
+/* model thumbnails (components/ModelThumb): a soft box while one comes, a cube when none */
+.mthumb { display: inline-grid; place-items: center; flex: none; border-radius: 4px; object-fit: contain;
+  background: color-mix(in srgb, var(--lift) 70%, var(--panel)); }
+.mthumb.none { color: var(--ash); }
+.mthumb.big { width: 256px; height: 256px; display: block; }
+.kf-thumb-row { display: flex; gap: 8px; align-items: center; }
+.kf-recent { display: flex; flex-wrap: wrap; gap: 4px; }
+.kf-recent button { padding: 2px; border: 1px solid var(--seam); border-radius: 4px; background: var(--panel); cursor: pointer; }
+.kf-recent button:hover, .kf-recent button.on { border-color: var(--mantine-color-ember-5); }

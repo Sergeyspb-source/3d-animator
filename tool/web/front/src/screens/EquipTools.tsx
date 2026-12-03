@@ -6,11 +6,12 @@ import { Button, FileButton, Group, Loader, ScrollArea, SegmentedControl, Select
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconArrowRight, IconUpload } from '@tabler/icons-react';
-import { live, onTaskFinished, post, upload, useStore } from '../api';
+import { get, live, onTaskFinished, post, upload, useStore } from '../api';
 import { plain, useT } from '../i18n';
 import { asCharacter, useCurrent, useObjects } from '../objects';
 import EditorFrame from '../components/EditorFrame';
 import { ZoomImage } from '../components/Zoom';
+import ModelThumb, { objThumb, thumbOption } from '../components/ModelThumb';
 
 export function WearPanel({ ids }: { ids: string[] }) {
   const t = useT();
@@ -46,9 +47,13 @@ function KnifePanel({ pick }: { pick: ReactNode }) {
   const [twin, setTwin] = useLocalStorage<string>({ key: 'sf3d.knife_twin', defaultValue: '' });
   const objs = useObjects();
   const twins = objs.characters.filter((c) => c.landmark);
+  const byId = (x: string) => objs.characters.find((o) => o.id === x);
+  // the dressed models the knife worked on before: picked again here, with their pictures (no file dialog)
+  const [recent, setRecent] = useState<{ name: string; path: string; light: string }[]>([]);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [n, setN] = useState(0);   // (the frame opened anew after a preparation)
+  useEffect(() => { get<typeof recent>('/api/knife/recent').then(setRecent).catch(() => setRecent([])); }, [ready]);
   const prepare = async (m: { name: string; path: string }) => {
     setReady(false); setBusy(true);
     try {
@@ -72,25 +77,35 @@ function KnifePanel({ pick }: { pick: ReactNode }) {
         <div className={'kf-card' + (model ? ' done' : '')}>
           <div className="kf-head"><span className="kf-num">1</span>{t('web.kf_what')}</div>
           <div className="kf-note">{t('web.kf_what_note')}</div>
-          <FileButton accept=".glb" onChange={async (f) => { if (!f) return; const [u] = await upload([f]); setModel(u); }}>
-            {(b) => <Button {...b} size="xs" variant={model ? 'default' : 'filled'} leftSection={<IconUpload size={14} />} maw="100%">
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{model ? model.name : t('web.knife_upload')}</span></Button>}
-          </FileButton>
+          <div className="kf-thumb-row">
+            {model && <ModelThumb path={model.path} alt={[recent.find((r) => r.path === model.path)?.light]} size={56} zoom />}
+            <FileButton accept=".glb" onChange={async (f) => { if (!f) return; const [u] = await upload([f]); setModel(u); }}>
+              {(b) => <Button {...b} size="xs" variant={model ? 'default' : 'filled'} leftSection={<IconUpload size={14} />} maw="100%" style={{ minWidth: 0 }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{model ? model.name : t('web.knife_upload')}</span></Button>}
+            </FileButton>
+          </div>
+          {recent.filter((r) => r.path !== model?.path).length > 0 && <>
+            <div className="kf-note">{t('web.kf_recent')}</div>
+            <div className="kf-recent">{recent.filter((r) => r.path !== model?.path).map((r) => (
+              <button key={r.path} type="button" title={r.name} onClick={() => setModel({ name: r.name, path: r.path })}>
+                <ModelThumb path={r.path} alt={[r.light]} size={40} zoom /></button>))}</div></>}
         </div>
         <IconArrowRight className="kf-arrow" size={18} />
         <div className="kf-card done">
           <div className="kf-head"><span className="kf-num">2</span>{t('web.kf_bones')}</div>
           <div className="kf-note">{t('web.kf_bones_note')}</div>
-          <Select size="xs" value={twin} onChange={(v) => setTwin(v || '')} allowDeselect={false} title={plain(t('web.knife_twin_tip'))}
-            aria-label={plain(t('web.knife_twin'))} comboboxProps={{ withinPortal: true }}
+          {twin && byId(twin) && <ModelThumb {...objThumb(byId(twin))} size={56} zoom />}
+          <Select size="xs" value={twin} renderOption={thumbOption(byId)} onChange={(v) => setTwin(v || '')} allowDeselect={false} title={plain(t('web.knife_twin_tip'))}
+            aria-label={plain(t('web.knife_twin'))} comboboxProps={{ withinPortal: true, width: 340 }}
             data={[{ value: '', label: plain(t('web.knife_twin_none')) }, ...twins.map((c) => ({ value: c.id, label: `${plain(t('web.knife_twin'))}: ${c.name}` }))]} />
         </div>
         <IconArrowRight className="kf-arrow" size={18} />
         <div className={'kf-card' + (id ? ' done' : '')}>
           <div className="kf-head"><span className="kf-num">3</span>{t('web.kf_for')}</div>
           <div className="kf-note">{t('web.kf_for_note')}</div>
-          <Select size="xs" value={id || null} placeholder={plain(t('web.kf_pick_char'))} onChange={(v) => v && objs.choose(v)} allowDeselect={false}
-            comboboxProps={{ withinPortal: true }} data={objs.characters.map((c) => ({ value: c.id, label: c.name }))} searchable />
+          {id && byId(id) && <ModelThumb {...objThumb(byId(id))} size={56} zoom />}
+          <Select size="xs" value={id || null} renderOption={thumbOption(byId, (o) => o.tags)} placeholder={plain(t('web.kf_pick_char'))} onChange={(v) => v && objs.choose(v)} allowDeselect={false}
+            comboboxProps={{ withinPortal: true, width: 340 }} data={objs.characters.map((c) => ({ value: c.id, label: c.name }))} searchable />
         </div>
         {busy && <Group gap={6} wrap="nowrap" className="kf-busy"><Loader size="xs" /><Text size="xs" c="dimmed">{t('web.knife_preparing')}</Text></Group>}
       </div>

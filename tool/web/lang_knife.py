@@ -112,6 +112,7 @@ TEXTS = {
                           "so what is cut moves: UniRig puts the bones in, or the same character bare is taken - more exact"),
     "web.kf_for": ("Для кого", "For whom"),
     "web.kf_for_note": ("персонаж, на которого надевается вырезанное (он же «Объект» вверху)", "the character the cut piece is put on (the «Object» at the top too)"),
+    "web.kf_recent": ("или одна из прежних (наведите — крупнее):", "or one used before (hover to see it larger):"),
     "web.kf_pick_char": ("выберите персонажа", "choose a character"),
     "web.kf_s1": ("Одетая модель", "The dressed model"),
     "web.kf_s2": ("Нож: круг по трём точкам или линия точек вокруг", "The knife: a disc through three points or a line of points round it"),

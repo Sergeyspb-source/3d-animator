@@ -5,6 +5,7 @@ import { live, useStore } from '../api';
 import { useI18n } from '../i18n';
 import { useObjects } from '../objects';
 import { SECTIONS, type Route } from '../nav';
+import ModelThumb, { objThumb, thumbOption } from './ModelThumb';
 
 // the card's memory as heat: cold iron while there is room, ember when it fills, yellow heat when nearly full
 const heatOf = (pct: number) => (pct > 85 ? '#f2c14e' : pct > 55 ? '#e0782e' : '#6f7c88');
@@ -31,6 +32,8 @@ export default function TopBar({ route, go, testBench }: { route: Route; go: (r:
     { group: t('web.characters'), items: once(objs.characters.filter(fits)).map((o) => ({ value: o.id, label: `${o.name}   ${o.tags}` })) },
     { group: t('web.creatures'), items: once(objs.creatures.filter(fits)).map((o) => ({ value: o.id, label: `${o.name}   ${o.tags}` })) },
   ].filter((g) => g.items.length);
+  const byId = (id: string) => objs.characters.find((o) => o.id === id) || objs.creatures.find((o) => o.id === id);
+  const curThumb = objThumb(objs.current ? byId(objs.current) : null);
 
   return (
     <Group h="100%" px="sm" gap="sm" wrap="nowrap" className="topbar">
@@ -40,7 +43,10 @@ export default function TopBar({ route, go, testBench }: { route: Route; go: (r:
       {kind && <Select size="xs" w={300} data={objData} value={objData.some((g) => g.items.some((x) => x.value === objs.current)) ? objs.current : null}
         onChange={(v) => objs.choose(v)} searchable
         placeholder={t('web.no_object')} aria-label={t('web.current_object')} nothingFoundMessage={t('web.nothing_found')}
-        comboboxProps={{ width: 380 }} leftSection={<Text size="xs" c="dimmed" pl={4}>{t('web.object_short')}</Text>} leftSectionWidth={64} />}
+        comboboxProps={{ width: 380 }} maxDropdownHeight={480} renderOption={thumbOption(byId, (o) => o.tags)}
+        leftSection={<Group gap={4} wrap="nowrap" pl={4}><Text size="xs" c="dimmed">{t('web.object_short')}</Text>
+          {curThumb.path && <ModelThumb path={curThumb.path} alt={curThumb.alt} size={22} zoom />}</Group>}
+        leftSectionWidth={curThumb.path ? 92 : 64} leftSectionPointerEvents="all" />}
       {kind && <Tooltip label={t('ui.refresh')}><ActionIcon variant="subtle" color="gray" onClick={objs.refresh} aria-label={t('ui.refresh')}><IconRefresh size={16} /></ActionIcon></Tooltip>}
       <Tooltip label={t('web.gpu_tip', gpu.used ?? '—', gpu.total ?? '—', gpu.util ?? '—') + (gpu.sf3d ? '. ' + t('web.sf3d_loaded') : '')}>
         <UnstyledButton className="gpu" onClick={() => go({ section: 'gpu', step: '' })}>
