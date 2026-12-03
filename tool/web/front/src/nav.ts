@@ -12,6 +12,7 @@ export const SECTIONS: Section[] = [
     { id: 'improve', key: 'web.step_improve', about: 'web.about_improve' },
     { id: 'materials', key: 'web.step_model_materials', about: 'web.about_model_materials' },
     { id: 'kit', key: 'web.step_kit', about: 'web.about_kit' },
+    { id: 'mech', key: 'web.step_mech', about: 'web.about_mech' },
     { id: 'release', key: 'web.step_release', about: 'web.about_release' },
     { id: 'batch', key: 'ui.batch_processing_2', about: 'web.about_batch' },
   ] },

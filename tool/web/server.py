@@ -737,6 +737,8 @@ import shape_api as SHA  # noqa: E402  (the character's shape by hand: /editor/s
 SHA.mount(app, tasks, _allowed, _char)
 import caves_api as CVA  # noqa: E402  («Environment → Caves»: /api/caves/*)
 CVA.mount(app, tasks, Task)
+import mech_api as MCH  # noqa: E402  (mechanisms and robots: /api/mech/*)
+MCH.mount(app, tasks, Task, _allowed, _char)
 
 
 @app.get("/editor/bones")

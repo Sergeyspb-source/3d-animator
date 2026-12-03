@@ -1,0 +1,226 @@
+{
+ "id": "2026-12-03_mechanical-robots",
+ "title_ru": "Почему робот гнулся, как резиновый, и как сделать ему настоящие шарниры?",
+ "title_en": "Why did the robot bend like rubber, and how to give it real joints?",
+ "hook_ru": "Из 57 тысяч треугольников охранника в клипах тянулось 36 тысяч; после механического скелета — 49, и все в шее.",
+ "status": "solved",
+ "date": "2026-12-03",
+ "sessions": [
+  {
+   "name": "Механизмы и роботы: жёсткий скелет и узлы",
+   "id": "local_e34b3455-30a6-47ca-b378-81932d2b8d06"
+  }
+ ],
+ "commits": [],
+ "tags": [
+  "robots",
+  "rig",
+  "mechanisms",
+  "godot",
+  "tech-world"
+ ],
+ "video": {
+  "potential": 5,
+  "why_ru": "Видно глазами: колено робота из резинового становится шарниром; поршень сам ходит с ногой; турель следит за целью",
+  "wow_moment_ru": "Разрез сам ложится в канавки брони; гидроцилиндр на колене ходит вместе с ногой",
+  "length_seconds": 100,
+  "thumbnail": {
+   "image": "img/01_guard_knee.jpg",
+   "text_ru": "РОБОТ БЕЗ РЕЗИНЫ"
+  }
+ },
+ "numbers": [
+  {
+   "what_ru": "Охранник: растянутых треугольников > 15 %",
+   "before": 36281,
+   "after": 49,
+   "unit_ru": "треугольников",
+   "better": "lower",
+   "measured_on": "10 клипов × 16 кадров",
+   "run": "once",
+   "note_ru": "остаток — гибкий поясок шеи"
+  },
+  {
+   "what_ru": "Охранник: гнущихся > 5 %",
+   "before": 49738,
+   "after": 989,
+   "unit_ru": "треугольников",
+   "better": "lower",
+   "measured_on": "10 клипов",
+   "run": "once",
+   "note_ru": ""
+  },
+  {
+   "what_ru": "Охранник: худшее растяжение",
+   "before": 13.94,
+   "after": 0.26,
+   "unit_ru": "доля длины ребра",
+   "better": "lower",
+   "measured_on": "10 клипов",
+   "run": "once",
+   "note_ru": ""
+  },
+  {
+   "what_ru": "Дрон: растянутых > 15 %",
+   "before": 33251,
+   "after": 0,
+   "unit_ru": "треугольников",
+   "better": "lower",
+   "measured_on": "9 клипов",
+   "run": "once",
+   "note_ru": ""
+  },
+  {
+   "what_ru": "Турель: растянутых > 15 %",
+   "before": 25391,
+   "after": 0,
+   "unit_ru": "треугольников",
+   "better": "lower",
+   "measured_on": "9 клипов",
+   "run": "once",
+   "note_ru": "худшее было ×31"
+  },
+  {
+   "what_ru": "Механический скелет охранника",
+   "before": null,
+   "after": 40,
+   "unit_ru": "секунд",
+   "better": "lower",
+   "measured_on": "RTX 4060 8 ГБ, 12 потоков",
+   "run": "repeat",
+   "note_ru": "с замерами до и после"
+  }
+ ],
+ "media": [
+  {
+   "file": "img/01_guard_knee.jpg",
+   "clean": null,
+   "kind": "render",
+   "role": "before_after",
+   "pair": "guard-knee",
+   "caption_ru": "Колени: кожа / механика / с поршнями, ходьба и бег (Godot)"
+  },
+  {
+   "file": "img/02_units.jpg",
+   "clean": null,
+   "kind": "render",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "15 механизмов и 3 шарнира, сид 1"
+  },
+  {
+   "file": "img/03_guard_parts.jpg",
+   "clean": null,
+   "kind": "render",
+   "role": "process",
+   "pair": null,
+   "caption_ru": "Части охранника по костям (вид сзади, сбоку, 3/4)"
+  },
+  {
+   "file": "img/04_guard_arm.jpg",
+   "clean": null,
+   "kind": "render",
+   "role": "before_after",
+   "pair": "guard-arm",
+   "caption_ru": "Удары: кожа / механика / с ядром и ротором"
+  },
+  {
+   "file": "img/05_turret.jpg",
+   "clean": null,
+   "kind": "render",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Турель: обзор, прицел вверх, выстрел"
+  },
+  {
+   "file": "img/06_turret_aim.jpg",
+   "clean": "src/turret_aim.avi",
+   "kind": "clip",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Турель следит за шаром"
+  },
+  {
+   "file": "img/07_drone.jpg",
+   "clean": "src/drone_idle.avi",
+   "kind": "render",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Дрон: зависание, полёт, вбок, падение"
+  },
+  {
+   "file": "img/08_ui_mechanical.jpg",
+   "clean": null,
+   "kind": "screenshot",
+   "role": "ui",
+   "pair": null,
+   "caption_ru": "Скелет → Механический"
+  },
+  {
+   "file": "img/09_ui_units.jpg",
+   "clean": null,
+   "kind": "screenshot",
+   "role": "ui",
+   "pair": null,
+   "caption_ru": "Модели → Механизмы: «В модель»"
+  },
+  {
+   "file": null,
+   "clean": "src/guard_walk.avi",
+   "kind": "clip",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Охранник с поршнями и ядром идёт"
+  }
+ ],
+ "models": [
+  {
+   "role": "before",
+   "path": "work/mech/bench/export/character/guard_robot/guard_robot_anim.glb",
+   "label_ru": "Охранник, кожаный скелет",
+   "height_m": 1.9,
+   "front_yaw_deg": 0,
+   "quirks_ru": "TRELLIS.2, оболочка без пазов"
+  },
+  {
+   "role": "after",
+   "path": "work/mech/bench/export/character/guard_robot/guard_robot_mech_anim.glb",
+   "label_ru": "Охранник, механический",
+   "height_m": 1.9,
+   "front_yaw_deg": 0,
+   "quirks_ru": ""
+  },
+  {
+   "role": "after",
+   "path": "work/mech/bench/export/character/guard_robot/guard_robot_mech_units.glb",
+   "label_ru": "Охранник с поршнями, ядром и ротором",
+   "height_m": 1.9,
+   "front_yaw_deg": 0,
+   "quirks_ru": ""
+  },
+  {
+   "role": "after",
+   "path": "work/mech/bench/export/character/scout_drone/scout_drone_mech_clips.glb",
+   "label_ru": "Дрон",
+   "height_m": 0.8,
+   "front_yaw_deg": 0,
+   "quirks_ru": ""
+  },
+  {
+   "role": "after",
+   "path": "work/mech/bench/export/character/sentry_turret/sentry_turret_mech_clips.glb",
+   "label_ru": "Турель",
+   "height_m": 1.6,
+   "front_yaw_deg": 0,
+   "quirks_ru": ""
+  }
+ ],
+ "beats_ru": [
+  "Робот из нейросети — одна оболочка; скелет гнёт её, как кожу",
+  "Если просто привязать жёстко — рвутся швы",
+  "Разрез по канавкам: самый дешёвый путь вокруг сустава",
+  "Петля, шар, гильза или гибкий поясок — по тому, как сустав двигается",
+  "Цифры: 36 тысяч → 49, дрон и турель — ноль",
+  "Генератор механизмов: поршень сам ходит с коленом; турель целится"
+ ]
+}

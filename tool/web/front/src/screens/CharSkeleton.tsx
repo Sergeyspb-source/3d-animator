@@ -13,8 +13,9 @@ import EditorFrame, { fieldValue } from '../components/EditorFrame';
 import Viewer3D from '../components/Viewer3D';
 import { useOverview } from './CharOverview';
 import { ZoomImage } from '../components/Zoom';
+import MechMode from '../components/MechMode';
 
-type Mode = 'auto' | 'markup' | 'pose' | 'bones';
+type Mode = 'auto' | 'markup' | 'pose' | 'bones' | 'mech';
 interface Opts { naming: string; weld: boolean; mouth: string; eyes: boolean; eye_colour: boolean; face_topo: boolean; face_smooth: number; kit: string; kits: { value: string; label: string }[] }
 
 function useCharTask(id: string | undefined, onDone: (t: TaskSummary) => void) {
@@ -91,7 +92,8 @@ export default function CharSkeleton({ bridges }: { bridges: { markup: string; p
     <Group className="equip-head" gap="md" wrap="nowrap">
       <SegmentedControl size="xs" value={mode} onChange={(m) => setMode(m as Mode)} data={[
         { value: 'markup', label: t('web.rig_markup') }, { value: 'auto', label: t('web.rig_auto') },
-        { value: 'pose', label: t('web.rig_pose'), disabled: !cur?.rigged }, { value: 'bones', label: t('web.rig_bones'), disabled: !cur?.rigged }]} />
+        { value: 'pose', label: t('web.rig_pose'), disabled: !cur?.rigged }, { value: 'bones', label: t('web.rig_bones'), disabled: !cur?.rigged },
+        { value: 'mech', label: t('web.rig_mech'), disabled: !cur?.rigged }]} />
       <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>
         {mode === 'markup' ? t(pageMode === 'pose' ? 'web.rig_markup_pose' : 'web.rig_markup_hint') : mode === 'pose' ? note || plain(t('lm.rig_pose_info')) : mode === 'bones' ? plain(t('cr.view_any_info')) : ''}
       </Text>
@@ -141,6 +143,7 @@ export default function CharSkeleton({ bridges }: { bridges: { markup: string; p
     </Group>
   );
 
+  if (mode === 'mech') return <div className="equip">{head}<MechMode id={id} /></div>;
   if (mode === 'auto') {
     const model = o?.rigged || o?.source;
     return (

@@ -12,6 +12,7 @@ import type { Route } from '../nav';
 import EditorFrame from '../components/EditorFrame';
 import Viewer3D from '../components/Viewer3D';
 import { ZoomImage } from '../components/Zoom';
+import MechMode from '../components/MechMode';
 import { askRemove, ObjectsChecklist } from '../components/RemoveModels';
 import { Height, oddHeight } from './CharOverview';
 
@@ -136,7 +137,8 @@ export function CrSkeleton({ bridge, eyes }: { bridge: [string, string]; eyes?: 
     <div className="equip">
       <Group className="equip-head" gap="sm" wrap="nowrap">
         {!eyes && <SegmentedControl size="xs" value={mode} onChange={setHow}
-          data={[{ value: 'template', label: t('ct.mode_template') }, { value: 'viewer', label: t('ct.mode_viewer') }]} />}
+          data={[{ value: 'template', label: t('ct.mode_template') }, { value: 'viewer', label: t('ct.mode_viewer') },
+            { value: 'mech', label: t('ct.mode_mech'), disabled: !o?.rigged }]} />}
         {mode === 'template' && <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>{plain(t('ct.mode_template_hint'))}</Text>}
         {mode === 'viewer' && !eyes && <>
           <Button size="compact-sm" disabled={running} onClick={() => post('/api/cr/rig', { id })}>{t('ui.make_the_skeleton_3_6_minutes_3_5_gb')}</Button>
@@ -145,9 +147,10 @@ export function CrSkeleton({ bridge, eyes }: { bridge: [string, string]; eyes?: 
         </>}
         {mode === 'viewer' && <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>{plain(t(eyes ? 'web.cr_eyes_hint' : 'cr.view_info'))}</Text>}
       </Group>
+      {mode === 'mech' && <MechMode id={id} />}
       {mode === 'template' && o && (o.tpl_pictures || []).length > 0 && (
         <div className="shots">{(o.tpl_pictures || []).map((s) => <ZoomImage key={s} src={s} url={fileUrl(s, v)} group={o.tpl_pictures} h={110} w="auto" fit="contain" />)}</div>)}
-      {mode === 'template' ? (o?.source || o?.rigged
+      {mode === 'mech' ? null : mode === 'template' ? (o?.source || o?.rigged
         ? <EditorFrame src={`/editor/creature?${q}&what=template`} fields={[TPL_BRIDGE[0]]} title={t('ct.title')}
           go={[{ id: TPL_BRIDGE[1], field: TPL_BRIDGE[0], onGo: (text) => post('/api/cr/template', { id, text }) }]} />
         : <div className="placeholder"><Text c="dimmed">{t('web.ov_no_model')}</Text></div>)
