@@ -64,7 +64,7 @@ func _physics_process(delta: float) -> void:
 					var c := get_slide_collision(i)
 					var who := c.get_collider() as Node
 					blocker += "%s at %s n=%s; " % [who.get_parent().name + "/" + who.name if who else "?", c.get_position().snapped(Vector3.ONE * 0.01), c.get_normal().snapped(Vector3.ONE * 0.01)]
-				blocker += "pos %s" % global_position.snapped(Vector3.ONE * 0.01)
+				blocker += "pos %s vel %s heading %s target %s" % [global_position.snapped(Vector3.ONE * 0.01), get_real_velocity().snapped(Vector3.ONE * 0.01), heading.snapped(Vector3.ONE * 0.01), way[min(index, way.size() - 1)].snapped(Vector3.ONE * 0.01)]
 			_mark = global_position
 			_since = 0.0
 	else:

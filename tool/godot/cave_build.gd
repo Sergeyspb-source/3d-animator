@@ -44,7 +44,26 @@ func _save_mesh(m: Mesh, name: String) -> Mesh:
 	return load(path)
 
 
+var PLANE_O := Vector3.ZERO   # the ground plane at the mouth: no probe box may reach above it (it would darken the ground)
+var PLANE_N := Vector3.UP
+
+
 func _probe(parent: Node, name: String, centre: Vector3, along: Vector3, size: Vector3) -> void:
+	var b0 := Basis()
+	var f0 := Vector3(along.x, 0, along.z)
+	if f0.length() > 0.01:
+		b0 = Basis.looking_at(f0.normalized(), Vector3.UP)
+	# how far the box reaches along the plane's normal; lowered and made shorter until it stays 0.3 m under the ground
+	for i in 8:
+		var reach := absf(PLANE_N.dot(b0.x)) * size.x * 0.5 + absf(PLANE_N.dot(b0.y)) * size.y * 0.5 + absf(PLANE_N.dot(b0.z)) * size.z * 0.5
+		var over := (centre - PLANE_O).dot(PLANE_N) + reach + 0.3
+		if over <= 0.0 or size.y <= 1.6:
+			break
+		var cut := minf(over, size.y - 1.6)
+		size.y -= cut
+		centre.y -= cut * 0.5
+	if size.y <= 1.6 and (centre - PLANE_O).dot(PLANE_N) > -1.0:
+		return   # (a passage right under the ground: left to the ambient light)
 	var p := ReflectionProbe.new()
 	p.name = name
 	p.interior = true
@@ -110,6 +129,8 @@ func _initialize() -> void:
 		body.name = "Collision"
 		var shape := CollisionShape3D.new()
 		shape.name = "Shape"
+		if cs.shape is ConcavePolygonShape3D:
+			(cs.shape as ConcavePolygonShape3D).backface_collision = true   # (a body never slips into the rock from behind)
 		ResourceSaver.save(cs.shape, DIR + "meshes/cave_col_shape.res")
 		shape.shape = load(DIR + "meshes/cave_col_shape.res")
 		var owner_body := cs.get_parent() as Node3D
@@ -124,6 +145,8 @@ func _initialize() -> void:
 	var plan = side.plan
 	var E := _v3(side.entrance.point)
 	var nrm := _v3(side.entrance.normal)
+	PLANE_O = E
+	PLANE_N = nrm
 	var k := 0
 	for t in plan.tunnels:
 		for i in range(t.points.size() - 1):

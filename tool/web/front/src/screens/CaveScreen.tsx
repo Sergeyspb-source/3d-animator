@@ -19,7 +19,7 @@ type Pt = [number, number, number];
 interface Tunnel { points: Pt[]; radius: number[] }
 interface Chamber { center: Pt; radius: number; height: number }
 interface Plan {
-  name: string; seed: number; roughness: number; size: number; detail: number; material: string; scatter: number; skirt: number;
+  name: string; seed: number; roughness: number; size: number; detail: number; material: string; scatter: number; skirt: number; ground?: string;
   tunnels: Tunnel[]; chambers: Chamber[]; entrance: { point: Pt; slope: number; facing: number | null };
 }
 interface Built { name: string; plan: Plan; glb: string | null; preview: string | null; shots: string[]; walk: any; made: string; tris: number; kind: string; folder: string; when: number }
@@ -309,7 +309,7 @@ export default function CaveScreen() {
     setRand(r);
     try {
       const x = await post<{ plan: Plan }>('/api/caves/random', r);
-      load({ ...x.plan, material: plan.material, roughness: plan.roughness, scatter: plan.scatter, skirt: plan.skirt });
+      load({ ...x.plan, ground: plan.ground, material: plan.material, roughness: plan.roughness, scatter: plan.scatter, skirt: plan.skirt });
     } catch (e) { notifications.show({ color: 'rust', message: String(e) }); }
   };
   const build = async () => {
@@ -436,6 +436,10 @@ export default function CaveScreen() {
           <Select label={t('web.cave_detail')} value={String(plan.detail)} allowDeselect={false} onChange={(v) => v && setPlan({ ...plan, detail: Number(v) })}
             data={[{ value: '0.2', label: t('web.cave_detail_fine') }, { value: '0.25', label: t('web.cave_detail_normal') }, { value: '0.35', label: t('web.cave_detail_coarse') }]} />
         </Group>
+        <Tooltip label={t('web.cave_ground_tip')} multiline w={300}>
+          <Select label={t('web.cave_ground')} value={plan.ground || 'mesh'} allowDeselect={false} onChange={(v) => v && setPlan({ ...plan, ground: v })}
+            data={[{ value: 'mesh', label: t('web.cave_ground_mesh') }, { value: 'heightmap', label: t('web.cave_ground_hm') }]} />
+        </Tooltip>
         <Select label={t('web.cave_material')} value={plan.material} searchable allowDeselect={false} data={mats} onChange={(v) => v && setPlan({ ...plan, material: v })} />
         <Button className="main-action" loading={busy || running} disabled={!plan.tunnels.length} onClick={build}>{t('web.cave_build')}</Button>
         <Text size="xs" c="dimmed">{t('web.cave_outputs')}</Text>

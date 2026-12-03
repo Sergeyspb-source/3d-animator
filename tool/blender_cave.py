@@ -395,7 +395,20 @@ for _ in range(tries):
 # ------------------------------------------------------------------ collision: cave + mouth + big rocks, lighter
 bpy.ops.object.select_all(action="DESELECT")
 parts = []
-for ob in [cave, frame] + col_extra:
+# only the cave's copy is made lighter: decimating the joined mesh turned the mouth frame's thin threshold into
+# flipped slivers a capsule fell into
+cc = cave.copy()
+cc.data = cave.data.copy()
+scene.collection.objects.link(cc)
+n = sum(len(p.vertices) - 2 for p in cc.data.polygons)
+target = max(6000, int(P["tris"]) // 3)
+if n > target:
+    bpy.context.view_layer.objects.active = cc
+    d = cc.modifiers.new("dec", "DECIMATE")
+    d.ratio = target / n
+    bpy.ops.object.modifier_apply(modifier=d.name)
+parts.append(cc)
+for ob in [frame] + col_extra:
     c = ob.copy()
     c.data = ob.data.copy()
     c.parent = None
@@ -410,12 +423,6 @@ col = bpy.context.view_layer.objects.active
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 col.name = "cave_col-colonly"
 col.data.name = "cave_col"
-n = sum(len(p.vertices) - 2 for p in col.data.polygons)
-target = max(6000, int(P["tris"]) // 3)
-if n > target:
-    d = col.modifiers.new("dec", "DECIMATE")
-    d.ratio = target / n
-    bpy.ops.object.modifier_apply(modifier=d.name)
 col.data.materials.clear()
 col_tris = sum(len(p.vertices) - 2 for p in col.data.polygons)
 

@@ -432,6 +432,14 @@ The same viewer is in «Character → Skeleton → Bones and weights (any skelet
 
 **How a cave meets the game's ground.** The game's ground is a mesh, not a heightmap, so a real hole can be cut in it. Near the mouth the ground is taken as a plane (through the mouth's floor point, tilted by the slope towards where the mouth faces); the cave is clipped by that plane, so its open end lies exactly on the ground. The outline of the opening goes into the sidecar; the game removes its ground triangles (and the collision's) that overlap the outline within `cut_depth` of the plane — `CaveGroundCut.cut_mesh()` / `cut_faces()` in `cave_ground_cut.gd` do exactly that, the same way the game's `tools/cut_home_arch.gd` removes triangles inside a zone. The hole is then ragged by whole triangles; the rock frame lies on the plane round the opening, its inner lip over the cave's edge and its skirt `skirt` metres out over the ground, half buried, so no gap shows. Where one walks in there is no rim: on flat ground a thin threshold, on a slope a rock porch flush with the cave's floor that goes down and out at 22°. Keep the ground's triangles at the mouth smaller than the skirt. A short cave stays in the world (seamless); for a long one the scene can be its own level with the mouth as the door.
 
+**Two kinds of game ground.** The centre of Home is a mesh (holes by triangles, as above). The wilds around it are a heightmap (one height per 2.5 m cell), which cannot hold a hole or an overhang either. Pick «The game's ground at the mouth → Heightmap» and the sidecar gets a `heightmap` block in the form of `home_wilds.json`'s `cut.polygon` / `cut.yards[].polygon` (`[[x, z], …]` metres, the cave's own axes):
+- `hole` (+ `hole_y`, the ground height at each point) — the opening seen from above; the cells overlapping it go;
+- `pad` — the frame's reach seen from above; heights inside are set `pad_drop` (0.15 m) under the ground plane (`plane`) and blended back over `edge` (one cell), like a levelled yard;
+- `cover` — the frame then reaches at least one cell and a bit (2.9 m) past the opening in top view, all round; on a slope the skirt is stretched along the slope so its top view still does; the porch is as wide as the cells cut beside the way in;
+- `ok: false` for a mouth steeper than 60° (a heightmap cannot hold a cliff: set it into a mesh rock face).
+
+The Godot check then builds a heightmap ground of our own at 2.5 m, levels the pad, removes whole cells and walks the capsule in.
+
 ![The two samples in Godot: into a slope and a forest sinkhole, outside, at the mouth and inside with a torch](images/en/caves_godot.jpg)
 
 ---

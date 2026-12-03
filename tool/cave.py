@@ -203,7 +203,7 @@ def normalize(plan):
     p.setdefault("name", "cave")
     p["name"] = "".join(c if c.isalnum() or c in "_-" else "_" for c in str(p["name"]))[:48] or "cave"
     for k, v in (("seed", 1), ("roughness", 0.5), ("size", 1.0), ("detail", 0.25), ("material", "home_rock"),
-                 ("skirt", 1.3), ("chunk", 16.0), ("scatter", 1.0), ("tris", 60000)):
+                 ("skirt", 1.3), ("chunk", 16.0), ("scatter", 1.0), ("tris", 60000), ("ground", "mesh"), ("cell", 2.5)):
         p.setdefault(k, v)
     p["detail"] = float(min(max(p["detail"], 0.15), 0.6))
     tunnels = []
@@ -414,15 +414,30 @@ def outline(void, lo, vox, p):
     return pts3, uv, (E, n, u, w), float(L[-1])
 
 
+def cover(p):
+    """how far (in the ground's top view) the frame must reach past the opening: the skirt; on a heightmap ground at
+    least one cell and a bit (its hole is cut by whole cells, the edge ragged by up to a cell)"""
+    s = float(p["skirt"])
+    return max(s, 1.15 * float(p["cell"])) if p.get("ground") == "heightmap" else s
+
+
 def frame_field(void_fn, loop, plane, p):
     """the rock frame round the opening: a flat ring lying on the plane (skirt out over the ground hole, half buried)
     plus boulders on it; kept out of the void except a thin lip that overlaps the cave's edge"""
     E, n, u, w = plane
     vox = min(p["detail"], 0.2)
-    skirt = float(p["skirt"])
+    skirt = cover(p)
+    # an in-plane step along the slope is shorter seen from above (by cos slope): per point of the loop the skirt is
+    # stretched so its top view still reaches «skirt» out all round
+    cen0 = loop.mean(0)
+    od = loop - cen0
+    od -= np.outer(od @ n, n)
+    od /= np.maximum(np.linalg.norm(od, axis=1, keepdims=True), 1e-6)
+    a_, b_ = od @ u, od @ w
+    stretch = np.minimum(1.0 / np.sqrt(a_ ** 2 + (b_ * float(n[1])) ** 2 + 1e-9), 2.2)
     rng = np.random.default_rng(p["seed"] + 23)
-    lo = loop.min(0) - skirt - 2.0
-    hi = loop.max(0) + skirt + 2.0
+    lo = loop.min(0) - skirt * float(stretch.max()) - 2.0
+    hi = loop.max(0) + skirt * float(stretch.max()) + 2.0
     shape = tuple(int(math.ceil(x)) + 1 for x in (hi - lo) / vox)
     g = [lo[i] + np.arange(shape[i], dtype=np.float32) * vox for i in range(3)]
     P = np.stack(np.meshgrid(*g, indexing="ij"), -1).astype(np.float32)
@@ -441,15 +456,29 @@ def frame_field(void_fn, loop, plane, p):
     dE = np.linalg.norm(loop - E, axis=1)
     walk = np.clip((dE - 0.9 * r_m) / (0.6 * r_m), 0, 1)
     walk = walk * walk * (3 - 2 * walk)
+    if p.get("ground") == "heightmap" and n[1] < 0.94:
+        # cells are cut round the whole opening: the rim stays up beside the way in, sunk only over its own width
+        side_ = np.abs((loop - E) @ (np.cross(UP, np.array(_entrance(p)[3])) / max(np.linalg.norm(np.cross(UP, np.array(_entrance(p)[3]))), 1e-6)))
+        wl = np.clip((side_ - 0.8 * r_m) / (0.4 * r_m), 0, 1)
+        walk = np.maximum(walk, wl * wl * (3 - 2 * wl))
     wz = walk[np.asarray(near) // 2].reshape(shape).astype(np.float32)
     fh = np.array(_entrance(p)[3])
     fhh = fh.astype(np.float32)
     lat = np.cross(UP, fh).astype(np.float32)
     lat /= max(np.linalg.norm(lat), 1e-6)
     halfw = 0.9 * r_m + 0.4                                 # the porch: the floor's half width and a bit
-    Rp = (skirt + 0.25) * (1 + 0.22 * nz)
+    if p.get("ground") == "heightmap":                      # ...and over the cells cut beside the way in
+        low = loop[loop[:, 1] < E[1] + 1.0]
+        if len(low):
+            halfw = max(halfw, float(np.abs((low - E) @ lat).max()) + skirt)
+    base_rp = skirt * stretch[np.asarray(near) // 2].reshape(shape).astype(np.float32) + 0.25
+    # ragged outer edge; on a heightmap never shorter than the cover (whole cells are cut up to it)
+    Rp = base_rp * ((1 + 0.15 * (nz * 0.5 + 0.5)) if p.get("ground") == "heightmap" else (1 + 0.22 * nz))
     Rn = 0.1 + (0.22 + 0.2 * rough) * wz
-    ring = (np.sqrt((d_in / Rp) ** 2 + (dn / Rn) ** 2) - 1) * Rn - (0.03 + 0.1 * wz) * nz
+    # (the threshold keeps its top low but reaches 0.3 m down: a 20 cm slab meshed into slivers a capsule fell into)
+    sink_ = 0.15 * (1 - wz)
+    Rn = Rn + sink_
+    ring = (np.sqrt((d_in / Rp) ** 2 + ((dn + sink_) / Rn) ** 2) - 1) * Rn - (0.03 + 0.1 * wz) * nz
     # boulders along the loop, pushed out a little; bigger over the top of a slope opening; none on the way in
     perim = np.sum(np.linalg.norm(np.diff(np.vstack([loop, loop[:1]]), axis=0), axis=1))
     nb = max(5, int(perim / 2.0))
@@ -600,10 +629,11 @@ def build(plan, cfg, log=print, shots=True):
             "entrance": {"kind": "sinkhole" if p["entrance"]["slope"] < 20 else "slope", **info["plane"],
                          "outline": br.get("outline") or info["outline"], "outline_2d": info["outline_2d"],
                          "perimeter": info["perimeter"], "facing": info["facing"], "inward": info["inward"],
-                         "skirt": p["skirt"], "cut_depth": round(2.5 + p["skirt"], 2),
+                         "skirt": cover(p), "cut_depth": round(2.5 + cover(p), 2),
                          "cut_rule": "remove every ground (and collision) triangle whose projection along the plane "
                                      "normal overlaps the outline polygon and that lies within cut_depth of the plane; "
                                      "the frame covers the ragged edge up to «skirt» metres out"},
+            "ground": p["ground"], "heightmap": heightmap_block(p, info),
             "lights": job["lights"], "aabb": br["aabb"], "chunks": br["chunk_names"], "tris": br["tris"],
             "col_tris": br["col_tris"], "max_floor_slope_deg": floor_slopes(p),
             "material": p["material"], "made": time.strftime("%Y-%m-%d %H:%M")}
@@ -623,23 +653,18 @@ def build(plan, cfg, log=print, shots=True):
 
 
 # ------------------------------------------------------------------ Godot: scene, sample ground, shots, walk test
-def sample_ground(side, path):
-    """a ground mesh of our own round the mouth (not the game's), written as OBJ (y up), ~0.6 m triangles:
-    slope - the ground plane by the mouth, a plateau over the cave, a meadow below (smooth clamps);
-    sinkhole - flat forest floor. Gentle noise, none within 3 m of the mouth (the real ground there is near the plane)."""
+def _ground_heights(side, X, Z):
+    """our sample ground's height (not the game's): slope - the ground plane by the mouth, a plateau over the cave, a
+    meadow below (smooth clamps); sinkhole - flat forest floor. Gentle noise, none within 3 m of the mouth (the real
+    ground there is near the plane)."""
     from scipy import ndimage
     e = side["entrance"]
     E, n = np.array(e["point"]), np.array(e["normal"])
     fh = np.array(e["facing"])
-    lo, hi = np.array(side["aabb"][0]), np.array(side["aabb"][1])
-    cx, cz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
-    R = max(hi[0] - lo[0], hi[2] - lo[2]) / 2 + 24
-    st = 0.6
-    xs = np.arange(cx - R, cx + R + st, st)
-    zs = np.arange(cz - R, cz + R + st, st)
-    X, Z = np.meshgrid(xs, zs, indexing="ij")
+    hi = np.array(side["aabb"][1])
     rng = np.random.default_rng(5)
-    nn = ndimage.zoom(rng.uniform(-1, 1, (len(xs) // 10 + 3, len(zs) // 10 + 3)), 10, order=3)[:len(xs), :len(zs)]
+    k = max(2, int(round(6.0 / max(X[1, 0] - X[0, 0], 0.1))))
+    nn = ndimage.zoom(rng.uniform(-1, 1, (X.shape[0] // k + 3, X.shape[1] // k + 3)), k, order=3)[:X.shape[0], :X.shape[1]]
     calm = np.clip((np.hypot(X - E[0], Z - E[2]) - 3.0) / 6.0, 0, 1)
 
     def smax(a, b, k):
@@ -649,11 +674,22 @@ def sample_ground(side, path):
         return (a + b - np.sqrt((a - b) ** 2 + k * k)) / 2
 
     if n[1] > 0.94:
-        Y = E[1] + nn * 0.35 * calm
-    else:
-        into = -((X - E[0]) * fh[0] + (Z - E[2]) * fh[2])
-        plane_y = E[1] + into * math.tan(math.acos(min(1.0, float(n[1]))))
-        Y = smin(smax(plane_y, E[1] - 0.3, 0.3), hi[1] + 3.5, 3.0) + nn * 0.4 * calm
+        return E[1] + nn * 0.35 * calm
+    into = -((X - E[0]) * fh[0] + (Z - E[2]) * fh[2])
+    plane_y = E[1] + into * math.tan(math.acos(min(1.0, float(n[1]))))
+    return smin(smax(plane_y, E[1] - 0.3, 0.3), hi[1] + 3.5, 3.0) + nn * 0.4 * calm
+
+
+def _grid(side, st):
+    lo, hi = np.array(side["aabb"][0]), np.array(side["aabb"][1])
+    cx, cz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
+    R = max(hi[0] - lo[0], hi[2] - lo[2]) / 2 + 24
+    xs = np.arange(cx - R, cx + R + st, st)
+    zs = np.arange(cz - R, cz + R + st, st)
+    return np.meshgrid(xs, zs, indexing="ij")
+
+
+def _write_obj(path, X, Y, Z, keep=None):
     nx, nz = X.shape
     with open(path, "w", encoding="utf-8") as f:
         for i in range(nx):
@@ -661,9 +697,99 @@ def sample_ground(side, path):
                 f.write(f"v {X[i, j]:.3f} {Y[i, j]:.3f} {Z[i, j]:.3f}" + NL)
         for i in range(nx - 1):
             for j in range(nz - 1):
+                if keep is not None and not keep[i, j]:
+                    continue
                 a_, b_, c_, d_ = i * nz + j + 1, (i + 1) * nz + j + 1, (i + 1) * nz + j + 2, i * nz + j + 2
                 f.write(f"f {a_} {d_} {c_}" + NL + f"f {a_} {c_} {b_}" + NL)
     return path
+
+
+def sample_ground(side, path):
+    """a mesh ground of our own round the mouth, ~0.6 m triangles, written as OBJ (y up); cut later in Godot by
+    CaveGroundCut like the game's mesh ground"""
+    X, Z = _grid(side, 0.6)
+    return _write_obj(path, X, _ground_heights(side, X, Z), Z)
+
+
+def sample_heightmap_ground(side, path):
+    """a heightmap ground of our own (one height per grid point, the game's wilds step), treated as the game would
+    treat it with the sidecar's «heightmap» block: heights inside «pad» levelled onto the ground plane and blended
+    over «edge» outside it, then every grid CELL that overlaps «hole» removed (the ragged hole the frame must cover)"""
+    from matplotlib.path import Path as MPath
+    hm = side["heightmap"]
+    st = float(hm["cell"])
+    X, Z = _grid(side, st)
+    Y = _ground_heights(side, X, Z)
+    pts = np.stack([X.ravel(), Z.ravel()], 1)
+    pad = MPath(np.array(hm["pad"]))
+    inside = pad.contains_points(pts).reshape(X.shape)
+    from scipy import ndimage
+    dist = ndimage.distance_transform_edt(~inside) * st
+    w = np.clip(1 - dist / float(hm["edge"]), 0, 1)
+    w = w * w * (3 - 2 * w)
+    E, n = np.array(hm["plane"]["point"]), np.array(hm["plane"]["normal"])
+    plane_y = E[1] - (n[0] * (X - E[0]) + n[2] * (Z - E[2])) / n[1]
+    Y = Y * (1 - w) + (plane_y - float(hm.get("pad_drop", 0.0))) * w
+    hole = MPath(np.array(hm["hole"]))
+    cells = np.zeros((X.shape[0] - 1, X.shape[1] - 1), bool)
+    t = np.linspace(0, 1, 6)
+    U, V = np.meshgrid(t, t, indexing="ij")
+    for i in range(cells.shape[0]):
+        x0 = X[i, 0]
+        if x0 + st < min(q[0] for q in hm["hole"]) or x0 > max(q[0] for q in hm["hole"]):
+            continue
+        for j in range(cells.shape[1]):
+            z0 = Z[0, j]
+            sp = np.stack([(x0 + U * st).ravel(), (z0 + V * st).ravel()], 1)
+            if hole.contains_points(sp).any():
+                cells[i, j] = True
+    hv = np.array(hm["hole"])
+    for q in hv:                                  # a thin part of the hole between the sample points
+        i, j = int((q[0] - X[0, 0]) // st), int((q[1] - Z[0, 0]) // st)
+        if 0 <= i < cells.shape[0] and 0 <= j < cells.shape[1]:
+            cells[i, j] = True
+    _write_obj(path, X, Y, Z, keep=~cells)
+    return int(cells.sum())
+
+
+def heightmap_block(p, info):
+    """what a HEIGHTMAP ground (the game's wilds: one height per 2.5 m cell, ADR-0003) needs, in the form of
+    home_wilds.json's cut.polygon / cut.yards[].polygon ([[x, z], ...] metres in the cave's own axes: move them by
+    the cave's placement first):
+      hole  - the opening seen from above, with the ground height at each point («hole_y»): cells overlapping it go;
+      pad   - the frame's reach seen from above: heights inside are set «pad_drop» under the ground plane, blended back
+              over «edge» metres outside (like a yard's levelled pad), so the frame lies on the ground and covers the
+              ragged hole (it reaches «cover» metres past the opening, more than one cell);
+      ok    - false on a cliff steeper than 60° (a heightmap cannot hold it: set such a mouth into a mesh rock face)."""
+    E = np.array(info["plane"]["point"])
+    n = np.array(info["plane"]["normal"])
+    u, w = np.array(info["plane"]["u"]), np.array(info["plane"]["w"])
+    loop = np.array(info["outline"])
+    c = cover(p)
+    cen = loop.mean(0)
+    od = loop - cen
+    od -= np.outer(od @ n, n)
+    od /= np.maximum(np.linalg.norm(od, axis=1, keepdims=True), 1e-6)
+    stretch = np.minimum(1.0 / np.sqrt((od @ u) ** 2 + ((od @ w) * float(n[1])) ** 2 + 1e-9), 2.2)
+    pad3 = loop + od * (stretch * c * 0.92)[:, None]
+
+    def thin(pts, step=0.75):
+        out = [pts[0]]
+        for q in pts[1:]:
+            if np.linalg.norm(q - out[-1]) >= step:
+                out.append(q)
+        return np.array(out)
+    hole = thin(loop)
+    pad = thin(pad3, 1.0)
+    r2 = lambda a: [[round(float(q[0]), 3), round(float(q[2]), 3)] for q in a]  # noqa: E731
+    return {"cell": float(p["cell"]), "edge": float(p["cell"]), "cover": round(c, 2), "pad_drop": 0.15,
+            "ok": bool(p["entrance"]["slope"] <= 60),
+            "hole": r2(hole), "hole_y": [round(float(q[1]), 3) for q in hole],
+            "pad": r2(pad), "plane": {"point": info["plane"]["point"], "normal": info["plane"]["normal"]},
+            "format": "like home_wilds.json cut.polygon / cut.yards[].polygon: [[x, z], ...] metres (the cave's own "
+                      "axes); hole_y = the ground height at each hole point; plane height y = point.y - (n.x (x - "
+                      "point.x) + n.z (z - point.z)) / n.y; the pad goes pad_drop metres under the plane (the frame "
+                      "then shows as a rock rim, not a flat plate fighting with the ground)"}
 
 
 def godot_check(cfg, out, work, name, log):
@@ -680,7 +806,11 @@ def godot_check(cfg, out, work, name, log):
         if f.is_file() and f.suffix in (".glb", ".json"):
             shutil.copy2(f, cave_dir / f.name)
     shutil.copytree(out / "material", cave_dir / "material")
-    sample_ground(side, cave_dir / "sample_ground.obj")
+    if side.get("ground") == "heightmap":
+        cut_cells = sample_heightmap_ground(side, cave_dir / "sample_ground.obj")
+        log(_t("web.cave_log_hm_cells", cut_cells, side["heightmap"]["cell"], side["heightmap"]["cover"]))
+    else:
+        sample_ground(side, cave_dir / "sample_ground.obj")
     for s in ("cave_build.gd", "cave_ground_cut.gd", "cave_check.gd", "cave_walker.gd"):
         shutil.copy2(ROOT / "godot" / s, proj / s)
     shots = out / "shots"

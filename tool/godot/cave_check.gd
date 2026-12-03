@@ -150,7 +150,9 @@ func _initialize() -> void:
 	# the sample ground, cut by the outline; its collision from the cut faces
 	var gmesh := _obj(dir + "sample_ground.obj")
 	var before := gmesh.get_faces().size() / 3
-	var cut: Dictionary = Cut.cut_mesh(gmesh, Transform3D(), side, cave.global_transform)
+	# a heightmap ground comes already holed by whole cells (cave.py did what the game's heightmap would do)
+	var hm: bool = side.get("ground", "mesh") == "heightmap"
+	var cut: Dictionary = {"mesh": gmesh, "removed": 0} if hm else Cut.cut_mesh(gmesh, Transform3D(), side, cave.global_transform)
 	var ground := MeshInstance3D.new()
 	ground.mesh = cut.mesh
 	ground.material_override = _ground_material(forest)
@@ -158,7 +160,7 @@ func _initialize() -> void:
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var cps := ConcavePolygonShape3D.new()
-	cps.set_faces(Cut.cut_faces(gmesh.get_faces(), Transform3D(), side, cave.global_transform))
+	cps.set_faces(gmesh.get_faces() if hm else Cut.cut_faces(gmesh.get_faces(), Transform3D(), side, cave.global_transform))
 	shape.shape = cps
 	body.add_child(shape)
 	world.add_child(body)

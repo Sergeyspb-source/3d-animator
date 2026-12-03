@@ -1081,6 +1081,13 @@ TEXTS = {
     "web.cave_rand_next": ("Ещё вариант", "Another one"),
     "web.cave_rand_note": ("План появляется в редакторе: его можно поправить руками или сразу собрать. Тот же вариант с теми же настройками даёт тот же план.",
                            "The plan shows in the editor: adjust it by hand or build it as it is. The same variant with the same settings gives the same plan."),
+    "web.cave_log_hm_cells": ("Пробная земля — карта высот: убрано клеток {0} (по {1} м), рамка перекрывает край на {2} м",
+                              "Sample ground is a heightmap: {0} cells removed ({1} m each), the frame covers the edge by {2} m"),
+    "web.cave_ground": ("Земля игры у входа", "The game's ground at the mouth"),
+    "web.cave_ground_mesh": ("Сетка (центр карты)", "Mesh (the map's centre)"),
+    "web.cave_ground_hm": ("Карта высот (дикие земли)", "Heightmap (the wilds)"),
+    "web.cave_ground_tip": ("Сетка: дыра вырезается по треугольникам, рамка 1,3 м. Карта высот: дыра по клеткам 2,5 м, площадка у входа выравнивается под склон, рамка перекрывает клетку (около 3 м).",
+                            "Mesh: the hole is cut by triangles, a 1.3 m frame. Heightmap: the hole by 2.5 m cells, a pad at the mouth levelled to the slope, the frame covers a cell (about 3 m)."),
     "web.cave_outputs": ("В папке: GLB, сцена .tscn с коллизией, тьмой внутри и метками света, .cave.json с контуром проёма для выреза земли, скрипт выреза cave_ground_cut.gd",
                          "In the folder: the GLB, a .tscn scene with collision, darkness inside and light marks, .cave.json with the opening's outline for cutting the ground, the cut script cave_ground_cut.gd"),
 }
