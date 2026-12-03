@@ -43,7 +43,7 @@ export default function TopBar({ route, go, testBench }: { route: Route; go: (r:
       {kind && <Select size="xs" w={300} data={objData} value={objData.some((g) => g.items.some((x) => x.value === objs.current)) ? objs.current : null}
         onChange={(v) => objs.choose(v)} searchable
         placeholder={t('web.no_object')} aria-label={t('web.current_object')} nothingFoundMessage={t('web.nothing_found')}
-        comboboxProps={{ width: 380 }} maxDropdownHeight={480} renderOption={thumbOption(byId, (o) => o.tags)}
+        comboboxProps={{ width: 420 }} maxDropdownHeight={520} renderOption={thumbOption(byId, (o) => o.tags)}
         leftSection={<Group gap={4} wrap="nowrap" pl={4}><Text size="xs" c="dimmed">{t('web.object_short')}</Text>
           {curThumb.path && <ModelThumb path={curThumb.path} alt={curThumb.alt} size={22} zoom />}</Group>}
         leftSectionWidth={curThumb.path ? 92 : 64} leftSectionPointerEvents="all" />}

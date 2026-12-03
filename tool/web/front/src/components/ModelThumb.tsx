@@ -98,22 +98,23 @@ export default function ModelThumb({ path, alt, size = 40, zoom = false }: { pat
   if (!zoom) return pic;
   // (the card stays in the tree while there is no picture yet - disabled - so the box is the same element when it comes)
   return (
-    <HoverCard openDelay={250} closeDelay={60} position="right-start" withinPortal shadow="md" disabled={state !== 'ready'}>
+    <HoverCard openDelay={250} closeDelay={60} position="right-start" withinPortal zIndex={1000} shadow="md" disabled={state !== 'ready'}>
       <HoverCard.Target>{pic}</HoverCard.Target>
       <HoverCard.Dropdown p={4}><img className="mthumb big" src={src} alt="" /></HoverCard.Dropdown>
     </HoverCard>
   );
 }
 
-// a Select's option with the model's thumbnail and its name (and a note under it)
+// a Select's option with the model's thumbnail (64 px: the figures are tall and thin; larger on hover) and its name
+// (and a note under it); the name is cut, never the list scrolled sideways
 export const thumbOption = (find: (id: string) => SceneObject | undefined, note?: (o: SceneObject) => ReactNode) =>
   ({ option }: { option: { value: string; label: string } }) => {
     const o = find(option.value);
     const th = objThumb(o);
     return (
-      <Group gap={8} wrap="nowrap">
-        <ModelThumb path={th.path} alt={th.alt} size={36} />
-        <div style={{ minWidth: 0 }}>
+      <Group gap={10} wrap="nowrap" w="100%">
+        <ModelThumb path={th.path} alt={th.alt} size={64} zoom />
+        <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
           <Text size="sm" truncate>{o ? o.name : option.label}</Text>
           {o && note && <Text size="xs" c="dimmed" truncate>{note(o)}</Text>}
         </div>

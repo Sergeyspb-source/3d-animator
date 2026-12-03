@@ -96,7 +96,7 @@ function KnifePanel({ pick }: { pick: ReactNode }) {
           <div className="kf-note">{t('web.kf_bones_note')}</div>
           {twin && byId(twin) && <ModelThumb {...objThumb(byId(twin))} size={56} zoom />}
           <Select size="xs" value={twin} renderOption={thumbOption(byId)} onChange={(v) => setTwin(v || '')} allowDeselect={false} title={plain(t('web.knife_twin_tip'))}
-            aria-label={plain(t('web.knife_twin'))} comboboxProps={{ withinPortal: true, width: 340 }}
+            aria-label={plain(t('web.knife_twin'))} comboboxProps={{ withinPortal: true, width: 400 }} maxDropdownHeight={520}
             data={[{ value: '', label: plain(t('web.knife_twin_none')) }, ...twins.map((c) => ({ value: c.id, label: `${plain(t('web.knife_twin'))}: ${c.name}` }))]} />
         </div>
         <IconArrowRight className="kf-arrow" size={18} />
@@ -105,7 +105,7 @@ function KnifePanel({ pick }: { pick: ReactNode }) {
           <div className="kf-note">{t('web.kf_for_note')}</div>
           {id && byId(id) && <ModelThumb {...objThumb(byId(id))} size={56} zoom />}
           <Select size="xs" value={id || null} renderOption={thumbOption(byId, (o) => o.tags)} placeholder={plain(t('web.kf_pick_char'))} onChange={(v) => v && objs.choose(v)} allowDeselect={false}
-            comboboxProps={{ withinPortal: true, width: 340 }} data={objs.characters.map((c) => ({ value: c.id, label: c.name }))} searchable />
+            comboboxProps={{ withinPortal: true, width: 400 }} maxDropdownHeight={520} data={objs.characters.map((c) => ({ value: c.id, label: c.name }))} searchable />
         </div>
         {busy && <Group gap={6} wrap="nowrap" className="kf-busy"><Loader size="xs" /><Text size="xs" c="dimmed">{t('web.knife_preparing')}</Text></Group>}
       </div>
