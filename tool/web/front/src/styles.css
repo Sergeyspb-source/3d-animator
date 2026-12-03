@@ -235,6 +235,9 @@ body { overflow: hidden; font-variant-numeric: tabular-nums; background: var(--r
 .mthumb { display: inline-grid; place-items: center; flex: none; border-radius: 4px; object-fit: contain;
   background: color-mix(in srgb, var(--lift) 70%, var(--panel)); }
 .mthumb.none { color: var(--ash); }
+.mthumb > img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.mthumb.wait { animation: mthumb-wait 1.4s ease-in-out infinite; }
+@keyframes mthumb-wait { 50% { opacity: .55; } }
 .mthumb.big { width: 256px; height: 256px; display: block; }
 .kf-thumb-row { display: flex; gap: 8px; align-items: center; }
 .kf-recent { display: flex; flex-wrap: wrap; gap: 4px; }

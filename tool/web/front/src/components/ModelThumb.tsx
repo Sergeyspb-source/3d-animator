@@ -1,7 +1,12 @@
 // A model's thumbnail where a model is chosen (the top «Object», the knife's cards, lists): /api/thumb renders it once
-// (F3D, kept in work/thumbs) - a box with a soft background while it comes, a cube when none can be made; larger on
-// hover (zoom). objThumb: the file of a character to show (its source model, the rigged one as the fallback).
-import { useEffect, useState, type ReactNode } from 'react';
+// (F3D, kept in work/thumbs) - a soft box while it is rendered, a cube when none can be made; larger on hover (zoom).
+// objThumb: the file of a character to show (its source model, the rigged one as the fallback).
+//
+// How they come: one record per picture for the whole page (every copy of it - the top field, a card, a list's line -
+// shows it the moment one of them has it). Asked for only while a copy is on screen (a closed list's lines, kept in
+// the page hidden, ask for nothing). The server answers at once - the picture, 404 (none), or 202 (being rendered:
+// asked again a little later) - so no request waits on a render and the browser's few connections stay free.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Group, HoverCard, Text } from '@mantine/core';
 import { IconCube } from '@tabler/icons-react';
 import type { SceneObject } from '../api';
@@ -11,48 +16,91 @@ export const thumbUrl = (path: string, alt?: (string | null | undefined)[]) =>
 
 export const objThumb = (o?: SceneObject | null) => (o ? { path: o.source || o.rigged || '', alt: [o.rigged] } : { path: '', alt: [] });
 
-// at most two thumbnails asked for at a time: a browser keeps 6 connections to the server, and a list of 30 models
-// asking at once would hold them all while the renders run - the app's own requests (state, saves) would wait
-const MAX = 2;
-let busy = 0;
-const waiting: (() => void)[] = [];
-const take = (go: () => void) => { if (busy < MAX) { busy++; go(); } else waiting.push(go); };
-const give = () => { const next = waiting.shift(); if (next) next(); else busy = Math.max(0, busy - 1); };
-const loaded = new Set<string>(); // shown once: in the browser's cache, no turn needed
+type State = 'wait' | 'ready' | 'fail';
+type Rec = { state: State; src: string; at: number; asking: boolean; tries: number; seen: number; subs: Set<() => void> };
+const recs = new Map<string, Rec>();
+const FRESH = 60_000; // a picture older than this is checked again when a copy of it comes on screen (a model remade)
 
-// -> [the url once it is this picture's turn (null till then), let go: the turn handed on - once, on load, error or unmount]
-function useQueued(url: string): [string | null, () => void] {
-  const [src, setSrc] = useState<string | null>(url && loaded.has(url) ? url : null);
-  const [release, setRelease] = useState<() => void>(() => () => {});
+const rec = (url: string) => {
+  let r = recs.get(url);
+  if (!r) { r = { state: 'wait', src: '', at: 0, asking: false, tries: 0, seen: 0, subs: new Set() }; recs.set(url, r); }
+  return r;
+};
+const tell = (r: Rec) => r.subs.forEach((f) => f());
+
+async function ask(url: string) {
+  const r = rec(url);
+  if (r.asking) return;
+  r.asking = true;
+  let again = 0;
+  const stop = new AbortController();
+  const timer = window.setTimeout(() => stop.abort(), 15_000); // a request never hangs on
+  try {
+    const res = await fetch(`${url}&wait=0`, { cache: 'no-cache', signal: stop.signal });
+    if (res.status === 202) { await res.text().catch(() => ''); again = Math.min(800 + r.tries * 400, 3000); r.tries++; } // (read: the connection is kept)
+    else if (res.ok) {
+      const blob = await res.blob();
+      if (r.src) URL.revokeObjectURL(r.src);
+      Object.assign(r, { state: 'ready', src: URL.createObjectURL(blob), at: Date.now(), tries: 0 });
+    } else if (res.status === 404) Object.assign(r, { state: 'fail', at: Date.now() });
+    else throw new Error(String(res.status));
+  } catch {
+    r.tries++;
+    if (r.tries < 6) again = 3000; else if (r.state !== 'ready') r.state = 'fail';
+  } finally {
+    window.clearTimeout(timer);
+    r.asking = false;
+  }
+  tell(r);
+  // asked again only while some copy is still on screen; one coming on screen later asks anew
+  if (again && r.seen > 0) window.setTimeout(() => { if (r.seen > 0) ask(url); }, again);
+}
+
+// the picture of a url for a box: asked for while the box is on screen
+function useThumb(url: string) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [, redraw] = useState(0);
   useEffect(() => {
-    if (!url || loaded.has(url)) { setSrc(url || null); setRelease(() => () => {}); return; }
-    let live = true, held = false;
-    const free = () => { if (held) { held = false; give(); } };
-    const go = () => { if (!live) { give(); return; } held = true; setSrc(url); };
-    setSrc(null);
-    setRelease(() => free);
-    take(go);
-    return () => { live = false; const i = waiting.indexOf(go); if (i >= 0) waiting.splice(i, 1); free(); };
+    if (!url) return;
+    const r = rec(url);
+    const sub = () => redraw((n) => n + 1);
+    r.subs.add(sub);
+    sub();
+    let on = false;
+    const el = box.current;
+    const io = el && 'IntersectionObserver' in window
+      ? new IntersectionObserver(([e]) => {
+        const now = e.isIntersecting;
+        if (now === on) return;
+        on = now;
+        r.seen += now ? 1 : -1;
+        if (now && (r.state === 'wait' || Date.now() - r.at > FRESH)) ask(url);
+      }, { rootMargin: '80px' })
+      : null;
+    if (io && el) io.observe(el);
+    else { on = true; r.seen++; ask(url); }
+    return () => { io?.disconnect(); if (on) r.seen--; r.subs.delete(sub); };
   }, [url]);
-  return [src, release];
+  const r = url ? recs.get(url) : undefined;
+  return { box, state: (r?.state ?? 'wait') as State, src: r?.src ?? '' };
 }
 
 export default function ModelThumb({ path, alt, size = 40, zoom = false }: { path?: string | null; alt?: (string | null | undefined)[]; size?: number; zoom?: boolean }) {
-  const [bad, setBad] = useState(false);
   const url = path ? thumbUrl(path, alt) : '';
-  const [src, release] = useQueued(bad ? '' : url);
-  const box = { width: size, height: size };
-  if (!path || bad) return <span className="mthumb none" style={box}><IconCube size={Math.round(size * 0.45)} /></span>;
-  // the turn is given back when the picture comes (or fails); until then a soft empty box
-  const done = (ok: boolean) => { if (ok) loaded.add(url); release(); if (!ok) setBad(true); };
-  const img = src
-    ? <img className="mthumb" src={src} style={box} alt="" onLoad={() => done(true)} onError={() => done(false)} draggable={false} />
-    : <span className="mthumb" style={box} />;
-  if (!zoom) return img;
+  const { box, state, src } = useThumb(url);
+  const dims = { width: size, height: size };
+  const none = !path || state === 'fail';
+  const pic = (
+    <span ref={box} className={`mthumb${none ? ' none' : ''}${state === 'wait' && !none ? ' wait' : ''}`} style={dims}>
+      {none ? <IconCube size={Math.round(size * 0.45)} /> : state === 'ready' && <img src={src} alt="" draggable={false} />}
+    </span>
+  );
+  if (!zoom) return pic;
+  // (the card stays in the tree while there is no picture yet - disabled - so the box is the same element when it comes)
   return (
-    <HoverCard openDelay={250} closeDelay={60} position="right-start" withinPortal shadow="md">
-      <HoverCard.Target>{img}</HoverCard.Target>
-      <HoverCard.Dropdown p={4}><img className="mthumb big" src={url} alt="" /></HoverCard.Dropdown>
+    <HoverCard openDelay={250} closeDelay={60} position="right-start" withinPortal shadow="md" disabled={state !== 'ready'}>
+      <HoverCard.Target>{pic}</HoverCard.Target>
+      <HoverCard.Dropdown p={4}><img className="mthumb big" src={src} alt="" /></HoverCard.Dropdown>
     </HoverCard>
   );
 }

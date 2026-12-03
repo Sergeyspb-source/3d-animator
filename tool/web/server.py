@@ -1108,14 +1108,19 @@ async def settings_save(req: Request):
 
 # ------------------------------------------------------------------ model thumbnails for the pickers (web/thumbs.py: F3D)
 @app.get("/api/thumb")
-async def model_thumb(path: str, alt: str = ""):
+async def model_thumb(path: str, alt: str = "", wait: float = 180):
     """A GLB's thumbnail (about 256 px, rendered once, kept in work/thumbs); alt: another file of the same model to
-    render when this one cannot be (a source model for a rigged one). 404: none can be made."""
+    render when this one cannot be (a source model for a rigged one). 404: none can be made. wait=0 (the web UI):
+    never held - 202 while it is being rendered (asked again a moment later), so a list of models asking holds none
+    of the browser's few connections."""
     import thumbs as TH
     from concurrent.futures import Future
+    from fastapi.responses import Response
     p = _allowed(path)
     alts = [_allowed(a) for a in alt.split("|") if a]
     out = TH.request(p, alts)   # (a made one at once; else its render awaited, no thread held meanwhile)
+    if isinstance(out, Future) and wait <= 0:
+        return Response(status_code=202, headers={"Cache-Control": "no-store"})
     if isinstance(out, Future):
         try:
             out = await asyncio.wait_for(asyncio.wrap_future(out), 180)
