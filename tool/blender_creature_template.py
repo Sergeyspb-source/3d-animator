@@ -4,7 +4,8 @@
     blender -b -P blender_creature_template.py -- job.json
 
 job.json: {"src": the model (GLB; a skeleton it has is dropped), "out": GLB (<name>_auto.glb: named, without a jaw),
-"template": "quadruped" | "bird" | "serpent", "joints": {id: [x, y, z]} (glTF, after the yaw turn), "yaw": degrees
+"template": "quadruped" | "bird" | "serpent" | "multileg", "opts": a multi-legged one's (pairs, claws, tail, wings,
+antennae; else read off its joints), "joints": {id: [x, y, z]} (glTF, after the yaw turn), "yaw": degrees
 (the model turned about the up axis to look along +Z), "preview": png path prefix (renders with the bones), "smooth": n}.
 The bones run from joint to joint (creature_templates.build_list); a chain's bones are connected; the legs' and the
 wings' local Z points forward (they bend about X), the body's up. Heat weights on a welded copy (blender_heat.proxy_heat:
@@ -26,6 +27,7 @@ import creature_templates as CT  # noqa: E402
 job = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text(encoding="utf-8"))
 TPL = job["template"]
 J = job["joints"]
+OPTS = job.get("opts")
 bl = lambda p: Vector((p[0], -p[2], p[1]))  # noqa: E731  glTF (x, y, z) -> Blender (x, -z, y)
 
 # ---------------------------------------------------------------- the model, clean and turned
@@ -65,8 +67,8 @@ bpy.ops.object.select_all(action="DESELECT")
 bpy.context.view_layer.objects.active = rig
 rig.select_set(True)
 bpy.ops.object.mode_set(mode="EDIT")
-plan = CT.build_list(TPL, J)
-roll = CT.TEMPLATES[TPL].get("roll", {})
+plan = CT.build_list(TPL, J, OPTS)
+roll = CT.template(TPL, OPTS, J).get("roll", {})
 eb = {}
 for name, h, t, _p in plan:
     b = arm_data.edit_bones.new(name)
@@ -90,7 +92,7 @@ bpy.ops.object.mode_set(mode="OBJECT")
 
 # ---------------------------------------------------------------- skin
 rep = blender_heat.proxy_heat(meshes, rig, smooth=int(job.get("smooth", 6)), size="max" if TPL == "serpent" else "height")
-LIMB = re.compile(r"^(leg_[A-Z]{2}|leg_[LR]\d+|wingx?_[LR])_")
+LIMB = re.compile(r"^(leg_[A-Z]{2}|leg_[LR]\d+|wingx?_[LR]|claw_[LR]|antenna_[LR])_")
 
 
 def limb_of(bone):
@@ -295,6 +297,104 @@ def loose_pieces():
 
 
 rep["loose_vertices"] = loose_pieces()
+
+
+def _seg(p, a, c):
+    ab = c - a
+    t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-12)))
+    return (p - (a + ab * t)).length
+
+
+def thin_limbs():
+    """a multi-legged creature's thin legs lead no body away from their roots: a leg's skin past its coxa nearer its
+    own bones than the body's (by half) takes the body's share onto the leg's nearest bone (heat gave a spider's hind
+    leg, passing under the abdomen, a share of it: the leg pulled the abdomen's skin with it)"""
+    seg = {b.name: (rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local) for b in arm_data.bones}
+    body = [n for n in seg if not limb_of(n)]
+    chains = {}
+    for n in seg:
+        k = limb_of(n)
+        if k:
+            chains.setdefault(k, []).append(n)
+    moved = 0
+    for o in meshes:
+        mw = o.matrix_world
+        gn = {g.index: g.name for g in o.vertex_groups}
+        for v in o.data.vertices:
+            per = {}
+            for g in v.groups:
+                k = limb_of(gn[g.group])
+                if k:
+                    per[k] = per.get(k, 0.0) + g.weight
+            if not per:
+                continue
+            k = max(per, key=per.get)
+            if per[k] < 0.5:
+                continue
+            pos = mw @ v.co
+            own = sorted(chains[k], key=lambda n: int(n.split("_")[-1]))
+            d_leg = min(_seg(pos, *seg[n]) for n in own[1:] or own)
+            d_body = min(_seg(pos, *seg[n]) for n in body)
+            if d_leg > 0.5 * d_body:
+                continue
+            near = min(own, key=lambda n: _seg(pos, *seg[n]))
+            extra = 0.0
+            for g in list(v.groups):
+                if not limb_of(gn[g.group]):
+                    extra += g.weight
+                    o.vertex_groups[g.group].remove([v.index])
+            if extra > 1e-6:
+                vg = o.vertex_groups.get(near) or o.vertex_groups.new(name=near)
+                old = next((g.weight for g in v.groups if g.group == vg.index), 0.0)
+                vg.add([v.index], old + extra, "REPLACE")
+                moved += 1
+    return moved
+
+
+def claw_fingers():
+    """a pincer's movable finger moves alone: past the finger's hinge, the skin nearer the movable finger than the
+    fixed one (the hand's end) is the finger's whole, nearer the fixed one the hand's whole, a short blend between;
+    the hand before the hinge has none of the finger (heat bled across the gap between the fingers)"""
+    moved = 0
+    for s in "LR":
+        hand, fin = f"claw_{s}_3", f"claw_{s}_4"
+        if hand not in arm_data.bones or fin not in arm_data.bones:
+            continue
+        bh, bf = arm_data.bones[hand], arm_data.bones[fin]
+        W_ = rig.matrix_world
+        wrist, tip = W_ @ bh.head_local, W_ @ bh.tail_local
+        hinge, pinch = W_ @ bf.head_local, W_ @ bf.tail_local
+        axis = (tip - wrist).normalized()
+        for o in meshes:
+            mw = o.matrix_world
+            gh, gf = o.vertex_groups.get(hand), o.vertex_groups.get(fin)
+            if gh is None and gf is None:
+                continue
+            gh = gh or o.vertex_groups.new(name=hand)
+            gf = gf or o.vertex_groups.new(name=fin)
+            for v in o.data.vertices:
+                wh = next((g.weight for g in v.groups if g.group == gh.index), 0.0)
+                wf = next((g.weight for g in v.groups if g.group == gf.index), 0.0)
+                tot = wh + wf
+                if tot < 0.3:
+                    continue
+                pos = mw @ v.co
+                if (pos - hinge).dot(axis) < 0:
+                    share = 0.0
+                else:
+                    df, dx = _seg(pos, hinge, pinch), _seg(pos, hinge, tip)
+                    r = df / max(dx, 1e-9)
+                    t = min(1.0, max(0.0, (1.25 - r) / 0.5))   # (r 0.75 and below: the finger's; 1.25 and up: the hand's)
+                    share = t * t * (3 - 2 * t)
+                gf.add([v.index], tot * share, "REPLACE")
+                gh.add([v.index], tot * (1 - share), "REPLACE")
+                moved += 1
+    return moved
+
+
+if TPL == "multileg":
+    rep["thin_limbs"] = thin_limbs()
+    rep["claw_vertices"] = claw_fingers()
 for o in meshes:
     mod = o.modifiers.new("Armature", "ARMATURE")
     mod.object = rig
@@ -323,7 +423,9 @@ bpy.ops.export_scene.gltf(filepath=str(job["out"]), export_format="GLB", use_sel
 # ---------------------------------------------------------------- previews: the model, its bones over it
 if job.get("preview"):
     import numpy as np
-    COL = {"leg_F": (0.18, 0.44, 0.88), "leg_B": (0.13, 0.64, 0.32), "wing": (0.31, 0.64, 0.84), "tail": (0.61, 0.31, 0.84),
+    COL = {"leg_F": (0.18, 0.44, 0.88), "leg_B": (0.13, 0.64, 0.32), "leg_L": (0.18, 0.44, 0.88), "leg_R": (0.13, 0.64, 0.32),
+           "claw": (0.88, 0.7, 0.13), "mandible": (0.85, 0.23, 0.18), "antenna": (0.85, 0.23, 0.18),
+           "wing": (0.31, 0.64, 0.84), "tail": (0.61, 0.31, 0.84),
            "head": (0.85, 0.23, 0.18), "neck": (0.94, 0.5, 0.18), "": (0.89, 0.61, 0.13)}
     corners = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
     lo = Vector([min(p[i] for p in corners) for i in range(3)])

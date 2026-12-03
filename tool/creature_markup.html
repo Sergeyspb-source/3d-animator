@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ct.title}}</title>
 <style>
-  /* Embedded in the SF3D app: a creature's skeleton template (a quadruped, a bird, a serpent) placed on its model -
+  /* Embedded in the SF3D app: a creature's skeleton template (a quadruped, a bird, a serpent, a multi-legged one -
+     its pairs of legs, pincers, tail, wings, antennae as options) placed on its model -
      the joints dragged in the view's plane, the middle ones kept on the middle plane, the left side mirrored to the
      right; the requests (a new guess, the build) go to the app through its hidden field. The skeleton viewer's look. */
   :root { --bg:#ece8e1; --panel:#f6f3ee; --stage:#cfc8bc; --fg:#231d17; --muted:#6b6258; --line:#d0c9bd; --accent:#a8451d;
@@ -82,6 +83,17 @@
       <div class="grp" id="title"></div>
       <div class="small" id="about"></div>
     </div>
+    <div class="box" id="mlbox" hidden>
+      <div class="grp">{{ct.ml_opts}}</div>
+      <div class="row"><label class="chk">{{ct.ml_pairs}} <input type="number" id="ml_pairs" min="2" max="20" step="1" style="width:4.5em"></label></div>
+      <div class="row" style="margin-top:4px">
+        <label class="chk"><input type="checkbox" id="ml_claws"> {{ct.ml_claws}}</label>
+        <label class="chk"><input type="checkbox" id="ml_tail"> {{ct.ml_tail}}</label>
+        <label class="chk"><input type="checkbox" id="ml_wings"> {{ct.ml_wings}}</label>
+        <label class="chk"><input type="checkbox" id="ml_antennae"> {{ct.ml_antennae}}</label>
+      </div>
+      <div class="row" style="margin-top:6px"><button id="ml_apply" title="{{ct.ml_apply_tip}}">{{ct.ml_apply}}</button></div>
+    </div>
     <div class="box">
       <div class="grp">{{ct.joints}}</div>
       <div class="small">{{ct.joints_hint}}</div>
@@ -120,16 +132,33 @@ const NAMES = {
   hock: '{{js:ct.j_hock}}', hpaw: '{{js:ct.j_hpaw}}', htoe: '{{js:ct.j_htoe}}', ankle: '{{js:ct.j_ankle}}', foot: '{{js:ct.j_foot}}',
   toe: '{{js:ct.j_toe}}', wshoulder: '{{js:ct.j_wshoulder}}', welbow: '{{js:ct.j_welbow}}', wwrist: '{{js:ct.j_wwrist}}',
   wtip: '{{js:ct.j_wtip}}', body: '{{js:ct.j_body}}',
+  // a multi-legged creature's
+  face: '{{js:ct.j_face}}', trunk: '{{js:ct.j_trunk}}', waist: '{{js:ct.j_waist}}', abd: '{{js:ct.j_abd}}', abd_end: '{{js:ct.j_abd_end}}',
+  coxa: '{{js:ct.j_coxa}}', femur: '{{js:ct.j_femur}}', mand: '{{js:ct.j_mand}}', mtip: '{{js:ct.j_mtip}}', palp: '{{js:ct.j_palp}}',
+  pelbow: '{{js:ct.j_pelbow}}', pwrist: '{{js:ct.j_pwrist}}', claw: '{{js:ct.j_claw}}', hinge: '{{js:ct.j_hinge}}',
+  pinch: '{{js:ct.j_pinch}}', ant: '{{js:ct.j_ant}}', amid: '{{js:ct.j_amid}}', atip: '{{js:ct.j_atip}}', wbase: '{{js:ct.j_wbase}}',
+  wmid: '{{js:ct.j_wmid}}', sting: '{{js:ct.j_sting}}',
+  // a drone's, a turret's (mechanisms: mech_templates.py)
+  ground: '{{js:ct.j_ground}}', top: '{{js:ct.j_top}}', lens: '{{js:ct.j_lens}}', lens_end: '{{js:ct.j_lens_end}}', arm: '{{js:ct.j_arm}}',
+  rotor: '{{js:ct.j_rotor}}', rotor_up: '{{js:ct.j_rotor_up}}', rim: '{{js:ct.j_rim}}', ring: '{{js:ct.j_ring}}', ring_top: '{{js:ct.j_ring_top}}',
+  yaw: '{{js:ct.j_yaw}}', turret: '{{js:ct.j_turret}}', pivot: '{{js:ct.j_pivot}}', muzzle: '{{js:ct.j_muzzle}}',
 };
 const SIDE = { L: '{{js:ct.left}}', R: '{{js:ct.right}}' };
 function nameOf(id) {
   if (id === 'tail_end') return NAMES.tail_end;
+  if (id === 'abd_end') return NAMES.abd_end;
+  if (id === 'lens_end' || id === 'rotor_up' || id === 'ring_top') return NAMES[id];
   const m = /^(.*?)(?:_(\d+))?(?:_([LR]))?$/.exec(id);
   const base = NAMES[m[1]] || m[1];
   return base + (m[2] ? ' ' + m[2] : '') + (m[3] ? ' · ' + SIDE[m[3]] : '');
 }
 // a joint's group (its colour, its place in the list)
 function groupOf(id) {
+  if (/^(coxa|femur|knee|ankle|toe)_\d+_/.test(id)) return 'leg';
+  if (/^(palp|pelbow|pwrist|claw|hinge|pinch)_/.test(id)) return 'claw';
+  if (/^(wbase|wmid|wtip)_/.test(id)) return 'wing';
+  if (/^(face|mand|mtip|ant|amid|atip)/.test(id)) return 'head';
+  if (/^sting/.test(id)) return 'tail';
   if (/^(scapula|shoulder|elbow|wrist|fpaw|ftoe)_/.test(id)) return 'front';
   if (/^(pelvis|hip|knee|hock|hpaw|htoe|ankle|foot|toe)_/.test(id)) return 'hind';
   if (/^w(shoulder|elbow|wrist|tip)_/.test(id)) return 'wing';
@@ -137,9 +166,10 @@ function groupOf(id) {
   if (/^(neck|head|nose|beak)/.test(id)) return 'head';
   return 'body';
 }
-const GCOL = { body: '#e39b20', head: '#d93a2f', tail: '#9b4fd6', front: '#2f6fe0', hind: '#22a352', wing: '#4fa3d6' };
+const GCOL = { body: '#e39b20', head: '#d93a2f', tail: '#9b4fd6', front: '#2f6fe0', hind: '#22a352', wing: '#4fa3d6',
+  leg: '#2f6fe0', claw: '#d9a520' };
 const GNAME = { body: '{{js:ct.g_body}}', head: '{{js:ct.g_head}}', tail: '{{js:ct.g_tail}}', front: '{{js:ct.g_front}}',
-  hind: '{{js:ct.g_hind}}', wing: '{{js:ct.g_wing}}' };
+  hind: '{{js:ct.g_hind}}', wing: '{{js:ct.g_wing}}', leg: '{{js:ct.g_leg}}', claw: '{{js:ct.g_claw}}' };
 const KIND = Object.fromEntries(TPL.joints.map((j) => [j.id, j.kind]));
 const kindOf = (id) => KIND[id] || (id.endsWith('_R') ? 'R' : 'free');
 const mirrorId = (id) => id.endsWith('_L') ? id.slice(0, -2) + '_R' : id.endsWith('_R') ? id.slice(0, -2) + '_L' : null;
@@ -149,6 +179,15 @@ const TPLS = DATA.templates || [];
 $('tpls').innerHTML = TPLS.map((t) => `<button data-t="${t.id}" class="${t.id === TPL.id ? 'on' : ''}">${t.label}</button>`).join('');
 $('title').textContent = DATA.title || '';
 $('about').textContent = (TPLS.find((t) => t.id === TPL.id) || {}).about || '';
+// a multi-legged creature's options: pairs of legs, pincers, tail, wings, antennae - a new guess when changed
+const ML = TPL.id === 'multileg' ? Object.assign({ pairs: 4, claws: false, tail: false, wings: false, antennae: false }, TPL.opts || {}) : null;
+if (ML) {
+  $('mlbox').hidden = false;
+  $('ml_pairs').value = ML.pairs;
+  for (const k of ['claws', 'tail', 'wings', 'antennae']) $('ml_' + k).checked = !!ML[k];
+}
+const mlOpts = () => ML ? { pairs: Math.max(2, Math.min(20, parseInt($('ml_pairs').value, 10) || ML.pairs)),
+  claws: $('ml_claws').checked, tail: $('ml_tail').checked, wings: $('ml_wings').checked, antennae: $('ml_antennae').checked } : undefined;
 if (DATA.status) $('status').textContent = DATA.status;
 
 // ---------------------------------------------------------------- scene
@@ -430,9 +469,10 @@ const joints = () => Object.fromEntries(Object.entries(P).map(([k, v]) => [k, [+
 document.querySelectorAll('#tpls button').forEach((b) => b.onclick = () => {
   if (b.dataset.t !== TPL.id) send({ action: 'guess', template: b.dataset.t });
 });
-$('guess').onclick = () => send({ action: 'guess', template: TPL.id, yaw: MK.yaw || 0 });
-$('turn').onclick = () => send({ action: 'guess', template: TPL.id, yaw: ((MK.yaw || 0) + 90) % 360 });
-$('build').onclick = () => send({ action: 'build', template: TPL.id, yaw: MK.yaw || 0, cx, joints: joints() });
+$('guess').onclick = () => send({ action: 'guess', template: TPL.id, yaw: MK.yaw || 0, opts: mlOpts() });
+$('turn').onclick = () => send({ action: 'guess', template: TPL.id, yaw: ((MK.yaw || 0) + 90) % 360, opts: mlOpts() });
+$('build').onclick = () => send({ action: 'build', template: TPL.id, yaw: MK.yaw || 0, cx, joints: joints(), opts: ML ? TPL.opts : undefined });
+if (ML) $('ml_apply').onclick = () => send({ action: 'guess', template: TPL.id, yaw: MK.yaw || 0, opts: mlOpts() });
 window.ct = { P, move, draw, send, joints, view };   // (tests)
 </script>
 </body>

@@ -5,7 +5,8 @@ class_name SF3DCreatureFeet
 ## body goes up or down to the lowest of them (so a downhill leg still reaches), each leg's two upper bones turn to
 ## reach (two-bone IK, bending the way the clip bends them) and a standing paw tilts to the ground under it; the clip's
 ## own lift is kept (a paw in its swing stays as high over the new ground). By the bones' names of SF3D creatures:
-## hips, leg_FL_1 .. leg_BR_5 (any number of bones a leg, three at least; a bird's leg_BL / leg_BR) - or a humanoid's
+## hips, leg_FL_1 .. leg_BR_5 (any number of bones a leg, three at least; a bird's leg_BL / leg_BR; a multi-legged
+## creature's leg_L1_1 .. leg_R20_4, its short coxa a root as a shoulder blade is) - or a humanoid's
 ## two legs (Mixamo's LeftUpLeg / LeftLeg / LeftFoot / LeftToeBase, Godot's LeftUpperLeg / LeftLowerLeg / LeftFoot /
 ## LeftToes, any prefix: a monster rigged as a person, the nurgles' leader).
 ## Use: a child of the creature's Skeleton3D (modifiers run after the AnimationPlayer). The rays hit what is in
@@ -46,7 +47,11 @@ func _setup() -> void:
 	_legs.clear()
 	_hips = sk.find_bone("hips")
 	_humanoid_legs(sk)
-	for k in ["FL", "FR", "BL", "BR"]:
+	var keys := ["FL", "FR", "BL", "BR"]
+	for i in range(1, 21):   # (a multi-legged creature's legs by number, front to back)
+		keys.append("L%d" % i)
+		keys.append("R%d" % i)
+	for k in keys:
 		var chain := []
 		var i := 1
 		while sk.find_bone("leg_%s_%d" % [k, i]) >= 0:

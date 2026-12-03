@@ -1,5 +1,6 @@
 """Skeleton templates by the number of supports: a quadruped (four legs, a tail, a neck), a bird (two legs, wings, a
-tail), a serpent (a chain without legs). A template is a list of joints the user places on the model (the markup page
+tail), a serpent (a chain without legs), a multi-legged creature (3 to 20 pairs of legs: a beetle, a spider, a scorpion,
+a centipede - with pincers, a tail with a stinger, wings, antennae as asked). A template is a list of joints the user places on the model (the markup page
 creature_markup.html) and the bones between them; blender_creature_template.py builds the skeleton and its heat
 weights from them, creature_gait.py makes its clips.
 
@@ -88,13 +89,104 @@ SERPENT = {
     "segments": SERPENT_N,
 }
 
-TEMPLATES = {"quadruped": QUADRUPED, "bird": BIRD, "serpent": SERPENT}
+# A multi-legged creature (an insect, a spider, a scorpion, a centipede): built for its options (multileg(opts)) -
+# legs (pairs, front to back), pincers, a tail with a stinger, wings, antennae; the body: the head (to the face), the
+# trunk the legs grow from (hips at its back .. chest up to the head), the abdomen behind it, mandibles on the head.
+# Its joints: <part>_<pair>_<side> on a leg (coxa_1_L: the front pair's root on the body), the trunk's in-between
+# points kept on the line from the waist to the head. A leg's bones: leg_L1_1 coxa (the root, turning the leg forward
+# and back), _2 femur (up to the knee - the arch's top), _3 tibia (down to the ankle), _4 tarsus (to the foot's tip on
+# the ground) - UniRig's naming of a spider's legs (blender_creature_auto.py), so the Mesh2Motion spider's clips find them.
+MULTILEG_OPTS = {"pairs": 4, "claws": False, "tail": False, "wings": False, "antennae": False}
+MULTILEG_TAIL_N = 5   # a tail's segments before the stinger (a scorpion's metasoma)
+
+
+def multileg_opts(opts: dict | None = None, joints: dict | None = None) -> dict:
+    """the options, from what was asked, else read off a markup's joints (its legs, pincers, tail, wings, antennae)"""
+    o = dict(MULTILEG_OPTS)
+    if joints:
+        o["pairs"] = max([int(j.split("_")[1]) for j in joints if j.startswith("coxa_") and j.split("_")[1].isdigit()] or [o["pairs"]])
+        o["claws"] = "palp_L" in joints
+        o["tail"] = "sting" in joints
+        o["wings"] = "wbase_L" in joints
+        o["antennae"] = "ant_L" in joints
+    for k, v in (opts or {}).items():
+        if k in o:
+            o[k] = v
+    o["pairs"] = max(2, min(20, int(o["pairs"])))
+    for k in ("claws", "tail", "wings", "antennae"):
+        o[k] = bool(o[k])
+    return o
+
+
+def multileg_trunk(pairs: int) -> int:
+    """the trunk's bones (the legs' body): 2 for a short one (a spider's, a beetle's), up to 8 along a centipede"""
+    return max(2, min(8, round(pairs / 2)))
+
+
+def multileg(opts: dict | None = None) -> dict:
+    o = multileg_opts(opts)
+    N, K = o["pairs"], multileg_trunk(o["pairs"])
+    joints = [("face", "mid"), ("head", "mid")] + [(f"trunk_{i}", "mid") for i in range(K - 1, 0, -1)] + \
+             [("waist", "mid"), ("abd_1", "mid"), ("abd_end", "mid"), ("mand_L", "L"), ("mtip_L", "L")]
+    between = {f"trunk_{i}": ("waist", "head", i / K) for i in range(1, K)}
+    between["abd_1"] = ("waist", "abd_end", 0.5)
+    trunk = ["waist"] + [f"trunk_{i}" for i in range(1, K)] + ["head"]
+    names = ["hips"] + [f"spine_{i:02d}" for i in range(1, K - 1)] + ["chest"]
+    bones = [(names[i], trunk[i], trunk[i + 1], names[i - 1] if i else None) for i in range(K)]
+    bones += [("head", "head", "face", "chest"), ("abdomen_01", "waist", "abd_1", "hips"),
+              ("abdomen_02", "abd_1", "abd_end", "abdomen_01"), ("mandible_{s}", "mand_{s}", "mtip_{s}", "head")]
+    for i in range(1, N + 1):
+        joints += [(f"coxa_{i}_L", "L"), (f"femur_{i}_L", "L"), (f"knee_{i}_L", "L"), (f"ankle_{i}_L", "L"), (f"toe_{i}_L", "L")]
+        bones += [(f"leg_{{s}}{i}_1", f"coxa_{i}_{{s}}", f"femur_{i}_{{s}}", "@trunk"),
+                  (f"leg_{{s}}{i}_2", f"femur_{i}_{{s}}", f"knee_{i}_{{s}}", f"leg_{{s}}{i}_1"),
+                  (f"leg_{{s}}{i}_3", f"knee_{i}_{{s}}", f"ankle_{i}_{{s}}", f"leg_{{s}}{i}_2"),
+                  (f"leg_{{s}}{i}_4", f"ankle_{i}_{{s}}", f"toe_{i}_{{s}}", f"leg_{{s}}{i}_3")]
+    if o["claws"]:   # a pincer: the arm (palp .. elbow .. wrist), the hand with its fixed finger, the movable finger
+        joints += [("palp_L", "L"), ("pelbow_L", "L"), ("pwrist_L", "L"), ("claw_L", "L"), ("hinge_L", "L"), ("pinch_L", "L")]
+        bones += [("claw_{s}_1", "palp_{s}", "pelbow_{s}", "chest"), ("claw_{s}_2", "pelbow_{s}", "pwrist_{s}", "claw_{s}_1"),
+                  ("claw_{s}_3", "pwrist_{s}", "claw_{s}", "claw_{s}_2"), ("claw_{s}_4", "hinge_{s}", "pinch_{s}", "claw_{s}_3")]
+    if o["antennae"]:
+        joints += [("ant_L", "L"), ("amid_L", "L"), ("atip_L", "L")]
+        bones += [("antenna_{s}_1", "ant_{s}", "amid_{s}", "head"), ("antenna_{s}_2", "amid_{s}", "atip_{s}", "antenna_{s}_1")]
+    if o["wings"]:   # a wing (a beetle's wing case): its base on the back, folded along it to its tip
+        joints += [("wbase_L", "L"), ("wmid_L", "L"), ("wtip_L", "L")]
+        bones += [("wing_{s}_1", "wbase_{s}", "wmid_{s}", "@trunk"), ("wing_{s}_2", "wmid_{s}", "wtip_{s}", "wing_{s}_1")]
+    if o["tail"]:    # a scorpion's: from the abdomen's end, curled as it is (free points), the stinger last
+        T = MULTILEG_TAIL_N
+        joints += [(f"tail_{i}", "mid") for i in range(1, T + 2)] + [("sting", "mid")]
+        bones += [(f"tail_{i:02d}", f"tail_{i}", f"tail_{i + 1}", f"tail_{i - 1:02d}" if i > 1 else "abdomen_02") for i in range(1, T + 1)]
+        bones += [("tail_sting", f"tail_{T + 1}", "sting", f"tail_{T:02d}")]
+    return {"id": "multileg", "opts": o, "joints": joints, "between": between, "bones": bones, "roll": {}}
+
+
+TEMPLATES = {"quadruped": QUADRUPED, "bird": BIRD, "serpent": SERPENT, "multileg": multileg()}
+
+
+def template(tpl_id: str, opts: dict | None = None, joints: dict | None = None) -> dict:
+    """the template; a multi-legged one built for its options (asked, else read off the joints)"""
+    if tpl_id == "multileg":
+        return multileg(multileg_opts(opts, joints))
+    return TEMPLATES[tpl_id]
 
 # ---------------------------------------------------------------- the procedural clips (creature_gait.py) by body kind
 PROC_CLIPS = {"quadruped": ["idle", "walk", "walk_left", "walk_right", "trot", "run", "run_left", "run_right", "jump", "attack"],
               "bird": ["idle", "walk", "run", "flap", "glide", "attack"],
-              "serpent": ["idle", "walk", "run", "attack"]}
+              "serpent": ["idle", "walk", "run", "attack"],
+              "multileg": ["idle", "walk", "walk_left", "walk_right", "run", "run_left", "run_right", "attack", "claw_snap",
+                           "claw_attack", "sting", "death"]}
 PROC_LOOPS = {"idle", "walk", "walk_left", "walk_right", "trot", "run", "run_left", "run_right", "flap", "glide"}
+# the clips that need a part: pincers, a tail's stinger (a multi-legged creature without them takes the rest)
+PROC_NEEDS = {"claw_snap": "claw_L_4", "claw_attack": "claw_L_4", "sting": "tail_sting"}
+
+# mechanisms' templates (a drone, a turret: mech_templates.py, the «Mechanisms and robots» work) join these when present
+try:
+    import mech_templates as _MT
+except ImportError:
+    _MT = None
+if _MT is not None:
+    TEMPLATES.update(_MT.TEMPLATES)
+    PROC_CLIPS.update(_MT.PROC_CLIPS)
+    PROC_LOOPS |= _MT.PROC_LOOPS
 
 
 def proc_name(c: str) -> str:
@@ -102,11 +194,24 @@ def proc_name(c: str) -> str:
     return c + "_loop" if c in PROC_LOOPS else c
 
 
+def proc_clips(names) -> list:
+    """the procedural clips a skeleton takes: its body's, less those needing a part it has not (pincers, a stinger)"""
+    names = set(names)
+    return [c for c in PROC_CLIPS.get(body_kind(names) or "", []) if c not in PROC_NEEDS or PROC_NEEDS[c] in names]
+
+
 def body_kind(names) -> str | None:
     """a skeleton's body by its bones' names: four legs - a quadruped; two hind legs and wings - a bird; no legs and a
-    long spine - a serpent"""
+    long spine - a serpent; legs by number (leg_L1_ .. leg_R3_ and more: three pairs and up) - a multi-legged one"""
     names = set(names)
+    k = _MT.body_kind(names) if _MT is not None else None
+    if k:
+        return k
     legs = {n[4:6] for n in names if n.startswith("leg_") and len(n) > 6}
+    import re
+    numbered = {m[1] for n in names for m in [re.match(r"leg_([LR]\d+)_\d+$", n)] if m}
+    if sum(k[0] == "L" for k in numbered) >= 3 and sum(k[0] == "R" for k in numbered) >= 3:
+        return "multileg"
     if {"FL", "FR", "BL", "BR"} <= legs:
         return "quadruped"
     if {"BL", "BR"} <= legs and any(n.startswith("wing_L_") for n in names):
@@ -306,8 +411,13 @@ def _side_pair(a, b, cx):
     return (a, b) if a["x"] >= b["x"] else (b, a)
 
 
-def guess(glb: Path, template: str, yaw: float | None = None) -> dict:
+def guess(glb: Path, template: str, yaw: float | None = None, opts: dict | None = None) -> dict:
     """the template's joints placed on the model by its shape (a first guess the user moves on the markup page)"""
+    if _MT is not None and template in _MT.TEMPLATES:
+        return _MT.guess(Path(glb), template, yaw)
+    if template == "multileg":   # (its own: legs traced through the model's volume, creature_multileg.py)
+        import creature_multileg
+        return creature_multileg.guess(Path(glb), multileg_opts(opts), yaw, auto_pairs=not (opts or {}).get("pairs"))
     P0, W = load_points(Path(glb))
     if yaw is None:
         yaw = guess_yaw(P0, W, template)
@@ -515,16 +625,27 @@ def serpent_bones(joints: dict, n: int = SERPENT_N) -> list:
     return out
 
 
-def build_list(tpl_id: str, joints: dict) -> list:
-    """the bones to build: [(name, head [x,y,z], tail [x,y,z], parent)]"""
+def _seg_dist(p, a, b) -> float:
+    p, a, b = (np.asarray(x, dtype=float) for x in (p, a, b))
+    ab = b - a
+    t = float(np.clip(np.dot(p - a, ab) / max(np.dot(ab, ab), 1e-12), 0.0, 1.0))
+    return float(np.linalg.norm(p - (a + ab * t)))
+
+
+def build_list(tpl_id: str, joints: dict, opts: dict | None = None) -> list:
+    """the bones to build: [(name, head [x,y,z], tail [x,y,z], parent)]; a multi-legged creature's legs and wings hang
+    from the trunk's bone nearest their root"""
     if tpl_id == "serpent":
         return serpent_bones(joints, TEMPLATES["serpent"].get("segments", SERPENT_N))
-    return [(n, joints[h], joints[t], p) for n, h, t, p in bones(TEMPLATES[tpl_id])]
+    out = [(n, joints[h], joints[t], p) for n, h, t, p in bones(template(tpl_id, opts, joints))]
+    trunk = [(n, h, t) for n, h, t, _p in out if n in ("hips", "chest") or n.startswith("spine_")]
+    return [(n, h, t, min(trunk, key=lambda b: _seg_dist(h, b[1], b[2]))[0] if p == "@trunk" else p) for n, h, t, p in out]
 
 
-def page_data(tpl_id: str) -> dict:
-    """the template as the markup page draws it: joints (id, kind), lines between them, the in-between rules"""
-    tpl = TEMPLATES[tpl_id]
+def page_data(tpl_id: str, opts: dict | None = None) -> dict:
+    """the template as the markup page draws it: joints (id, kind), lines between them, the in-between rules (a
+    multi-legged one: for its options, given back to the page)"""
+    tpl = template(tpl_id, opts)
     if tpl_id == "serpent":
         ids = [j for j, _ in tpl["joints"]]
         lines = [["nose", "head"], ["head", "body_1"]] + [[f"body_{i}", f"body_{i + 1}"] for i in range(1, 7)] + [["body_7", "tail_end"]]
@@ -532,10 +653,11 @@ def page_data(tpl_id: str) -> dict:
         lines = [[h, t] for _n, h, t, _p in bones(tpl)]
         ids = joint_ids(tpl)
     return {"id": tpl_id, "joints": [{"id": j, "kind": k} for j, k in tpl["joints"]], "all": ids, "lines": lines,
-            "between": {k: list(v) for k, v in tpl.get("between", {}).items()}}
+            "between": {k: list(v) for k, v in tpl.get("between", {}).items()}, "opts": tpl.get("opts")}
 
 
 if __name__ == "__main__":
     import json
     import sys
-    print(json.dumps(guess(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "quadruped"), indent=1))
+    print(json.dumps(guess(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "quadruped",
+                           opts=json.loads(sys.argv[3]) if len(sys.argv) > 3 else None), indent=1))

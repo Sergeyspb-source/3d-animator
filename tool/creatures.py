@@ -841,12 +841,14 @@ variant_names = PackedStringArray({names})
 # The template's joints (a quadruped's, a bird's, a serpent's) placed on the model: a first guess by its shape, moved by
 # the user on the markup page (creature_markup.html); the skeleton built from them with heat weights
 # (blender_creature_template.py) into <name>_auto.glb (named, no jaw) and <name>_rigged.glb; the passport keeps the
-# markup ("template": {id, yaw, cx, joints}). The jaw and the eyes are marked as ever in the skeleton viewer; a jaw or
-# eyes marked before stay when the model's frame is the same, the clips are made again.
+# markup ("template": {id, yaw, cx, joints}; a multi-legged one's options too: pairs of legs, pincers, a tail, wings,
+# antennae). The jaw and the eyes are marked as ever in the skeleton viewer; a jaw or eyes marked before stay when the
+# model's frame is the same, the clips are made again.
 MARKUP_PAGE = ROOT / "creature_markup.html"
 TPL_ID = "sf3d_template_req"   # the markup page's hidden textbox and button
 TPL_GO = "sf3d_template_go"
-TEMPLATE_IDS = ("quadruped", "bird", "serpent")
+TEMPLATE_IDS = ("quadruped", "bird", "serpent", "multileg") + (
+    ("drone", "turret") if importlib.util.find_spec("mech_templates") else ())   # (mechanisms: mech_templates.py)
 
 
 def template_source(d: Path, name: str) -> Path | None:
@@ -863,9 +865,10 @@ def _template_draft(d: Path, name: str) -> Path:
 
 
 def template_markup(d: Path, name: str, template: str | None = None, yaw=None, fresh: bool = False,
-                    save: bool = False) -> dict:
-    """the markup as built (the passport's), else the draft, else (or when asked: another template, a turn, fresh) a
-    first guess - kept as the draft only when `save` (the user asked for it on the page); nothing written on a look"""
+                    save: bool = False, opts: dict | None = None) -> dict:
+    """the markup as built (the passport's), else the draft, else (or when asked: another template, a turn, fresh,
+    other options) a first guess - kept as the draft only when `save` (the user asked for it on the page); nothing
+    written on a look"""
     import creature_templates as CT
     d = Path(d)
     kept = passport(d, name).get("template") or {}
@@ -880,8 +883,11 @@ def template_markup(d: Path, name: str, template: str | None = None, yaw=None, f
     if src is None:
         raise RuntimeError(_t("cr.none"))
     tpl = template or draft.get("id") or kept.get("id") or "quadruped"
-    g = CT.guess(src, tpl, yaw=None if yaw is None else float(yaw) % 360)
+    g = CT.guess(src, tpl, yaw=None if yaw is None else float(yaw) % 360, opts=opts) if tpl == "multileg" else \
+        CT.guess(src, tpl, yaw=None if yaw is None else float(yaw) % 360)
     mk = {"id": tpl, "yaw": g["yaw"], "cx": g["cx"], "joints": g["joints"], "built": False}
+    if g.get("opts"):
+        mk["opts"] = g["opts"]
     if save:
         d.mkdir(parents=True, exist_ok=True)
         _template_draft(d, name).write_text(json.dumps(mk, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -897,7 +903,8 @@ def template_page(d: Path, name: str, status: str = "") -> str:
         raise RuntimeError(_t("cr.none"))
     mk = template_markup(d, name)
     page = i18n.fill(MARKUP_PAGE.read_text(encoding="utf-8"))
-    data = {"title": name, "template": CT.page_data(mk["id"]), "markup": mk, "req_target": TPL_ID, "req_go": TPL_GO,
+    data = {"title": name, "template": CT.page_data(mk["id"], CT.multileg_opts(mk.get("opts"), mk.get("joints")) if mk["id"] == "multileg" else None),
+            "markup": mk, "req_target": TPL_ID, "req_go": TPL_GO,
             "status": status or (_t("ct.built") if mk.get("built") else ""),
             "templates": [{"id": k, "label": _t(f"ct.tpl_{k}"), "about": _t(f"ct.about_{k}")} for k in TEMPLATE_IDS]}
     return (page.replace("@@DATA@@", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
@@ -929,13 +936,13 @@ def template_request(cfg, d: Path, name: str, req: dict):
     if tpl not in TEMPLATE_IDS:
         raise RuntimeError(f"template {tpl}")
     if act == "guess":
-        mk = template_markup(d, name, tpl, req.get("yaw"), fresh=True, save=True)
+        mk = template_markup(d, name, tpl, req.get("yaw"), fresh=True, save=True, opts=req.get("opts"))
         yield _t("cr.tpl_guessed", _t(f"ct.tpl_{tpl}"), mk["yaw"])
         return
-    yield from template_build(cfg, d, name, tpl, req.get("joints") or {}, float(req.get("yaw") or 0.0))
+    yield from template_build(cfg, d, name, tpl, req.get("joints") or {}, float(req.get("yaw") or 0.0), req.get("opts"))
 
 
-def template_build(cfg, d: Path, name: str, tpl: str, joints: dict, yaw: float):
+def template_build(cfg, d: Path, name: str, tpl: str, joints: dict, yaw: float, opts: dict | None = None):
     """the skeleton built from the template's joints and the model skinned (blender_creature_template.py); the
     skeleton it replaces kept once (<name>_auto.unirig.glb: «Restore» brings it back); then the jaw and the eyes again
     if the model's frame is the one they were marked in, and the clips. Yields log lines."""
@@ -944,7 +951,8 @@ def template_build(cfg, d: Path, name: str, tpl: str, joints: dict, yaw: float):
     src = template_source(d, name)
     if src is None:
         raise RuntimeError(_t("cr.none"))
-    need = set(CT.joint_ids(CT.TEMPLATES[tpl]))
+    opts = CT.multileg_opts(opts, joints) if tpl == "multileg" else None
+    need = set(CT.joint_ids(CT.template(tpl, opts, joints)))
     missing = sorted(need - set(joints))
     if missing:
         raise RuntimeError(_t("cr.tpl_missing", ", ".join(missing)))
@@ -956,7 +964,7 @@ def template_build(cfg, d: Path, name: str, tpl: str, joints: dict, yaw: float):
     work = Path(cfg["work_dir"]) / "creature_rebuild"
     work.mkdir(parents=True, exist_ok=True)
     job = work / f"{name}_template.json"
-    job.write_text(json.dumps({"src": str(src), "out": str(auto), "template": tpl, "joints": joints, "yaw": yaw,
+    job.write_text(json.dumps({"src": str(src), "out": str(auto), "template": tpl, "joints": joints, "yaw": yaw, "opts": opts,
                                "preview": str(d / f"{name}_tpl")}), encoding="utf-8")
     yield _t("cr.tpl_building", _t(f"ct.tpl_{tpl}"), len(joints))
     rep = json.loads(_run(cfg, "blender_creature_template.py", [job], "TEMPLATE_OK").split(" ", 1)[1])
@@ -971,8 +979,11 @@ def template_build(cfg, d: Path, name: str, tpl: str, joints: dict, yaw: float):
     meta["kind"] = "creature"
     meta["names"] = {}
     meta.pop("ends", None)
-    meta["template"] = {"id": tpl, "yaw": yaw, "cx": joints.get("hips", [0])[0] if tpl != "serpent" else (meta.get("template") or {}).get("cx", 0.0),
-                        "joints": joints, "built": True}
+    cx = joints.get("hips", [0])[0] if tpl not in ("serpent", "multileg") else \
+        joints.get("head", [0])[0] if tpl == "multileg" else (meta.get("template") or {}).get("cx", 0.0)
+    meta["template"] = {"id": tpl, "yaw": yaw, "cx": cx, "joints": joints, "built": True}
+    if opts:
+        meta["template"]["opts"] = opts
     if not same:
         for k in ("jaw", "eyes"):
             if meta.get(k):
@@ -1001,6 +1012,7 @@ def template_pictures(d: Path, name: str) -> list:
 
 
 def proc_clips_for(rigged: Path) -> list:
-    """the procedural clips this skeleton takes (by its body: none when it is not a quadruped, a bird or a serpent)"""
+    """the procedural clips this skeleton takes (by its body: none when it is not a quadruped, a bird, a serpent or a
+    multi-legged creature; a multi-legged one's pincer and stinger clips only when it has them)"""
     import creature_templates as CT
-    return list(CT.PROC_CLIPS.get(CT.body_kind(bone_names(rigged)) or "", []))
+    return CT.proc_clips(bone_names(rigged))

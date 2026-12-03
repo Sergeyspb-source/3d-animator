@@ -1,6 +1,7 @@
 """Runs INSIDE Blender (imported by blender_creature_retarget.py): a creature's procedural clips, made from its skeleton
 alone - a quadruped's gaits with the paws planted by IK, a bird's step, wing beat and glide, a serpent's wave along the
-body. The skeleton is read by its bones' names (creature_templates.py / blender_creature_auto.py: hips, spine_01..,
+body, a multi-legged creature's metachronal gaits (alternating tripods / tetrapods, a wave along many legs), its
+pincers' snap, its stinger's strike. The skeleton is read by its bones' names (creature_templates.py / blender_creature_auto.py: hips, spine_01..,
 chest, neck_01.., head, jaw, tail_01.., leg_FL_1.. / leg_BL_1.., wing_L_1..; a serpent's spine_01 by the head back to
 the tail's end), so a template's skeleton and UniRig's named one both take them.
 
@@ -82,7 +83,9 @@ class Rig:
         else:
             back = self.H["hips"] if "hips" in names else Vector()
             front = self.H[head] if head else back + Vector((0, -1, 0))
-            self.spine = [n for n in ("hips", "spine_01", "spine_02", "spine_03", "chest") if n in names]
+            self.spine = (["hips"] if "hips" in names else []) + sorted(
+                (n for n in names if n.startswith("spine_") and n[6:].isdigit()), key=lambda n: int(n[6:])) + (
+                ["chest"] if "chest" in names else [])
         f = front - back
         f -= self.UP * f.dot(self.UP)
         self.FWD = f.normalized() if f.length > 1e-6 else Vector((0, -1, 0))
@@ -127,6 +130,64 @@ class Rig:
             ch = sorted((n for n in names if n.startswith(f"wing_{s}_") and n.split("_")[-1].isdigit()), key=lambda n: int(n.split("_")[-1]))
             if ch:
                 self.wings[s] = ch
+        # a multi-legged creature's: its legs by number (L1 the front left: coxa, femur, tibia, tarsus), pincers,
+        # mandibles, antennae, abdomen, stinger
+        import re
+        self.mlegs, self.claws, self.antennae = {}, {}, {}
+        for n in names:
+            m = re.match(r"leg_([LR]\d+)_(\d+)$", n)
+            if m:
+                self.mlegs.setdefault(m[1], []).append(n)
+        for k in list(self.mlegs):
+            ch = sorted(self.mlegs[k], key=lambda n: int(n.split("_")[-1]))
+            if len(ch) < 3:
+                self.mlegs.pop(k)
+            else:
+                self.mlegs[k] = ch
+        for s in "LR":
+            for part, out in (("claw", self.claws), ("antenna", self.antennae)):
+                ch = sorted((n for n in names if n.startswith(f"{part}_{s}_") and n.split("_")[-1].isdigit()), key=lambda n: int(n.split("_")[-1]))
+                if ch:
+                    out[s] = ch
+        # each leg's contact point: the lowest skin its last bone leads (a GLB keeps no leaf bone's length: its tail is the
+        # importer's guess - a beetle's hooked tarsi went 15 mm into the floor by it)
+        self.mtip = {}
+        if self.mlegs and meshes:
+            to_arm = arm.matrix_world.inverted()
+            for k, ch in self.mlegs.items():
+                best = None
+                for o in meshes:
+                    g = o.vertex_groups.get(ch[-1])
+                    if g is None:
+                        continue
+                    mw = to_arm @ o.matrix_world
+                    for v in o.data.vertices:
+                        if v.groups and max(v.groups, key=lambda x: x.weight).group == g.index:
+                            q = mw @ v.co
+                            if best is None or q.dot(self.UP) < best.dot(self.UP):
+                                best = q
+                if best is not None:
+                    self.mtip[k] = best
+        self.mand = [n for n in ("mandible_L", "mandible_R") if n in names]
+        self.abdomen = sorted((n for n in names if n.startswith("abdomen_") and n[8:].isdigit()), key=lambda n: int(n[8:]))
+        self.sting = "tail_sting" if "tail_sting" in names else None
+        # (how low the body - the skin its own bones lead, not the legs' - comes over the ground: a death lays it down
+        # that far, no further)
+        self.body_low = None
+        if self.mlegs and meshes:
+            to_arm = arm.matrix_world.inverted()
+            low = []
+            for o in meshes:
+                gn = {g.index: g.name for g in o.vertex_groups}
+                mw = to_arm @ o.matrix_world
+                for v in o.data.vertices:
+                    if v.groups:
+                        b = gn[max(v.groups, key=lambda x: x.weight).group]
+                        if not re.match(r"(leg|antenna|wing)_", b):   # (pincers lying on the ground count)
+                            low.append((mw @ v.co).dot(self.UP))
+            if low:
+                low.sort()
+                self.body_low = low[max(0, int(0.002 * len(low)))]
         # measures: the ground (the skin's lowest point; a GLB keeps no leaf bone's length: a toe's tail is a guess),
         # the legs' heights
         if meshes:
@@ -135,6 +196,8 @@ class Rig:
         else:
             self.ground = min(p.dot(self.UP) for p in self.H.values())
         hts = [self.H[c["upper"]].dot(self.UP) - self.ground for c in self.legs.values()]
+        if self.mlegs:   # (a multi-legged one's: its legs' roots above the ground)
+            hts = [self.H[ch[0]].dot(self.UP) - self.ground for ch in self.mlegs.values()]
         self.leg_h = max(sum(hts) / len(hts), 1e-3) if hts else None
         span = [self.H[n] for n in names] + [self.T[n] for n in names]
         self.size = (Vector([max(p[i] for p in span) for i in range(3)]) - Vector([min(p[i] for p in span) for i in range(3)])).length
@@ -273,6 +336,49 @@ class Rig:
             B = W + Qw @ dm
             self.place(D, toe_, B, Quaternion(self.LAT, curl))
         return (W - Wt).length
+
+    def mleg(self, D, k, foot, curl=0.0, yaw_extra=0.0):
+        """a multi-legged creature's leg k with its tip at `foot` (armature space): the coxa turns about the body's up
+        axis toward the foot (the leg swung forward and back), the femur and the tibia - with the tarsus as one piece, its
+        rest bend kept - bend as two bones in that plane, the knee rising as at rest; `curl` bends the tarsus down about
+        the leg's own across axis (a foot lifted). A chain of 3 bones has no coxa: the femur's root turns as well."""
+        ch = self.mlegs[k]
+        cox, fem, tib, tar = (ch[0], ch[1], ch[2], ch[3:]) if len(ch) >= 4 else (None, ch[0], ch[1], ch[2:])
+        p = self.PAR[ch[0]]
+        Dp = D[p] if p else Matrix.Identity(4)
+        tip0 = self.mtip.get(k, self.T[ch[-1]])
+        if cox:
+            Qp = Dp.to_quaternion()
+            A = Dp @ self.H[cox]
+            up = Qp @ self.UP
+            r0, r1 = Qp @ (tip0 - self.H[cox]), foot - A
+            h0, h1 = r0 - up * r0.dot(up), r1 - up * r1.dot(up)
+            yaw = 0.0
+            if h0.length > 1e-6 and h1.length > 1e-6:
+                yaw = math.atan2(h0.cross(h1).dot(up), h0.dot(h1))
+            self.fk(D, cox, Quaternion(self.UP, yaw + yaw_extra))
+            Dc = D[cox]
+        else:
+            Dc = Dp
+        F0, K0 = self.H[fem], self.H[tib]
+        Fh = Dc @ F0
+        Qc = Dc.to_quaternion()
+        l1, l2 = (K0 - F0).length, (tip0 - K0).length
+        e0 = (tip0 - F0).normalized()
+        pole0 = (K0 - F0) - e0 * (K0 - F0).dot(e0)
+        if pole0.length < 0.05 * l1:
+            pole0 = self.UP.copy()
+        K, Tr = self.two_bone(Fh, foot, l1, l2, Qc @ pole0)
+        Qf = self.aim(D, fem, Fh, K - Fh, Qc)
+        Qt = rot_between(Qf @ (tip0 - K0), Tr - K) @ Qf
+        self.place(D, tib, K, Qt)
+        for i, n in enumerate(tar):
+            if i == 0 and curl:
+                axis = (self.T[n] - self.H[n]).cross(self.UP)
+                self.fk(D, n, Quaternion(axis.normalized() if axis.length > 1e-9 else self.LAT, curl))
+            else:
+                self.fk(D, n)
+        return (Tr - foot).length
 
     def basis(self, D):
         """the pose bones' local transforms (location, rotation) from D"""
@@ -534,7 +640,7 @@ def quad_jump(rig, close):
     return pose, n, math.sqrt(0.75 * G * h), {"air": [round(tp, 3), round(tl, 3)]}
 
 
-def body(rig, D, off, q_h, spine_q, neck_q, head_q, tail_q, close, jaw_open=0.0, neck_all=None, level=0.0):
+def body(rig, D, off, q_h, spine_q, neck_q, head_q, tail_q, close, jaw_open=0.0, neck_all=None, level=0.0, with_tail=True):
     """the hips moved and turned, the spine, the neck, the head, the jaw (closed by `close` radians, opened by jaw_open)
     and the tail turned (rotations in the rest's axes about each bone's head); level: how much of the body's turn the
     head takes back (0 none, 1 the head keeps its rest bearing in the world)"""
@@ -552,7 +658,7 @@ def body(rig, D, off, q_h, spine_q, neck_q, head_q, tail_q, close, jaw_open=0.0,
         rig.fk(D, rig.head, Qp.inverted() @ Qp.slerp(Quaternion(), level) @ head_q if level else head_q)
     if rig.jaw:   # (close: the marked open mouth's closing turn about the world X; opened about the left axis)
         rig.fk(D, rig.jaw, Quaternion(rig.LAT, jaw_open) @ Quaternion(Vector((1, 0, 0)), close))
-    for i, n in enumerate(rig.tail):
+    for i, n in enumerate(rig.tail if with_tail else []):
         rig.fk(D, n, tail_q[i] if i < len(tail_q) else None)
 
 
@@ -871,18 +977,391 @@ def serp_fns(rig, clip, close):
     return pose, n, 0.0
 
 
+# ---------------------------------------------------------------- a multi-legged creature
+ML_GAITS = {   # Froude number (by the legs' length), duty factor, foot lift (of the legs' roots' height), sweep (degrees)
+    "walk": dict(fr=0.1, duty=0.65, lift=0.25, sweep=20.0, wave=1 / 6),
+    "run": dict(fr=0.5, duty=0.5, lift=0.35, sweep=26.0, wave=1 / 5),
+}
+
+
+def ml_phase(k, n_pairs, gait):
+    """a leg's touch-down phase: up to four pairs - alternating sets (a tripod: L1 R2 L3 against R1 L2 R3; a tetrapod:
+    L1 R2 L3 R4 against the rest), more - a wave running from the back pair to the front one, the sides half a cycle
+    apart (a centipede's metachronal wave)"""
+    s, i = k[0], int(k[1:])
+    if n_pairs <= 4:
+        return 0.5 * ((i + (s == "R")) % 2)
+    return ((n_pairs - i) * ML_GAITS[gait]["wave"] + 0.5 * (s == "R")) % 1.0
+
+
+def ml_measures(rig):
+    """the legs' measures: (tips at rest, roots' height above the ground, legs' mean length, the stride's longest
+    sweep each leg allows - its swing about the coxa and its reach)"""
+    tips = {k: rig.mtip.get(k, rig.T[ch[-1]]).copy() for k, ch in rig.mlegs.items()}
+    U, F = rig.UP, rig.FWD
+    hts, lens = [], []
+    for k, ch in rig.mlegs.items():
+        hts.append(rig.H[ch[0]].dot(U) - tips[k].dot(U))
+        lens.append(sum((rig.T[n] - rig.H[n]).length for n in ch))
+    h_root = max(sum(hts) / len(hts), 1e-3)
+    leg_len = max(sum(lens) / len(lens), 1e-3)
+    return tips, h_root, leg_len
+
+
+def ml_body(rig, D, off, q_h, spine_q, head_q, tail_q, close, abd_q=None, mand=0.0, claws=None, ant=0.0, wings=0.0,
+            sting_q=None):
+    """the body (hips, trunk, head, tail as body() does), then the abdomen, the mandibles (opened by `mand` radians), the
+    antennae (swung by `ant`), the pincers (claws: {side: (arm q, forearm q, hand q, finger opening)}), the wings
+    (lifted by `wings` radians), the stinger"""
+    body(rig, D, off, q_h, spine_q, [], head_q, tail_q, close, with_tail=False)
+    for i, n in enumerate(rig.abdomen):
+        rig.fk(D, n, abd_q[min(i, len(abd_q) - 1)] if abd_q else None)
+    for i, n in enumerate(rig.tail):   # (a scorpion's tail grows from the abdomen: after it)
+        rig.fk(D, n, tail_q[i] if i < len(tail_q) else None)
+    for n in rig.mand:
+        sgn = 1 if n.endswith("_L") else -1
+        rig.fk(D, n, Quaternion(rig.UP, sgn * mand))
+    for s, ch in rig.antennae.items():
+        sgn = 1 if s == "L" else -1
+        for i, n in enumerate(ch):
+            rig.fk(D, n, Quaternion(rig.UP, sgn * ant * (0.6 if i else 1.0)) @ Quaternion(rig.LAT, -0.5 * ant * i))
+    for s, ch in rig.claws.items():
+        qa, qf, qh, op = (claws or {}).get(s, (None, None, None, 0.0))
+        for n, q in zip(ch[:3], (qa, qf, qh)):
+            rig.fk(D, n, q)
+        if len(ch) >= 4:
+            fin, hand = ch[3], ch[2]
+            f_dir = rig.T[hand] - rig.H[fin]
+            m_dir = rig.T[fin] - rig.H[fin]
+            axis = f_dir.cross(m_dir)
+            axis = axis.normalized() if axis.length > 1e-9 else rig.UP
+            rig.fk(D, fin, Quaternion(axis, op))
+    for s, ch in rig.wings.items():
+        sgn = 1 if s == "L" else -1
+        for i, n in enumerate(ch):
+            rig.fk(D, n, Quaternion(rig.FWD, -sgn * wings * 0.5) @ Quaternion(rig.LAT, -wings) if i == 0 else None)
+    if rig.sting:
+        rig.fk(D, rig.sting, sting_q)
+
+
+def ml_slack(rig, tips, h_root):
+    """how low the body crouches for every leg to have room to reach (its foot no further than 88 % of the femur's and
+    the tibia's with the tarsus): a centipede's short legs lie nearly straight at rest - any sway dragged its feet"""
+    for i in range(36):
+        c = 0.01 * i * h_root
+        if all((tips[k] - (rig.H[ch[1] if len(ch) >= 4 else ch[0]] - rig.UP * c)).length <= 0.88 * ml_len(rig, tips, k)
+               for k, ch in rig.mlegs.items()):
+            return c
+    return 0.35 * h_root
+
+
+def ml_len(rig, tips, k):
+    ch = rig.mlegs[k]
+    fem = ch[1] if len(ch) >= 4 else ch[0]
+    tib = ch[ch.index(fem) + 1]
+    return 0.97 * ((rig.H[tib] - rig.H[fem]).length + (tips[k] - rig.H[tib]).length)
+
+
+def ml_reach(rig, tips, d: Vector, base: Vector = Vector()) -> float:
+    """how far the body may move by d (a direction's share, 0..1) beyond `base` with every foot planted where it is and
+    still reached (the femur and the tibia with the tarsus)"""
+    lo, hi = 0.0, 1.0
+    for _ in range(18):
+        m = (lo + hi) / 2
+        ok = True
+        for k, ch in rig.mlegs.items():
+            fem = ch[1] if len(ch) >= 4 else ch[0]
+            tib = ch[ch.index(fem) + 1]
+            R_ = 0.97 * ((rig.H[tib] - rig.H[fem]).length + (tips[k] - rig.H[tib]).length)
+            if (tips[k] - (rig.H[fem] + base + d * m)).length > R_:
+                ok = False
+                break
+        lo, hi = (m, hi) if ok else (lo, m)
+    return lo
+
+
+def claw_closed(rig, s):
+    """the finger's turn that shuts a pincer (its rest opening, nearly all of it)"""
+    ch = rig.claws.get(s)
+    if not ch or len(ch) < 4:
+        return 0.0
+    f_dir = rig.T[ch[2]] - rig.H[ch[3]]
+    m_dir = rig.T[ch[3]] - rig.H[ch[3]]
+    return -0.85 * f_dir.angle(m_dir) if f_dir.length > 1e-9 and m_dir.length > 1e-9 else 0.0
+
+
+def ml_fns(rig, clip, close):
+    """(pose(t, phase), frames, speed, extra) of a multi-legged creature's clip"""
+    tips, h_root, leg_len = ml_measures(rig)
+    F, U, L = rig.FWD, rig.UP, rig.LAT
+    n_pairs = max(int(k[1:]) for k in rig.mlegs)
+    fps = 30
+    n_tr = max(len([x for x in rig.spine if x != "hips"]), 1)
+    crouch = ml_slack(rig, tips, h_root)
+    CR_ = -U * crouch   # (the body this much lower in every clip but the death: room for the legs to reach)
+
+    def plant_all(D, shift=None):
+        for k in rig.mlegs:
+            rig.mleg(D, k, tips[k] + (shift.get(k, Vector()) if shift else Vector()))
+
+    gait = clip.partition("_")[0]
+    if gait in ML_GAITS and clip in ("walk", "run", "walk_left", "walk_right", "run_left", "run_right"):
+        g = ML_GAITS[gait]
+        turn = {"left": 1, "right": -1}.get(clip.partition("_")[2], 0)
+        v = math.sqrt(g["fr"] * G * leg_len)
+        # the stride: as far as every leg swings about its coxa (sweep degrees either way) and reaches
+        # the stride: as far as every leg swings about its coxa (sweep degrees either way); each leg's stance centred
+        # where the femur and the tibia with the tarsus reach both its ends - its rest foot, else pulled in toward the
+        # body as little as that takes (a leg nearly straight at rest reaches no further out); the stride shortened for
+        # all when a leg reaches neither way
+        E = 1e9
+        legs_m = {}
+        for k, ch in rig.mlegs.items():
+            r = tips[k] - rig.H[ch[0]]
+            hr = r - U * r.dot(U)
+            rho = max(hr.length, 0.05 * leg_len)
+            E = min(E, 2 * rho * math.tan(math.radians(g["sweep"])))
+            fem = ch[1] if len(ch) >= 4 else ch[0]
+            tib = ch[ch.index(fem) + 1]
+            R_ = 0.95 * ((rig.H[tib] - rig.H[fem]).length + (tips[k] - rig.H[tib]).length)
+            legs_m[k] = (rig.H[fem] + CR_, R_, -hr.normalized() if hr.length > 1e-9 else Vector(), rho)
+        ctr = {}
+        for _ in range(16):
+            ctr = {}
+            for k, (A, R_, inward, rho) in legs_m.items():
+                for i in range(19):   # (pulled in up to 45 % of its reach out from the coxa)
+                    c = tips[k] + inward * (rho * 0.025 * i)
+                    if all((c + F * s_ - A).length <= R_ for s_ in (-E / 2, E / 2)):
+                        ctr[k] = c
+                        break
+                else:
+                    break
+            if len(ctr) == len(legs_m):
+                break
+            E *= 0.85
+        for k in legs_m:
+            ctr.setdefault(k, tips[k])
+        E = max(E, 0.08 * leg_len)
+        T = E / (g["duty"] * v)
+        n = max(8, int(round(T * fps)))
+        T = n / fps
+        v = E / (g["duty"] * T)
+        R = 1.6 * max(rig.length, leg_len)
+        omega = turn * v / R
+        centre = sum(tips.values(), Vector()) / len(tips)
+        centre -= U * centre.dot(U)
+        C = centre + L * (R * turn)
+        lift = g["lift"] * h_root
+
+        def at(k, u):
+            b = ctr[k]
+            if not turn:
+                return b + F * (E / 2 - E * u)
+            a = omega * g["duty"] * T * (0.5 - u)
+            return C + Quaternion(U, a) @ (b - C)
+
+        def pose(t, ph):
+            D = {}
+            w = 2 * math.pi * ph
+            sets = 2 if n_pairs <= 4 else 1
+            off = CR_ + U * (-0.025 * h_root * (0.5 + 0.5 * math.cos(2 * sets * w)))
+            q_h = Quaternion(U, math.radians(2.0) * math.sin(w)) if n_pairs <= 4 else Quaternion()
+            # a long trunk bends in a wave with its legs (a centipede's), a short one sways a little
+            amp = math.radians(3.0 if n_pairs > 4 else 1.5) * (1.5 if gait == "run" else 1.0)
+            spine_q = [Quaternion(U, amp * math.sin(w + 2 * math.pi * j / max(n_tr, 1))) for j in range(n_tr)]
+            head_q = Quaternion(U, -amp * math.sin(w))
+            tail_q = [Quaternion(U, math.radians(3) * math.sin(w - 0.6 * i)) for i in range(len(rig.tail))]
+            abd_q = [Quaternion(U, math.radians(-2.5) * math.sin(w))]
+            if turn:
+                spine_q = [Quaternion(U, turn * math.radians(4)) @ q for q in spine_q]
+                head_q = Quaternion(U, turn * math.radians(8)) @ head_q
+                abd_q = [Quaternion(U, -turn * math.radians(5)) @ q for q in abd_q]
+            claws = {s: (Quaternion(U, (1 if s == "L" else -1) * math.radians(3) * math.sin(w)), None, None,
+                         math.radians(4) * (1 + math.sin(2 * w))) for s in rig.claws}
+            ml_body(rig, D, off, q_h, spine_q, head_q, tail_q, close, abd_q=abd_q, mand=math.radians(3) * math.sin(2 * w),
+                    claws=claws, ant=math.radians(6) * math.sin(w))
+            for k in rig.mlegs:
+                p = (ph - ml_phase(k, n_pairs, gait)) % 1.0
+                if p < g["duty"]:
+                    foot, curl = at(k, p / g["duty"]), 0.0
+                else:
+                    u = (p - g["duty"]) / (1 - g["duty"])
+                    a, b = at(k, 1.0), at(k, 0.0)
+                    up_ = lift * math.sin(math.pi * u)
+                    foot = a + (b - a) * smooth(u) + U * up_
+                    # (the tarsus curled no further than drops its tip by half the lift: a long hooked one went in)
+                    t_len = max((tips[k] - rig.H[rig.mlegs[k][-1]]).length, 1e-6)
+                    curl = min(0.35 * math.sin(math.pi * u), math.asin(min(1.0, 0.5 * up_ / t_len)))
+                rig.mleg(D, k, foot, curl=curl)
+            rest_fk(rig, D)
+            return D
+        return pose, n, v, ({"turn": round(math.degrees(omega), 2)} if turn else {})
+
+    if clip == "idle":
+        n = 90
+
+        def pose(t, ph):
+            D = {}
+            w = 2 * math.pi * ph
+            k_ = min(1.0, 4.0 / n_pairs)   # (many legs: a stiller body - each sway drags as many planted feet)
+            off = CR_ + U * (0.01 * h_root * k_ * math.sin(2 * w))
+            q_h = Quaternion(F, math.radians(1.0) * k_ * math.sin(w))
+            claws = {s: (Quaternion(U, (1 if s == "L" else -1) * math.radians(4) * math.sin(w + 0.5)), None, None,
+                         math.radians(6) * (1 + math.sin(3 * w))) for s in rig.claws}
+            ml_body(rig, D, off, q_h, [Quaternion(U, math.radians(1.2) * k_ * math.sin(w))], Quaternion(U, math.radians(6) * math.sin(w)),
+                    [Quaternion(U, math.radians(4) * math.sin(w - 0.5 * i)) @ Quaternion(L, math.radians(2) * math.sin(2 * w)) for i in range(len(rig.tail))],
+                    close, abd_q=[Quaternion(L, math.radians(2.0) * math.sin(2 * w))], mand=math.radians(6) * max(0.0, math.sin(4 * w)),
+                    claws=claws, ant=math.radians(14) * math.sin(w) + math.radians(6) * math.sin(5 * w))
+            plant_all(D)
+            rest_fk(rig, D)
+            return D
+        return pose, n, 0.0, {}
+
+    if clip == "attack":   # a lunge: drawn back and up, the front legs raised; thrust forward and down, mandibles wide
+        n = 36
+        T_ = [0.0, 0.4, 0.55, 0.75, 1.2]
+        offs = [Vector(), -F * 0.08 * h_root + U * 0.1 * h_root, F * 0.14 * h_root - U * 0.04 * h_root, F * 0.06 * h_root, Vector()]
+        # (no further than the planted feet reach: a lunge past them dragged them along)
+        offs = [CR_ + (o * min(1.0, ml_reach(rig, tips, o, CR_)) if o.length > 1e-9 else o) for o in offs]
+        pitch = [0.0, -12.0, 4.0, 1.0, 0.0]
+        mand = [0.0, 25.0, 30.0, 0.0, 0.0]
+        raise_ = [0.0, 1.0, 0.2, 0.0, 0.0]
+        front = [k for k in rig.mlegs if int(k[1:]) == 1]
+
+        def pose(t, ph):
+            D = {}
+            tt = ph * T_[-1]
+            val = lambda arr: track(list(zip(T_, arr)), tt)  # noqa: E731
+            off = track(list(zip(T_, offs)), tt)
+            lift = val([0.0, 1.0, 0.8, 0.3, 0.0])   # (pincers raised off the ground with the lunge: they lie on it)
+            claws = {s: (Quaternion(L, -math.radians(22) * lift), Quaternion(L, math.radians(10) * lift), None,
+                         math.radians(val([0, 25, 0, 0, 0]))) for s in rig.claws}
+            ml_body(rig, D, off, Quaternion(L, math.radians(val(pitch))), [], Quaternion(L, math.radians(val(pitch)) * 0.5),
+                    [Quaternion(L, math.radians(-8) * val(raise_))] * len(rig.tail), close, mand=math.radians(val(mand)), claws=claws)
+            r = val(raise_)
+            for k in rig.mlegs:
+                if k in front and r > 0:
+                    up = tips[k] + U * (0.9 * h_root * r) + F * (0.25 * h_root * r)
+                    rig.mleg(D, k, tips[k].lerp(up, min(1.0, r)), curl=0.3 * r)
+                else:
+                    rig.mleg(D, k, tips[k])
+            rest_fk(rig, D)
+            return D
+        return pose, n, 0.0, {}
+
+    if clip in ("claw_snap", "claw_attack"):
+        shut = {s: claw_closed(rig, s) for s in rig.claws}
+        if clip == "claw_snap":   # open wide, snap shut - twice, the arms raised a little
+            n = 30
+            T_ = [0.0, 0.2, 0.3, 0.5, 0.6, 1.0]
+            opn = [0.0, 1.0, -1.0, 1.0, -1.0, 0.0]
+            arm = [0.0, 1.0, 1.0, 1.0, 1.0, 0.0]
+            reach = [0.0] * 6
+        else:                     # reach out with the pincers open, shut them at full reach, pull back
+            n = 36
+            T_ = [0.0, 0.35, 0.55, 0.65, 0.9, 1.2]
+            opn = [0.0, 1.0, 1.0, -1.0, -1.0, 0.0]
+            arm = [0.0, 0.5, 0.2, 0.2, 0.4, 0.0]
+            reach = [0.0, 0.3, 1.0, 1.0, 0.4, 0.0]
+
+        def pose(t, ph):
+            D = {}
+            tt = ph * T_[-1]
+            val = lambda arr: track(list(zip(T_, arr)), tt)  # noqa: E731
+            o, a, r = val(opn), val(arm), val(reach)
+            claws = {}
+            for s in rig.claws:
+                sgn = 1 if s == "L" else -1
+                op = math.radians(30) * o if o > 0 else -o * shut[s]
+                # the arm raised (about the across axis) and swung in, the forearm stretched forward as it reaches
+                claws[s] = (Quaternion(L, -math.radians(14) * a - math.radians(10) * r) @ Quaternion(U, -sgn * math.radians(8) * r),
+                            Quaternion(L, math.radians(18) * r), Quaternion(L, math.radians(8) * r), op)
+            off = CR_ + F * (0.12 * h_root * r * min(1.0, ml_reach(rig, tips, F * 0.12 * h_root, CR_)))
+            ml_body(rig, D, off, Quaternion(L, math.radians(-3) * a), [], Quaternion(), [], close, mand=math.radians(8) * a, claws=claws)
+            plant_all(D)
+            rest_fk(rig, D)
+            return D
+        return pose, n, 0.0, {}
+
+    if clip == "sting":   # the tail drawn back, then struck forward over the head, the stinger down; back
+        n = 33
+        T_ = [0.0, 0.35, 0.5, 0.65, 1.1]
+        # (a tail curled over the back reaches forward only straightened: its root leans forward, its far segments
+        # uncurl, the stinger - hanging down at rest - turns its point forward; drawn back first, curled tighter)
+        base = [0.0, -12.0, 40.0, 30.0, 0.0]          # the tail's root turning (about the across axis, + forward)
+        uncurl = [0.0, 10.0, -30.0, -20.0, 0.0]       # its far segments straightening (- back) as it strikes
+        sting = [0.0, 15.0, -20.0, -12.0, 0.0]
+        pitch = [0.0, 3.0, -4.0, -2.0, 0.0]
+        nt = max(len(rig.tail), 1)
+        w_base = [max(0.0, 1.0 - 1.3 * i / max(nt - 1, 1)) for i in range(nt)]
+        w_far = [smooth((i / max(nt - 1, 1) - 0.3) / 0.5) for i in range(nt)]
+
+        def pose(t, ph):
+            D = {}
+            tt = ph * T_[-1]
+            val = lambda arr: track(list(zip(T_, arr)), tt)  # noqa: E731
+            b_, u_ = val(base), val(uncurl)
+            tail_q = [Quaternion(L, math.radians(b_ * w_base[i] + u_ * w_far[i])) for i in range(len(rig.tail))]
+            ml_body(rig, D, CR_ + F * (0.05 * h_root * max(0.0, val(pitch) / -4)), Quaternion(L, math.radians(val(pitch))), [],
+                    Quaternion(), tail_q, close, abd_q=[Quaternion(L, math.radians(-0.2 * b_))],
+                    sting_q=Quaternion(L, math.radians(val(sting))))
+            plant_all(D)
+            rest_fk(rig, D)
+            return D
+        return pose, n, 0.0, {}
+
+    # death: a shudder, the body sinks to the ground, the legs fold in under it and curl, the tail and pincers drop
+    n = 48
+    T_ = [0.0, 0.25, 0.7, 1.1, 1.6]
+    sink = [0.0, -0.1, 0.75, 0.9, 0.92]
+
+    def pose(t, ph):
+        D = {}
+        tt = ph * T_[-1]
+        val = lambda arr: track(list(zip(T_, arr)), tt)  # noqa: E731
+        s_ = val(sink)
+        shake = math.radians(4) * math.sin(tt * 40) * max(0.0, 1 - tt / 0.6)
+        roll = math.radians(track([(0.0, 0.0), (0.7, 0.0), (1.2, 12.0), (1.6, 14.0)], tt))
+        # (down to the ground, the body's lowest skin on it - the roll lifts one side, so a little above)
+        drop = 0.75 * (rig.body_low - rig.ground) if rig.body_low is not None else 0.7 * h_root
+        off = -U * (max(0.0, drop) * max(0.0, s_))
+        claws = {s: (Quaternion(L, -math.radians(14) * max(0.0, s_)), Quaternion(L, math.radians(18) * max(0.0, s_)), None,
+                     math.radians(12) * max(0.0, s_)) for s in rig.claws}
+        # (the tail falls back to the ground at its root, its far segments straightening)
+        tail_d = [Quaternion(L, math.radians(-45 if i == 0 else -10) * max(0.0, s_)) for i in range(len(rig.tail))]
+        ml_body(rig, D, off, Quaternion(F, roll) @ Quaternion(U, shake), [], Quaternion(L, math.radians(15) * max(0.0, s_)),
+                tail_d, close, mand=math.radians(20) * max(0.0, s_),
+                ant=math.radians(-20) * max(0.0, s_))
+        fold = smooth(max(0.0, (tt - 0.35) / 0.9))
+        for k, ch in rig.mlegs.items():
+            root = D[ch[0]] @ rig.H[ch[0]] if ch[0] in D else rig.H[ch[0]]
+            p_ = rig.PAR[ch[0]]
+            root = (D[p_] @ rig.H[ch[0]]) if p_ in D else rig.H[ch[0]]
+            inward = root + (tips[k] - root) * 0.45 + U * (0.15 * h_root)
+            rig.mleg(D, k, tips[k].lerp(inward, fold) - U * (0.0 if fold > 0 else 0.0), curl=0.8 * fold)
+        rest_fk(rig, D)
+        return D
+    return pose, n, 0.0, {}
+
+
 # ---------------------------------------------------------------- all
 def make_clips(arm, meshes, names=None, fps=30, close_deg=None):
     """the creature's procedural clips (names: the clips' ids - idle, walk, run ...; all of its body kind when empty)
     keyed as actions with NLA tracks named as clip_name() gives. Returns [{name, frames, seconds, loop, speed}]."""
+    if creature_templates._MT is not None and body_kind(arm) in creature_templates._MT.TEMPLATES:   # (a drone, a turret)
+        import mech_clips
+        return mech_clips.make_clips(arm, meshes, names, fps, close_deg)
     rig = Rig(arm, meshes)
     if rig.kind is None:
-        raise RuntimeError("not a quadruped, a bird or a serpent by its bones' names")
+        raise RuntimeError("not a quadruped, a bird, a serpent or a multi-legged creature by its bones' names")
     close = math.radians(close_deg) if close_deg else 0.0
     open_deg = 28.0 if rig.jaw else 0.0
     out = []
     for c in (names or CLIPS[rig.kind]):
         if c not in CLIPS[rig.kind]:
+            continue
+        need = creature_templates.PROC_NEEDS.get(c)
+        if need and need not in rig.REST:   # (no pincers, no stinger: not its clip)
             continue
         extra = {}
         if rig.kind == "quadruped":
@@ -899,6 +1378,8 @@ def make_clips(arm, meshes, names=None, fps=30, close_deg=None):
                     extra = {"turn": round(deg, 2)}   # (degrees a second the body turns: + to the left)
         elif rig.kind == "bird":
             pose, n, v = bird_fns(rig, c, close)
+        elif rig.kind == "multileg":
+            pose, n, v, extra = ml_fns(rig, c, close)
         else:
             pose, n, v = serp_fns(rig, c, close)
         loop = c in LOOPS
