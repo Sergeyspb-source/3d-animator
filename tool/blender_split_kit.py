@@ -1,12 +1,16 @@
 """Runs INSIDE Blender (background): split a "kit sheet" model (Tripo and similar: body, helmet, armour, weapons
 laid out side by side in one mesh) into separate GLB items.
 
-    blender -b -P blender_split_kit.py -- kit.glb out_dir [min_verts=300]
+    blender -b -P blender_split_kit.py -- kit.glb out_dir [min_verts=40] [join=part_03:part_01,part_06:part_02]
 
-Loose pieces are found after welding UV-seam vertices; pieces smaller than min_verts (rivets, straps that came
-apart) join the big piece whose bounding box contains them. Each item is written as out_dir/part_NN.glb with its
-origin at the bottom centre, plus a labelled overview render out_dir/overview.png.
-Prints lines starting with KIT_.
+Loose pieces are found after welding UV-seam vertices. A piece joins a bigger one, whatever its size, when it belongs to
+it: its box lies mostly (80 %) inside the other's (a mug's ale, a shelf's brackets), or it stands on or under it - its
+footprint mostly inside the other's, no gap between them (a pot's lid); a sliver (few vertices, nearly flat: a strip of
+board that came apart) or a piece under min_verts joins the nearest. Everything else is an item of its own, down to
+min_verts (a spoon of 119 vertices beside a bowl stays a spoon; min_verts=600 or 150 by hand was needed before, and
+each time something else went wrong). join= merges items by hand after that (the page's «Join with...»), named as the
+same run names them. Each item is written as out_dir/part_NN.glb with its origin at the bottom centre, plus a labelled
+overview render out_dir/overview.png and out_dir/kit.json. Prints lines starting with KIT_.
 """
 import json
 import math
@@ -20,7 +24,9 @@ from mathutils import Vector
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, out = argv[0], Path(argv[1])
 opt = dict(a.split("=", 1) for a in argv[2:] if "=" in a)
-min_verts = int(opt.get("min_verts", 300))
+min_verts = int(opt.get("min_verts", 40))
+joins = [tuple(x.split(":", 1)) for x in opt.get("join", "").split(",") if ":" in x]
+INSIDE, SLIVER_VERTS = 0.8, 100
 out.mkdir(parents=True, exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -58,30 +64,92 @@ def bbox(o):
     return (Vector([min(p[i] for p in ps) for i in range(3)]), Vector([max(p[i] for p in ps) for i in range(3)]))
 
 
-big = [o for o in pieces if len(o.data.vertices) >= min_verts]
-small = [o for o in pieces if len(o.data.vertices) < min_verts]
-boxes = {o.name: bbox(o) for o in big}
-for s in small:  # a loose rivet or strap goes to the item it sits on (or the nearest one)
-    lo, hi = bbox(s)
-    c = (lo + hi) / 2
+box = {o.name: bbox(o) for o in pieces}
+nv = {o.name: len(o.data.vertices) for o in pieces}
+klo = Vector([min(box[o.name][0][i] for o in pieces) for i in range(3)])
+khi = Vector([max(box[o.name][1][i] for o in pieces) for i in range(3)])
+tol = max((khi - klo).length * 0.004, 1e-4)   # (a flat napkin's box has some depth; «touching» is this close)
 
-    def dist(o):
-        blo, bhi = boxes[o.name]
-        d = Vector([max(blo[i] - c[i], 0, c[i] - bhi[i]) for i in range(3)])
-        return d.length
 
-    host = min(big, key=dist)
-    bpy.ops.object.select_all(action="DESELECT")
-    s.select_set(True)
-    host.select_set(True)
-    bpy.context.view_layer.objects.active = host
-    bpy.ops.object.join()
+def ext(n, i):
+    lo, hi = box[n]
+    return max(hi[i] - lo[i], tol)
+
+
+def overlap(a, b, axes):
+    """The share of a's box (over these axes) inside b's box grown by tol."""
+    alo, ahi = box[a]
+    blo, bhi = box[b]
+    f = 1.0
+    for i in axes:
+        lo, hi = max(alo[i], blo[i] - tol), min(ahi[i], bhi[i] + tol)
+        f *= max(hi - lo, 0) / ext(a, i) if ahi[i] - alo[i] > tol else (1.0 if blo[i] - tol <= alo[i] <= bhi[i] + tol else 0.0)
+    return f
+
+
+def gap(a, b):
+    alo, ahi = box[a]
+    blo, bhi = box[b]
+    return Vector([max(blo[i] - ahi[i], 0, alo[i] - bhi[i]) for i in range(3)]).length
+
+
+vol = {n: ext(n, 0) * ext(n, 1) * ext(n, 2) for n in box}
+names = sorted(box, key=lambda n: vol[n])   # small first: each looks for a bigger home
+host = {}
+for k, n in enumerate(names):
+    bigger = names[k + 1:]
+    if not bigger:
+        break
+    dims = sorted(box[n][1][i] - box[n][0][i] for i in range(3))
+    sliver = nv[n] < min_verts or (nv[n] < SLIVER_VERTS and dims[0] < tol * 1.5)
+    held = [(overlap(n, m, (0, 1, 2)), -vol[m], m) for m in bigger]
+    held = [h for h in held if h[0] >= INSIDE]
+    sits = [(overlap(n, m, (0, 1)), -vol[m], m) for m in bigger if gap(n, m) <= tol]
+    sits = [h for h in sits if h[0] >= INSIDE]
+    if held or sits:
+        host[n] = max(held or sits)[2]   # (the most of it inside; the tightest of equals)
+    elif sliver:
+        host[n] = min(bigger, key=lambda m: gap(n, m))
+
+
+def root(n):
+    while n in host:
+        n = host[n]
+    return n
+
+
+obj = {o.name: o for o in pieces}
+groups = {}
+for n in names:
+    groups.setdefault(root(n), []).append(n)
+for r, ms in groups.items():
+    rest = [m for m in ms if m != r]
+    if rest:
+        bpy.ops.object.select_all(action="DESELECT")
+        for m in rest:
+            obj[m].select_set(True)
+        obj[r].select_set(True)
+        bpy.context.view_layer.objects.active = obj[r]
+        bpy.ops.object.join()
+big = [obj[r] for r in groups]
 big.sort(key=lambda o: (round(-bbox(o)[1].z, 1), bbox(o)[0].x))  # top row first, left to right
 items = []
 for i, o in enumerate(big):
     lo, hi = bbox(o)
     o.name = f"part_{i:02d}"
     o.data.name = o.name
+# items joined by hand (join=part_03:part_01): the first goes into the second, the names stay as this run gives them
+by = {o.name: o for o in big}
+for a_, b_ in joins:
+    if a_ in by and b_ in by and a_ != b_:
+        bpy.ops.object.select_all(action="DESELECT")
+        by[a_].select_set(True)
+        by[b_].select_set(True)
+        bpy.context.view_layer.objects.active = by[b_]
+        bpy.ops.object.join()
+        big.remove(by.pop(a_))
+for o in big:
+    lo, hi = bbox(o)
     items.append(dict(name=o.name, verts=len(o.data.vertices), faces=len(o.data.polygons),
                       size=[round(x, 3) for x in (hi - lo)], centre=[round(x, 3) for x in (lo + hi) / 2]))
 
@@ -114,7 +182,7 @@ labels = []
 for o, it in zip(big, items):
     t = bpy.data.curves.new(o.name + "_t", "FONT")
     t.body = o.name[-2:]
-    t.size = (hi.z - lo.z) * 0.05
+    t.size = max(hi.z - lo.z, (hi.x - lo.x) * 0.3) * 0.05   # (a low, wide kit - mugs and bread - had specks)
     to = bpy.data.objects.new(o.name + "_t", t)
     blo, bhi = bbox(o)
     to.location = Vector(((blo.x + bhi.x) / 2, lo.y - 0.05, bhi.z + 0.005))

@@ -65,6 +65,9 @@ def _roots():
     roots = [Path(cfg["export_dir"]), Path(cfg["work_dir"])]
     if cfg.get("input_dir"):
         roots.append(Path(cfg["input_dir"]))
+    import kit_split as KS   # (the folder of the user's generated models, G:/Models: Models -> Take a kit apart)
+    if KS.models_dir():
+        roots.append(KS.models_dir())
     return [r.resolve() for r in roots]
 
 
@@ -1180,6 +1183,39 @@ async def model_import_glb(req: Request):
         return MI.import_glb(str(_allowed(p.get("path") or "")), p.get("category") or "prop", p.get("name") or "")
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+# ------------------------------------------------------------------ Models -> Take a kit apart (web/kit_split.py)
+@app.get("/api/kit/sources")
+def kit_sources():
+    import kit_split as KS
+    md = KS.models_dir()
+    return {"models_dir": md.as_posix() if md else None, "list": KS.sources()}
+
+
+@app.get("/api/kit/state")
+def kit_state(src: str):
+    import kit_split as KS
+    return KS.state(str(_allowed(src)))
+
+
+@app.post("/api/kit/split")
+async def kit_split(req: Request):
+    import kit_split as KS
+    p = await req.json()
+    src = _allowed(p.get("src") or "")
+    t = tasks.submit(Task("kit", _t("web.kit_task") + " · " + src.stem, KS.split_task(str(src), int(p.get("min_verts") or 40), p.get("joins") or []),
+                          meta={"job": "kit", "src": src.as_posix()}))
+    return {"ok": True, "task": t.summary()}
+
+
+@app.post("/api/kit/save")
+async def kit_save(req: Request):
+    import kit_split as KS
+    p = await req.json()
+    src = _allowed(p.get("src") or "")
+    return await asyncio.to_thread(KS.save, str(src), p.get("parts") or [], bool(p.get("own_tex", True)),
+                                   bool(p.get("to_export")), p.get("category") or "prop")
 
 # ------------------------------------------------------------------ the styles' pictures (hair, beards: on their buttons)
 STYLE_THUMBS = HERE / "style_thumbs"

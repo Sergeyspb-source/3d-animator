@@ -1,0 +1,186 @@
+"""Models -> Take a kit apart: one GLB holding several separate objects (a Tripo «kit sheet»: a table, mugs and bread
+laid out apart; ten relics) split into a model per object.
+
+1) split_task(src, min_verts, joins): tool/blender_split_kit.py in Blender, through the machine-wide heavy lane
+   (tool/blender_queue.py), into the kit's work folder work/kit_split/<name>_<hash>/ - part_NN.glb, overview.png
+   (numbered), kit.json; nothing is written beside the source yet. joins: [[«part_03», «part_01»], ...] the page's
+   «Join with...» (the same run's names);
+2) state(src): that split as the page shows it - the parts, their sizes, the names to suggest (the item's prompt.txt
+   «Kit parts: a; b; c», the order the parts come in: left to right), the folder they will go to;
+3) save(src, parts, own_tex, to_export, category): the parts kept, under their names, to <the source's folder>/parts/
+   <name>.glb (an uploaded file's: the work folder's parts/); own_tex - each part's own small texture cut out of the
+   kit's whole atlas (glb_own_atlas: a spoon was 4 MB of a 2048 atlas); to_export - each also one of the app's models,
+   export/<category>/<name>/ (web/model_import.import_glb: Materials, Release see it).
+
+models_dir(): where the user keeps the generated models (G:/Models) - SF3D_MODELS_DIR, else config «models_dir», else
+G:/Models when it is there; never on the test bench (export redirected) unless SF3D_MODELS_DIR says so."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import sf3d_tool as T
+from tasks import NO_WINDOW
+
+ROOT = Path(__file__).resolve().parent.parent   # tool/
+PROPS = ("prop", "item", "building", "vegetation")
+
+
+def models_dir() -> Path | None:
+    env = os.environ.get("SF3D_MODELS_DIR")
+    if env:
+        return Path(env)
+    if os.environ.get("SF3D_EXPORT_DIR"):   # (the test bench: the user's own folders are never listed there)
+        return None
+    cfg = T.load_config()
+    for p in (cfg.get("models_dir"), "G:/Models"):
+        if p and Path(p).is_dir():
+            return Path(p)
+    return None
+
+
+def sources() -> list[dict]:
+    """The GLBs to take apart: the models folder's (not the parts made of them) and the export's props and items."""
+    out = []
+    md = models_dir()
+    if md and md.is_dir():
+        for p in sorted(md.rglob("*.glb")):
+            if "parts" not in p.relative_to(md).parts[:-1]:
+                out.append({"path": p.as_posix(), "label": p.relative_to(md).as_posix(), "group": "models"})
+    import model_import as MI
+    for k, v in MI.export_assets().items():
+        if k.split("/", 1)[0] in PROPS:
+            out.append({"path": v, "label": k, "group": "export"})
+    return out
+
+
+def _work(src: Path) -> Path:
+    h = hashlib.sha1(str(src.resolve()).lower().encode()).hexdigest()[:8]
+    return Path(T.load_config()["work_dir"]) / "kit_split" / f"{T.slug(src.stem)[:40]}_{h}"
+
+
+def _uploaded(src: Path) -> bool:
+    return (Path(T.load_config()["work_dir"]) / "web_uploads").resolve() in src.resolve().parents
+
+
+def out_dir(src: Path) -> Path:
+    """Where the parts go: beside the source (its folder's parts/), an uploaded file's into its work folder."""
+    return _work(src) / "parts" if _uploaded(src) else src.parent / "parts"
+
+
+def kit_names(src: Path) -> list[str]:
+    """The names the kit was asked for (prompt.txt beside it: the last «Kit parts: a; b; c»), as file names."""
+    p = src.parent / "prompt.txt"
+    if not p.is_file():
+        return []
+    lines = [x for x in p.read_text(encoding="utf-8", errors="replace").splitlines() if x.lower().startswith("kit parts:")]
+    if not lines:
+        return []
+    out = []
+    for x in lines[-1].split(":", 1)[1].split(";"):
+        x = re.sub(r"\([^)]*\)", "", x).strip()
+        if x:
+            words = T.slug(x).split("_")
+            name = ""
+            for w in words:   # (whole words, at most ~32 letters: «wooden_tankard_of_ale_with»)
+                if len(name) + len(w) + 1 > 32 and name:
+                    break
+                name = f"{name}_{w}" if name else w
+            out.append(name)
+    return out
+
+
+def state(src: str) -> dict:
+    s = Path(src)
+    w = _work(s)
+    kit = w / "kit.json"
+    names = kit_names(s)
+    base = {"src": s.as_posix(), "out": out_dir(s).as_posix(), "names": names, "parts": [], "overview": None}
+    if not kit.is_file():
+        return base
+    try:
+        d = json.loads(kit.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return base
+    parts = []
+    for it in d.get("items", []):
+        glb = w / f"{it['name']}.glb"
+        i = int(it["name"].rsplit("_", 1)[-1]) if it["name"].rsplit("_", 1)[-1].isdigit() else -1   # (by its number:
+        if glb.is_file():                                                                            # a join leaves a gap)
+            parts.append({"part": it["name"], "glb": glb.as_posix(), "verts": it.get("verts"), "size": it.get("size"),
+                          "kb": round(glb.stat().st_size / 1024), "name": names[i] if 0 <= i < len(names) else it["name"]})
+    ov = w / "overview.png"
+    return {**base, "parts": parts, "overview": ov.as_posix() if ov.is_file() else None, "work": w.as_posix(),
+            "min_verts": d.get("min_verts"), "joins": d.get("joins") or []}
+
+
+def split_task(src: str, min_verts: int = 40, joins=()):
+    s = Path(src)
+
+    def run(task):
+        if not s.is_file():
+            raise ValueError(f"no file: {s}")
+        w = _work(s)
+        for old in list(w.glob("part_*.glb")) + [w / "overview.png", w / "kit.json"]:
+            old.unlink(missing_ok=True)
+        w.mkdir(parents=True, exist_ok=True)
+        args = [str(s), str(w), f"min_verts={int(min_verts)}"]
+        j = ",".join(f"{a}:{b}" for a, b in joins or [] if a and b)
+        if j:
+            args.append(f"join={j}")
+        task.set_lines([f"Blender: {s.name} (min_verts={int(min_verts)}{', join ' + j if j else ''})"])
+        cmd = [sys.executable, str(ROOT / "blender_queue.py"), "--", "-b", "--factory-startup", "-P",
+               str(ROOT / "blender_split_kit.py"), "--", *args]
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
+                           creationflags=NO_WINDOW)
+        lines = [x for x in r.stdout.splitlines() if x.startswith("KIT_")]
+        if not any(x.startswith("KIT_OK") for x in lines):
+            raise RuntimeError(((r.stdout or "") + (r.stderr or ""))[-800:] or f"blender exit {r.returncode}")
+        kit = w / "kit.json"
+        d = json.loads(kit.read_text(encoding="utf-8"))
+        d.update(min_verts=int(min_verts), joins=[list(x) for x in joins or []])
+        kit.write_text(json.dumps(d, indent=2), encoding="utf-8")
+        task.set_lines(lines)
+        return state(str(s))
+    return run
+
+
+def save(src: str, parts: list, own_tex: bool = True, to_export: bool = False, category: str = "prop") -> dict:
+    s = Path(src)
+    st = state(src)
+    have = {p["part"]: p for p in st["parts"]}
+    dst_dir = out_dir(s)
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    saved, exported, used, errors = [], [], set(), []
+    for x in parts:
+        p = have.get(x.get("part"))
+        if not p or not x.get("keep", True):
+            continue
+        base = T.slug(x.get("name") or p["part"])[:48] or p["part"]
+        name, n = base, 1
+        while name in used:
+            n += 1
+            name = f"{base}_{n}"
+        used.add(name)
+        dst = dst_dir / f"{name}.glb"
+        shutil.copy2(p["glb"], dst)
+        if own_tex:
+            try:
+                import glb_own_atlas as OA
+                OA.own_atlas(dst)
+            except Exception as e:   # noqa: BLE001  (the part keeps the whole atlas)
+                errors.append(f"{name}: {str(e)[:120]}")
+        saved.append({"name": name, "path": dst.as_posix(), "kb": round(dst.stat().st_size / 1024)})
+        if to_export:
+            import model_import as MI
+            try:
+                exported.append(MI.import_glb(str(dst), category, name)["asset"])
+            except ValueError as e:
+                errors.append(f"{name}: {e}")
+    return {"ok": bool(saved), "out": dst_dir.as_posix(), "saved": saved, "exported": exported, "errors": errors}

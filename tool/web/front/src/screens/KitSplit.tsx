@@ -1,0 +1,158 @@
+// Models -> Take a kit apart: one GLB holding several separate objects (a Tripo kit sheet: mugs, bread and a platter
+// laid out apart; ten relics) split into a model per object (web/kit_split.py: Blender in the heavy lane). The stage:
+// the kit before it is split, then the numbered overview and a card per part - its name (the item's prompt.txt «Kit
+// parts» suggests them), keep or drop it, «Join with...» for a stray piece (the kit split again with that join). The
+// panel: the kit (the models folder's GLBs and the export's props, or any GLB), the split, and saving the parts kept
+// beside the source (<folder>/parts/<name>.glb), each with its own small texture, and into export as items if asked.
+import { useEffect, useState } from 'react';
+import { Button, Checkbox, FileButton, Group, NumberInput, ScrollArea, Select, Stack, Text, TextInput } from '@mantine/core';
+import { useLocalStorage } from '@mantine/hooks';
+import { notifications } from '@mantine/notifications';
+import { IconCut, IconDeviceFloppy, IconUpload } from '@tabler/icons-react';
+import { fileUrl, get, live, onTaskFinished, post, upload, useStore } from '../api';
+import { plain, useT } from '../i18n';
+import Viewer3D from '../components/Viewer3D';
+import LoadingVeil from '../components/LoadingVeil';
+import ModelThumb, { assetOption } from '../components/ModelThumb';
+import { ZoomImage } from '../components/Zoom';
+import { CAT_KEY } from './ModelCheck';
+
+type Part = { part: string; glb: string; verts: number; size: number[]; kb: number; name: string };
+type KitState = { src: string; out: string; names: string[]; parts: Part[]; overview: string | null; work?: string; min_verts?: number; joins: string[][] };
+type Src = { path: string; label: string; group: 'models' | 'export' };
+type Edit = { name: string; keep: boolean };
+
+const m2 = (x: number) => x.toFixed(2).replace('.', ',');
+
+export default function KitSplit() {
+  const t = useT();
+  const [src, setSrc] = useLocalStorage<string | null>({ key: 'sf3d.kit_src', defaultValue: null });
+  const [list, setList] = useState<{ models_dir: string | null; list: Src[] } | null>(null);
+  const [st, setSt] = useState<KitState | null>(null);
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [minVerts, setMinVerts] = useState<number | string>(40);
+  const [ownTex, setOwnTex] = useLocalStorage({ key: 'sf3d.kit_own_tex', defaultValue: true });
+  const [toExport, setToExport] = useLocalStorage({ key: 'sf3d.kit_export', defaultValue: false });
+  const [cat, setCat] = useLocalStorage({ key: 'sf3d.kit_cat', defaultValue: 'prop' });
+  const [saving, setSaving] = useState(false);
+  const finished = useStore(live, (s) => s.finished);
+  const busy = useStore(live, (s) => Object.values(s.tasks).some((x) => x.kind === 'kit' && x.meta?.src === st?.src && (x.status === 'running' || x.status === 'queued')));
+
+  const loadList = () => get<{ models_dir: string | null; list: Src[] }>('/api/kit/sources').then(setList).catch(() => setList(null));
+  const load = (s: string | null) => {
+    if (!s) { setSt(null); return; }
+    get<KitState>(`/api/kit/state?src=${encodeURIComponent(s)}`).then((x) => {
+      setSt(x);
+      setEdits(Object.fromEntries(x.parts.map((p) => [p.part, { name: p.name, keep: true }])));
+      if (x.min_verts) setMinVerts(x.min_verts);
+    }).catch(() => setSt(null));
+  };
+  useEffect(() => { loadList(); }, [finished]);
+  useEffect(() => { load(src); }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onTaskFinished((tk) => {
+    if (tk.kind !== 'kit') return;
+    if (tk.status === 'error') notifications.show({ color: 'rust', title: tk.title, message: tk.error || '', autoClose: false });
+    if (tk.status === 'done' && tk.meta?.src === st?.src) load(src);
+  }), [st?.src, src]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const split = (joins: string[][]) => src && post('/api/kit/split', { src, min_verts: Number(minVerts) || 40, joins })
+    .catch((e) => notifications.show({ color: 'rust', message: String(e) }));
+  const pick = async (f: File | null) => {
+    if (!f) return;
+    const [u] = await upload([f]);
+    setSrc(u.path);
+  };
+  const save = async () => {
+    if (!st || !src) return;
+    setSaving(true);
+    try {
+      const parts = st.parts.map((p) => ({ part: p.part, name: edits[p.part]?.name || p.part, keep: edits[p.part]?.keep ?? true }));
+      const r = await post<{ ok: boolean; out: string; saved: { name: string; kb: number }[]; exported: string[]; errors: string[] }>('/api/kit/save',
+        { src, parts, own_tex: ownTex, to_export: toExport, category: cat });
+      notifications.show({ color: r.ok ? 'patina' : 'rust', autoClose: r.errors.length ? false : 10000,
+        message: [t('web.kit_saved', r.saved.length, r.out.replaceAll('/', '\\')), r.saved.map((x) => `${x.name} (${x.kb} КБ)`).join(', '),
+          r.exported.length ? t('web.kit_exported', r.exported.join(', ')) : '', ...r.errors].filter(Boolean).join('\n') });
+    } catch (e) { notifications.show({ color: 'rust', message: String(e) }); }
+    setSaving(false);
+  };
+
+  const all = list?.list || [];
+  const paths = Object.fromEntries(all.map((x) => [x.path, x.path]));
+  const data = [
+    { group: list?.models_dir ? list.models_dir.replaceAll('/', '\\') : t('web.kit_models'), items: all.filter((x) => x.group === 'models').map((x) => ({ value: x.path, label: x.label })) },
+    { group: 'export', items: all.filter((x) => x.group === 'export').map((x) => ({ value: x.path, label: x.label })) },
+  ].filter((g) => g.items.length);
+  const known = all.some((x) => x.path === src);
+  if (src && !known) data.unshift({ group: t('web.kit_uploaded'), items: [{ value: src, label: src.split('/').pop() || src }] });
+  const parts = st?.parts || [];
+  const kept = parts.filter((p) => edits[p.part]?.keep ?? true).length;
+
+  return (
+    <div className="work two">
+      <div className="stage plainstage kit-stage">
+        {parts.length > 0 && st ? (
+          <ScrollArea className="gallery">
+            <div className="stage-line">{t('web.kit_parts_here')}</div>
+            {st.overview && <div className="kit-overview"><ZoomImage src={st.overview} url={fileUrl(st.overview, st.work)} caption={t('web.kit_overview')} fit="contain" /></div>}
+            <div className="kit-grid">
+              {parts.map((p) => {
+                const e = edits[p.part] || { name: p.name, keep: true };
+                const set = (x: Partial<Edit>) => setEdits({ ...edits, [p.part]: { ...e, ...x } });
+                return (
+                  <div key={p.part} className={'kit-card' + (e.keep ? '' : ' off')}>
+                    <Group gap={8} wrap="nowrap" align="flex-start">
+                      <ModelThumb path={p.glb} size={110} zoom />
+                      <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
+                        <Group gap={6} wrap="nowrap" justify="space-between">
+                          <Text size="sm" fw={700}>{p.part.slice(-2)}</Text>
+                          <Checkbox size="xs" label={t('web.kit_keep')} checked={e.keep} onChange={(ev) => set({ keep: ev.currentTarget.checked })} />
+                        </Group>
+                        <TextInput size="xs" aria-label={t('web.kit_name')} value={e.name} onChange={(ev) => set({ name: ev.currentTarget.value })} />
+                        <Text size="xs" c="dimmed">{t('web.kit_info', p.verts, m2(p.size[0]), m2(p.size[1]), m2(p.size[2]), p.kb)}</Text>
+                        <Select size="xs" placeholder={t('web.kit_join')} value={null} disabled={busy} clearable={false} comboboxProps={{ withinPortal: true }}
+                          data={parts.filter((x) => x.part !== p.part).map((x) => ({ value: x.part, label: `${x.part.slice(-2)} · ${edits[x.part]?.name || x.name}` }))}
+                          onChange={(v) => v && split([...(st.joins || []), [p.part, v]])} />
+                      </Stack>
+                    </Group>
+                  </div>);
+              })}
+            </div>
+          </ScrollArea>
+        ) : (
+          <div className="stage">
+            <Viewer3D url={src ? fileUrl(src) : null} empty={t('web.kit_none_src')} />
+            {src && <div className="stage-note">{plain(t('web.kit_what')).split(/(?<=[.!?])\s/)[0]}</div>}
+          </div>)}
+        {busy && <LoadingVeil text={t('web.kit_busy')} />}
+      </div>
+      <ScrollArea className="panel"><Stack gap="sm" p="sm">
+        <div className="panel-title">{t('web.step_kit')}</div>
+        <Group gap={8} wrap="nowrap" align="flex-end">
+          {src && <ModelThumb path={src} size={56} zoom />}
+          <Select style={{ flex: 1 }} label={t('web.kit_src')} placeholder={t('web.kit_pick_ph')} searchable value={src} data={data}
+            onChange={(v) => setSrc(v)} renderOption={assetOption(paths)} comboboxProps={{ width: 420, position: 'bottom-end' }} maxDropdownHeight={520}
+            nothingFoundMessage={t('web.nothing_found')} />
+        </Group>
+        <FileButton accept=".glb" onChange={pick}>
+          {(b) => <Button {...b} size="xs" variant="default" leftSection={<IconUpload size={14} />}>{t('web.kit_upload')}</Button>}
+        </FileButton>
+        <div className="field-note">{t('web.kit_what')}</div>
+        <Button leftSection={<IconCut size={16} />} disabled={!src || busy} loading={busy} onClick={() => split([])}>{parts.length ? t('web.kit_again') : t('web.kit_go')}</Button>
+        <details className="files">
+          <summary>{t('web.kit_adv')}</summary>
+          <NumberInput mt={6} size="xs" label={t('web.kit_min')} value={minVerts} min={1} max={5000} step={10} onChange={setMinVerts} />
+          {st?.joins?.length ? <Text size="xs" c="dimmed" mt={4}>{t('web.kit_joins', st.joins.map((j) => `${j[0].slice(-2)}→${j[1].slice(-2)}`).join(', '))}</Text> : null}
+        </details>
+        {parts.length > 0 && st && <>
+          <Text size="sm" fw={600} mt="xs">{t('web.kit_out_title')}</Text>
+          <div className="field-note">{t('web.kit_out', st.out.replaceAll('/', '\\'))}</div>
+          <Checkbox size="sm" label={t('web.kit_own_tex')} checked={ownTex} onChange={(e) => setOwnTex(e.currentTarget.checked)} />
+          <Checkbox size="sm" label={t('web.kit_export')} checked={toExport} onChange={(e) => { setToExport(e.currentTarget.checked); if (e.currentTarget.checked) setOwnTex(true); }} />
+          {toExport && <Select size="xs" label={t('web.mat_add_cat')} value={cat} allowDeselect={false} onChange={(v) => v && setCat(v)}
+            data={['prop', 'item', 'building', 'vegetation'].map((c) => ({ value: c, label: t(CAT_KEY[c] || c) }))} />}
+          <Button leftSection={<IconDeviceFloppy size={16} />} disabled={busy || !kept} loading={saving} onClick={save}>{t('web.kit_save', kept)}</Button>
+        </>}
+      </Stack></ScrollArea>
+    </div>
+  );
+}

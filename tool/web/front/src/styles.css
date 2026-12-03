@@ -274,3 +274,11 @@ body { overflow: hidden; font-variant-numeric: tabular-nums; background: var(--r
   color: var(--mantine-color-text); background: var(--lift); border: 1px solid var(--seam); }
 .stage-note b, .stage-line b { font-weight: 600; }
 .stage-strip.one-row { max-width: calc(100% - 20px); overflow-x: auto; }
+
+/* Models -> Take a kit apart (screens/KitSplit): the numbered overview, a card per part */
+.kit-stage > .stage { position: absolute; inset: 0; }
+.kit-overview { margin: 10px 12px 0; border-radius: 6px; overflow: hidden; background: #dcdce0; }
+.kit-overview img { width: 100%; max-height: 300px; object-fit: contain; display: block; cursor: zoom-in; }
+.kit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; padding: 10px 12px 16px; }
+.kit-card { border: 1px solid var(--seam); border-radius: 6px; padding: 8px; background: var(--lift); }
+.kit-card.off { opacity: .45; }

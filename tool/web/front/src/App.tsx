@@ -10,6 +10,7 @@ import { useT } from './i18n';
 import { SECTIONS, TOOLS, hashOf, parseHash, stepOf, type Route } from './nav';
 import TopBar from './components/TopBar';
 import ObjectPicker from './components/ObjectPicker';
+import KitSplit from './screens/KitSplit';
 import NavMenu from './components/NavMenu';
 import Dock from './components/Dock';
 import { ObjectsProvider, useObjects } from './objects';
@@ -84,6 +85,7 @@ export default function App({ initial }: { initial: AppState }) {
   else if (route.section === 'models' && route.step === 'ref') screen = <Reference go={go} />;
   else if (route.section === 'models' && route.step === 'batch') screen = <BatchScreen go={go} />;
   else if (route.section === 'models' && route.step === 'materials') screen = <ModelMaterials />;
+  else if (route.section === 'models' && route.step === 'kit') screen = <KitSplit />;
   else if (route.section === 'environment' && route.step === 'surfaces') screen = <Surfaces />;
   else if (route.section === 'environment' && route.step === 'fx') screen = <Effects />;
   else if (route.section === 'environment' && route.step === 'dungeons') screen = <Dungeons />;
