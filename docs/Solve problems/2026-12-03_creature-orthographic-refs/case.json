@@ -1,0 +1,125 @@
+{
+  "id": "2026-12-03_creature-orthographic-refs",
+  "title_ru": "Как показать все лапы существа?",
+  "title_en": "How to expose creature limbs in references",
+  "status": "solved",
+  "date": "2026-12-03",
+  "tags": [
+    "TASK-GUIDE",
+    "reference",
+    "imagegen"
+  ],
+  "sessions": [
+    {
+      "name": "Codex creature orthographic references",
+      "id": "01a23c93-60d3-7213-a413-3d2477e026ac"
+    }
+  ],
+  "commits": [],
+  "video": {
+    "potential": 3,
+    "why_ru": "Счёт лап и сохранение внешности после удаления короны",
+    "wow_moment_ru": "Корона исчезает, брюшко и поза сохраняются",
+    "length_seconds": 95,
+    "thumbnail": {
+      "image": "src/02_after.png",
+      "text_ru": "СКОЛЬКО ЗДЕСЬ ЛАП?"
+    }
+  },
+  "numbers": [
+    {
+      "what_ru": "Существ",
+      "before": 9,
+      "after": 9,
+      "unit_ru": "существ",
+      "measured_on": "Filesystem inventory"
+    },
+    {
+      "what_ru": "Новые PNG",
+      "before": 0,
+      "after": 29,
+      "unit_ru": "файлов",
+      "measured_on": "Windows System.Drawing decode, 2026-12-03"
+    }
+  ],
+  "media": [
+    {
+      "file": "img/01_before.jpg",
+      "clean": "src/01_before.png",
+      "kind": "render",
+      "role": "before",
+      "pair": "brood-crown",
+      "caption_ru": "До удаления короны"
+    },
+    {
+      "file": "img/02_after.jpg",
+      "clean": "src/02_after.png",
+      "kind": "render",
+      "role": "after",
+      "pair": "brood-crown",
+      "caption_ru": "После удаления короны"
+    },
+    {
+      "file": "img/03_centipede_top.jpg",
+      "clean": "src/03_centipede_top.png",
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Пятнадцать пар лап сверху"
+    }
+  ],
+  "models": [],
+  "beats": [
+    {
+      "n": 1,
+      "seconds": 20,
+      "say_ru": "В исходных ракурсах часть дальних лап скрывается за телом.",
+      "sub_ru": "9 существ → 27 ракурсов",
+      "show": [
+        "img/01_before.jpg"
+      ]
+    },
+    {
+      "n": 2,
+      "seconds": 25,
+      "say_ru": "В новых видах мы разнесли лапы и исправили лишние ноги.",
+      "sub_ru": "Проверяем каждую конечность",
+      "show": [
+        "img/02_after.jpg"
+      ]
+    },
+    {
+      "n": 3,
+      "seconds": 20,
+      "say_ru": "У матери выводка убрали корону, сохранив остальной дизайн.",
+      "sub_ru": "Корона удалена во всех новых видах",
+      "show": [
+        "img/01_before.jpg",
+        "img/02_after.jpg"
+      ]
+    },
+    {
+      "n": 4,
+      "seconds": 30,
+      "say_ru": "Для многоножки добавили вид сверху: здесь видны пятнадцать пар лап.",
+      "sub_ru": "Вид сверху: 15 пар лап",
+      "show": [
+        "img/03_centipede_top.jpg"
+      ]
+    }
+  ],
+  "reproduce_in_app": [
+    "Открыть G:/Models/Arachnid-world/creatures",
+    "Выбрать три *_ortho.png в папке существа",
+    "Для многоножки дополнительно проверить top_ortho.png"
+  ],
+  "regenerate": [
+    "Встроенный image_gen: использовать соответствующие запросы из orthographic_prompts.json"
+  ],
+  "limitations_ru": [
+    "Tripo не запускался",
+    "Независимые генерации не являются калиброванными проекциями одной геометрии",
+    "У многоножки в торцевых видах есть естественное перекрытие",
+    "Материалы для видео сохранены в исходном разрешении без увеличения"
+  ]
+}
