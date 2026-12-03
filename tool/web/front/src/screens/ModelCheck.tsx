@@ -1,7 +1,7 @@
 // Models → Check: the drafts made here, each in 3D beside a 1.75 m person, its numbers and previews; «Release»
 // moves it into export (a model already there goes aside to web_drafts/replaced), «Remove» puts the draft aside.
 import { useEffect, useState } from 'react';
-import { Badge, Button, Checkbox, Group, Image, Modal, ScrollArea, Stack, Table, Text, UnstyledButton } from '@mantine/core';
+import { Badge, Button, Checkbox, Group, Modal, ScrollArea, Stack, Table, Text, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconFolder, IconTrash } from '@tabler/icons-react';
 import { fileUrl, get, live, post, useStore, type ModelInfo } from '../api';
@@ -10,6 +10,7 @@ import type { Route } from '../nav';
 import Viewer3D from '../components/Viewer3D';
 import { ZoomImage } from '../components/Zoom';
 import { askRemove } from '../components/RemoveModels';
+import ModelThumb from '../components/ModelThumb';
 
 export const CAT_KEY: Record<string, string> = { item: 'ui.inventory_item', prop: 'ui.prop_environment', building: 'ui.building',
   character: 'ui.character', vegetation: 'ui.vegetation_trees_bushes_grass', 'export:character': 'web.imp_rel_cat' };
@@ -29,15 +30,17 @@ export function ModelList({ items, sel, onPick, empty, checked }: { items: Model
             <UnstyledButton key={id} className={'list-item' + (sel === id ? ' on' : '')} onClick={() => onPick(m)}>
               <Group gap={8} wrap="nowrap">
                 {checked && <Checkbox size="xs" checked={checked[0].has(id)} onChange={() => flip(id)} onClick={(e) => e.stopPropagation()} aria-label={m.stem} />}
-                <div className="icon">{m.icon ? <Image src={fileUrl(m.icon, m.time)} w={40} h={40} fit="contain" /> : null}</div>
+                {/* the model itself (its GLB; the rigged one when that cannot be drawn), larger on hover */}
+                <ModelThumb path={m.glb || m.rigged} alt={[m.rigged]} size={64} zoom />
+                {/* the tags under the name, not beside it: the name keeps the row's width next to the picture */}
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <Text size="sm" fw={600} truncate>{m.stem}</Text>
+                  <Text size="sm" fw={600} truncate title={m.stem}>{m.stem}</Text>
                   <Text size="xs" c="dimmed" truncate>{t(CAT_KEY[m.category] || m.category)}</Text>
+                  {(m.engine || m.in_export) && <Group gap={3} mt={3} wrap="wrap">
+                    {m.engine && <span className="tag">{ENGINE[m.engine] || m.engine}</span>}
+                    {m.in_export && <span className="tag warm">{t('web.in_export')}</span>}
+                  </Group>}
                 </div>
-                <Stack gap={3} align="flex-end">
-                  {m.engine && <span className="tag">{ENGINE[m.engine] || m.engine}</span>}
-                  {m.in_export && <span className="tag warm">{t('web.in_export')}</span>}
-                </Stack>
               </Group>
             </UnstyledButton>
           );

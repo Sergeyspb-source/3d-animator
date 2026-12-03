@@ -1117,7 +1117,13 @@ async def model_thumb(path: str, alt: str = "", wait: float = 180):
     from concurrent.futures import Future
     from fastapi.responses import Response
     p = _allowed(path)
-    alts = [_allowed(a) for a in alt.split("|") if a]
+    alts = []
+    for a in alt.split("|"):   # (an alternative that cannot be used - not a GLB, outside the folders - is left out)
+        if a.lower().endswith(".glb"):
+            try:
+                alts.append(_allowed(a))
+            except HTTPException:
+                pass
     out = TH.request(p, alts)   # (a made one at once; else its render awaited, no thread held meanwhile)
     if isinstance(out, Future) and wait <= 0:
         return Response(status_code=202, headers={"Cache-Control": "no-store"})
