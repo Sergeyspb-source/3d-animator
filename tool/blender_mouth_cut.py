@@ -694,6 +694,7 @@ across = [f for f in bm.faces if any(v in _up for v in f.verts) and any(v in _lo
 bmesh.ops.delete(bm, geom=across, context="FACES_ONLY")
 report["slit_spanning_faces_removed"] = len(across)
 upper = [v for v in upper if v.is_valid]; lower = [v for v in lower if v.is_valid]
+SLIT_PTS = [P(v) for v in upper + lower] + [CL.copy(), CR.copy()]   # (where the lips part, for step 4a: kept as points)
 for v in upper:
     copy_weights(v, 1)
 for v in lower:
@@ -1210,12 +1211,58 @@ report["parts_pushed_back"] = pushed
 # rest was clean). Each inside point takes the body's share (all but the head's, the jaw's, the lips' and the eyes')
 # of the skin nearest it, its own head and jaw weights made that much less: it goes as the cheek goes.
 from mathutils.kdtree import KDTree as _KDT
+_fnames = {g.index: g.name for g in face.vertex_groups}
+_hb = arm.data.bones.get(HEAD)
+_head_parts = {b.name for b in arm.data.bones if _hb is not None and (b == _hb or _hb in b.parent_recursive)}
+
+
+def _is_body(nm):   # (a bone the head does not carry: the neck, the spine, the shoulders)
+    return bool(nm) and nm not in _head_parts and nm not in (HEAD, JAW) and "lip" not in nm.lower() and "eye" not in nm.lower()
+
+
+# The lips first, all on the head. The source's weights gave the upper lip a quarter to the neck (archer_wiry_1:
+# 0.20-0.26 over the upper lip and by the corners) and the lower lip none (the jaw's part of the face is the jaw's
+# alone); the roll and some of the slit's copies took the head alone. Turning the head 56 degrees in a clip (Idle), the
+# upper lip lagged a quarter of it, the lower lip and the roll did not: the lips parted along the slit and the roll stood
+# out of the corners in thin pink flaps, up to 0.4 W. Within 0.4 W of the slit (the lips, the roll, the corners) the body's
+# share goes to the head and the jaw (as each point has them), back to the source's own by 1.1 W
+_kds = _KDT(len(SLIT_PTS))
+for _i, _p in enumerate(SLIT_PTS):
+    _kds.insert(_p, _i)
+_kds.balance()
+_F0, _F1 = 0.4 * W, 1.1 * W
+_gh, _gj = face.vertex_groups[HEAD], face.vertex_groups.get(JAW)
+_freed = 0
+for v in face.data.vertices:
+    d = _kds.find(fw @ v.co)[2]
+    if d >= _F1:
+        continue
+    t = max(0.0, (d - _F0) / (_F1 - _F0))
+    keep = t * t * (3 - 2 * t)
+    body = [(face.vertex_groups[_fnames[g.group]], g.weight) for g in v.groups if _is_body(_fnames.get(g.group, ""))]
+    free = sum(w for _g, w in body) * (1 - keep)
+    if free <= 1e-5:
+        continue
+    for g_, w in body:
+        if w * keep > 1e-4:
+            g_.add([v.index], w * keep, "REPLACE")
+        else:
+            g_.remove([v.index])
+    wh = next((g.weight for g in v.groups if g.group == _gh.index), 0.0)
+    wj = next((g.weight for g in v.groups if _gj is not None and _gj is not _gh and g.group == _gj.index), 0.0)
+    if wh + wj <= 1e-6:
+        wh = 1.0
+    _gh.add([v.index], free * wh / (wh + wj), "ADD")
+    if wj > 0:
+        _gj.add([v.index], free * wj / (wh + wj), "ADD")
+    _freed += 1
+report["lips_body_share_to_head"] = _freed
+
 _fvw = [fw @ v.co for v in face.data.vertices]
 _kdf = _KDT(len(_fvw))
 for _i, _p in enumerate(_fvw):
     _kdf.insert(_p, _i)
 _kdf.balance()
-_fnames = {g.index: g.name for g in face.vertex_groups}
 
 
 def _body_share(p):
@@ -1224,7 +1271,7 @@ def _body_share(p):
     for _co, i, _d in near:
         for g in face.data.vertices[i].groups:
             nm = _fnames.get(g.group, "")
-            if nm and nm not in (HEAD, JAW) and "lip" not in nm.lower() and "eye" not in nm.lower():
+            if _is_body(nm):
                 acc[nm] = acc.get(nm, 0.0) + g.weight / len(near)
     return {k: w for k, w in acc.items() if w > 0.005}
 
