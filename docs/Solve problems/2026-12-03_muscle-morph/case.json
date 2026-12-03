@@ -1,0 +1,316 @@
+{
+  "id": "2026-12-03_muscle-morph",
+  "title_ru": "Можно ли накачать героя одним ползунком, чтобы рубаха и кираса не лопнули?",
+  "title_en": "Can one slider turn a wiry hero muscular, shirt and cuirass included?",
+  "hook_ru": "Кожу худого гоблина натянули на накачанного точка в точку — и нашли, почему кожа под кирасой вылезала, стоило открыть рот.",
+  "status": "solved",
+  "date": "2026-12-03",
+  "sessions": [
+    {
+      "name": "Пилот морфа muscle (запущена из этой сессии)",
+      "id": "local_e34b3455-30a6-47ca-b378-81932d2b8d06"
+    },
+    {
+      "name": "Повседневная одежда простых жителей в генераторе (примерочная, вдавливание)",
+      "id": "local_9142bdcf-a22a-401d-8e95-4b753edde566"
+    }
+  ],
+  "commits": [],
+  "tags": [
+    "morph",
+    "blend-shape",
+    "nricp",
+    "body",
+    "godot",
+    "clothes"
+  ],
+  "video": {
+    "potential": 5,
+    "why_ru": "Игрок понимает с первого кадра: герой качается прямо в игре. Есть провал (пропавший пресс) и находка-детектив (кожа под бронёй вылезала от открытого рта).",
+    "wow_moment_ru": "Гоблин бежит, а мышцы нарастают и спадают прямо в беге — вместе с рубахой и кирасой.",
+    "length_seconds": 100,
+    "thumbnail": {
+      "image": "src/Idle_q34_100_bare.png",
+      "text_ru": "ОДИН ПОЛЗУНОК"
+    }
+  },
+  "numbers": [
+    {
+      "what_ru": "Среднее расстояние от жилистой кожи до мускулистой",
+      "before": 5.4,
+      "after": 0.61,
+      "unit_ru": "мм (тело 1 м)",
+      "better": "lower",
+      "measured_on": "процессор, numpy/scipy",
+      "run": "first",
+      "note_ru": "в зоне морфа"
+    },
+    {
+      "what_ru": "От мускулистой кожи до морфа (борозды пресса)",
+      "before": 6.8,
+      "after": 0.7,
+      "unit_ru": "мм",
+      "better": "lower",
+      "measured_on": "процессор",
+      "run": "first",
+      "note_ru": "в одну сторону было 1,37"
+    },
+    {
+      "what_ru": "Вывернутые треугольники",
+      "before": 382,
+      "after": 2,
+      "unit_ru": "штук",
+      "better": "lower",
+      "measured_on": "",
+      "run": "first",
+      "note_ru": "оба меньше 1 мм², ещё 8 нулевой площади были и до морфа"
+    },
+    {
+      "what_ru": "Время обтяжки",
+      "before": null,
+      "after": 88,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "ноутбук, процессор",
+      "run": "repeat",
+      "note_ru": "22 решения разреженной системы по 2,3 с"
+    },
+    {
+      "what_ru": "Сдвиг кожи морфом, максимум",
+      "before": null,
+      "after": 26,
+      "unit_ru": "мм (тело 1 м)",
+      "better": "none",
+      "measured_on": "",
+      "run": "first",
+      "note_ru": "среднее 8,5 мм"
+    },
+    {
+      "what_ru": "Кожа сквозь рубаху у краёв, середина вещи (сумма худших кадров 10 клипов)",
+      "before": 76,
+      "after": 4,
+      "unit_ru": "точек",
+      "better": "lower",
+      "measured_on": "blender_wear_qa, вес 1",
+      "run": "first",
+      "note_ru": "before = рубаха без морфа на теле с морфом; при весе 0 было 1"
+    },
+    {
+      "what_ru": "Кожа сквозь кирасу",
+      "before": 37,
+      "after": 19,
+      "unit_ru": "точек",
+      "better": "lower",
+      "measured_on": "blender_wear_qa, вес 1, кожа вдавлена",
+      "run": "first",
+      "note_ru": "при весе 0 было 21"
+    },
+    {
+      "what_ru": "Рубаха сквозь кирасу, разных точек",
+      "before": 685,
+      "after": 477,
+      "unit_ru": "точек",
+      "better": "lower",
+      "measured_on": "blender_wear_qa, вес 1",
+      "run": "first",
+      "note_ru": "при весе 0 было 482: ворот и проймы вылезают и без морфа"
+    }
+  ],
+  "media": [
+    {
+      "file": "img/01_before_after.jpg",
+      "clean": "src/Idle_q34_0_bare.png",
+      "kind": "render",
+      "role": "before",
+      "pair": "idle-q34",
+      "caption_ru": "Godot, Idle, вес 0"
+    },
+    {
+      "file": "img/01_before_after.jpg",
+      "clean": "src/Idle_q34_100_bare.png",
+      "kind": "render",
+      "role": "after",
+      "pair": "idle-q34",
+      "caption_ru": "Godot, Idle, вес 1"
+    },
+    {
+      "file": "img/02_pair.jpg",
+      "clean": null,
+      "kind": "render",
+      "role": "context",
+      "pair": null,
+      "caption_ru": "Жилистый и мускулистый гоблины: одна поза, разные сетки"
+    },
+    {
+      "file": "img/03_one_vs_two_sided.jpg",
+      "clean": null,
+      "kind": "render",
+      "role": "attempt",
+      "pair": null,
+      "caption_ru": "Пресс пропал при обтяжке в одну сторону и вернулся при обтяжке в обе"
+    },
+    {
+      "file": "img/04_registration.jpg",
+      "clean": "src/reg_morph_front.png",
+      "kind": "render",
+      "role": "result",
+      "pair": "reg-front",
+      "caption_ru": "Жилистый, морф, мускулистый — серая глина"
+    },
+    {
+      "file": "img/05_weights_idle.jpg",
+      "clean": "src/Idle_front_50_set.png",
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Вес 0 / 0,5 / 1, голый и в наборе"
+    },
+    {
+      "file": "img/06_weights_bowshoot.jpg",
+      "clean": null,
+      "kind": "render",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "BowShoot: вес 0 / 0,5 / 1"
+    },
+    {
+      "file": "img/07_joints_bowshoot.jpg",
+      "clean": null,
+      "kind": "render",
+      "role": "check",
+      "pair": null,
+      "caption_ru": "Плечо, локоть, колено крупно"
+    },
+    {
+      "file": "img/08_press_fix.jpg",
+      "clean": "src/press_fixed_w1.png",
+      "kind": "render",
+      "role": "fix",
+      "pair": "press",
+      "caption_ru": "Рубаха вылезала поверх кирасы при весе 1 — с поправкой нет"
+    },
+    {
+      "file": null,
+      "clean": "src/morph_run_bare.mp4",
+      "kind": "clip",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "Бег, вес 0 → 1 → 0 за 5 секунд, голый"
+    },
+    {
+      "file": null,
+      "clean": "src/morph_run_set.mp4",
+      "kind": "clip",
+      "role": "result",
+      "pair": null,
+      "caption_ru": "То же в рубахе, кирасе и штанах"
+    },
+    {
+      "file": "img/09_jaw_press.jpg",
+      "clean": "src/jaw_orig_cu_jaw1_60.png",
+      "kind": "render",
+      "role": "fix",
+      "pair": "jaw",
+      "caption_ru": "Открытый рот возвращал вдавленную кожу из-под кирасы — с поправкой нет"
+    },
+    {
+      "file": "img/10_pieces_follow.jpg",
+      "clean": "src/pieces_Idle_q34_follow.png",
+      "kind": "render",
+      "role": "result",
+      "pair": "pieces",
+      "caption_ru": "Вес 1: вещи без морфа и с морфом"
+    }
+  ],
+  "models": [
+    {
+      "role": "before",
+      "path": "work/body_morph/char/orig/archer_wiry_1/archer_wiry_1_fbx.glb",
+      "label_ru": "Жилистый лучник с клипами",
+      "height_m": 1.0,
+      "front_yaw_deg": 0,
+      "quirks_ru": "1 м в файле; 38 клипов"
+    },
+    {
+      "role": "after",
+      "path": "work/body_morph/char/archer_wiry_1_fbx.muscle.glb",
+      "label_ru": "Он же с морфом muscle",
+      "height_m": 1.0,
+      "front_yaw_deg": 0,
+      "quirks_ru": "морф 31-й, вес по умолчанию 0"
+    },
+    {
+      "role": "context",
+      "path": "export/character/man_muscul_no_segment_no_rig/man_muscul_no_segment_no_rig_landmarks_rigged.glb",
+      "label_ru": "Мускулистый двойник",
+      "height_m": 1.0,
+      "front_yaw_deg": 0,
+      "quirks_ru": "только читать"
+    }
+  ],
+  "beats": [
+    {
+      "n": 1,
+      "seconds": 10,
+      "say_ru": "Гоблин-лучник тренируется — и должен крепнуть прямо на глазах. В Скайриме для этого есть ползунок веса.",
+      "sub_ru": "Сила растёт → мышцы растут",
+      "show": [
+        "src/morph_run_bare.mp4"
+      ]
+    },
+    {
+      "n": 2,
+      "seconds": 14,
+      "say_ru": "У нас два гоблина, жилистый и накачанный. Но это разные модели: по двадцать девять тысяч точек, пронумерованных как попало. Плавно превратить одного в другого так нельзя.",
+      "sub_ru": "29 286 ≠ 28 854 точек",
+      "show": [
+        "img/02_pair.jpg"
+      ]
+    },
+    {
+      "n": 3,
+      "seconds": 16,
+      "say_ru": "Мы натянули кожу худого гоблина на накачанного, как плёнку. Сначала поставили накачанного на скелет худого, кость к кости, потом каждая точка потянулась к его коже, а соседи следили, чтобы плёнка не рвалась.",
+      "sub_ru": "NRICP: 5,4 → 0,6 мм",
+      "show": [
+        "img/04_registration.jpg"
+      ]
+    },
+    {
+      "n": 4,
+      "seconds": 14,
+      "say_ru": "Первая попытка дала пресс без кубиков: точки легли на гребни мышц и перекрыли борозды. Тогда мы разрешили накачанному телу тянуть плёнку к себе — и кубики вернулись.",
+      "sub_ru": "в одну сторону → в обе",
+      "show": [
+        "img/03_one_vs_two_sided.jpg"
+      ]
+    },
+    {
+      "n": 5,
+      "seconds": 16,
+      "say_ru": "Получился один ползунок. Лицо, кисти и стопы остаются прежними, а плечи, грудь и ноги растут. Рубаха растёт вместе с телом, а кожаная кираса — целиком, без вмятин по мышцам.",
+      "sub_ru": "muscle 0 → 0,5 → 1",
+      "show": [
+        "img/05_weights_idle.jpg",
+        "src/morph_run_set.mp4"
+      ]
+    },
+    {
+      "n": 6,
+      "seconds": 14,
+      "say_ru": "И попутно нашлась старая ошибка: стоило гоблину открыть рот, как кожа под кирасой вылезала наружу. Движок помнил старое место каждой точки. Теперь не вылезает.",
+      "sub_ru": "вдавленная кожа + морф",
+      "show": [
+        "img/08_press_fix.jpg"
+      ]
+    }
+  ],
+  "reproduce_in_app": [
+    "В приложении кнопки пока нет: пилот на копиях в work/body_morph (см. «Для любопытных»)."
+  ],
+  "regenerate": [
+    "python tool/body_morph.py register export/character/archer_wiry_1/archer_wiry_1_landmarks_rigged.glb export/character/man_muscul_no_segment_no_rig/man_muscul_no_segment_no_rig_landmarks_rigged.glb work/body_morph/reg_tool",
+    "godot --path work/body_morph/godot -- --plan=work/body_morph/godot/plan_final.json",
+    "godot --path work/body_morph/godot -- --plan=work/body_morph/godot/plan_src.json --size=2560x1440"
+  ]
+}
