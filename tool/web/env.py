@@ -7,6 +7,7 @@ from pathlib import Path
 
 import sf3d_tool as T
 import sf3d_ui as UI
+import model_import as MI
 from i18n import t as _t
 
 # choices by id, their text keys (as the former Gradio tabs' labels)
@@ -30,7 +31,7 @@ def options() -> dict:
     model = {"openrouter": cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image")}
     return {"spent": RF.spent(model["openrouter"]), "providers": [{"id": i, "key": k, "ok": ready[i], "model": model.get(i)} for i, k in PROVIDERS], "ref_cats": [{"id": i, "key": k} for i, k in REF_CATS],
             "fx": [{"id": i, "key": k} for i, k in FX], "views": [{"id": i, "key": k} for i, k in VIEWS],
-            "materials": UI._mat_folders(), "kit_sample": UI._kit_sample(), "assets": UI._export_assets(),
+            "materials": UI._mat_folders(), "kit_sample": UI._kit_sample(), "assets": list(MI.export_assets()),
             "mat_assets": UI._mat_assets(), "mat_choices": [{"id": k, "label": lab} for lab, k in UI.MAT_CHOICES],
             "has_key": bool(cfg.get("openrouter_key")), "style": dict(zip(("text", "refs"), UI.ref_style_load()))}
 
@@ -96,7 +97,9 @@ def kit_scene_task(p):
 
 
 def destr_task(p):
-    return gallery_job(UI.destr_run, None, p.get("asset"), int(p.get("chunks", 14)), int(p.get("seed", 1)),
+    # (the model's file itself: an id names one file - web/model_import.py - which «category/name» did not always do)
+    src = MI.resolve(p.get("asset") or "")
+    return gallery_job(UI.destr_run, str(src) if src else None, None if src else p.get("asset"), int(p.get("chunks", 14)), int(p.get("seed", 1)),
                        bool(p.get("auto", True)), p.get("color") or "#6b4a2e", float(p.get("mass", 20)),
                        float(p.get("health", 20)), float(p.get("burst", 3.5)), p.get("name") or "")
 
@@ -106,7 +109,8 @@ def asset_model(asset: str) -> str | None:
     _work, d = UI._mat_params(asset)
     if d and d.get("final") and Path(d["final"]).exists():
         return str(d["final"])
-    return UI.preview_pick(None, asset)
+    src = MI.resolve(asset)   # (an export id: its own file; «category/name» of a nested piece found too)
+    return str(src) if src else UI.preview_pick(None, asset)
 
 
 # ------------------------------------------------------------------ reference pictures

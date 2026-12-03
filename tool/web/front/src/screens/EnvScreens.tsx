@@ -82,15 +82,31 @@ function useJobResult(jobs: string[]) {
   return [res, setRes] as const;
 }
 
+// what the step made last (web/env_last.py: the dungeon kit, a surface, flipbooks, a destructible) - on the stage
+// until a run brings a new result, so a step that has made something never shows an empty stage; asked again after one
+type Last = { name: string; when: string; dir: string; model: string | null; pics: Pic[] };
+function useLast(what: string, res: unknown): Last | null {
+  const [l, setL] = useState<Last | null>(null);
+  useEffect(() => { get<Last>(`/api/env/last?what=${what}`).then((x) => setL(x && x.name ? x : null)).catch(() => setL(null)); }, [what, res]);
+  return l;
+}
+// the step's description and «shown: the last result» as a line over (or above) what is shown, not instead of it
+function LastLine({ text, last, over }: { text: string; last: Last; over?: boolean }) {
+  const t = useT();
+  const first = text.split(/(?<=[.!?])\s/)[0];   // (a small line: the description's first sentence)
+  return <div className={over ? 'stage-note' : 'stage-line'}>{first}<br /><b>{t('web.env_last', last.name, last.when)}</b></div>;
+}
+
 function useBusy(jobs: string[]) {
   return useStore(live, (s) => Object.values(s.tasks).some((x) => x.kind === 'env' && jobs.includes(x.meta?.job) && (x.status === 'running' || x.status === 'queued')));
 }
 
-export function Gallery({ pics, empty, onPick, picked, actions }: { pics: Pic[]; empty: string; onPick?: (p: Pic) => void; picked?: string | null;
-  actions?: (p: Pic) => React.ReactNode }) {
+export function Gallery({ pics, empty, onPick, picked, actions, head }: { pics: Pic[]; empty: string; onPick?: (p: Pic) => void; picked?: string | null;
+  actions?: (p: Pic) => React.ReactNode; head?: React.ReactNode }) {
   if (!pics.length) return <Text className="viewer-empty">{empty}</Text>;
   return (
     <ScrollArea className="gallery">
+      {head}
       <div className="gallery-grid">
         {pics.map((p, i) => (
           <UnstyledButton key={p.path} className={'gal-item' + (picked === p.path ? ' on' : '')}
@@ -145,10 +161,13 @@ export function Surfaces() {
   const [own, setOwn] = useState<{ name: string; path: string } | null>(null);
   const [res] = useJobResult(['surface']);
   const busy = useBusy(['surface']);
+  const last = useLast('surface', res);
   if (!o) return null;
   return (
     <div className="work two">
-      <div className="stage plainstage"><Gallery pics={res?.pics || []} empty={plain(t('ui.a_seamless_material_for_terrain'))} /></div>
+      <div className="stage plainstage">
+        <Gallery pics={res?.pics || last?.pics || []} empty={plain(t('ui.a_seamless_material_for_terrain'))}
+          head={!res && last && <LastLine text={plain(t('ui.a_seamless_material_for_terrain'))} last={last} />} /></div>
       <ScrollArea className="panel"><Stack gap="sm" p="sm">
         <div className="panel-title">{t('web.step_surfaces')}</div>
         <Textarea label={t('ui.surface')} placeholder={t('ui.for_example_an_old_cobbled_road_moss')} value={p.desc} autosize minRows={2} onChange={(e) => setP({ ...p, desc: e.currentTarget.value })} />
@@ -171,10 +190,13 @@ export function Effects() {
     provider: 'codex', desc: '', sname: '' } });
   const [res] = useJobResult(['fx_flip', 'fx_sprite', 'fx_scenes']);
   const busy = useBusy(['fx_flip', 'fx_sprite', 'fx_scenes']);
+  const last = useLast('fx', res);
   if (!o) return null;
   return (
     <div className="work two">
-      <div className="stage plainstage"><Gallery pics={res?.pics || []} empty={t('web.env_results_here')} /></div>
+      <div className="stage plainstage">
+        <Gallery pics={res?.pics || last?.pics || []} empty={t('web.env_results_here')}
+          head={!res && last && <LastLine text={t('web.env_results_here')} last={last} />} /></div>
       <ScrollArea className="panel"><Stack gap="sm" p="sm">
         <div className="panel-title">{t('web.step_fx')}</div>
         <div className="field-note">{plain(t('ui.1_an_animated_sheet_for_godot'))}</div>
@@ -208,13 +230,21 @@ export function Dungeons() {
   const [p, setP] = useLocalStorage({ key: 'sf3d.kit', defaultValue: { cell: 4, height: 3, seed: 1, wall: 'proc', floor: '', wood: '', plan: '', ceilings: true } });
   const [res] = useJobResult(['kit_build', 'kit_scene']);
   const busy = useBusy(['kit_build', 'kit_scene']);
+  const last = useLast('kit', res);
+  const pics: Pic[] = res?.pics?.length ? res.pics : last?.pics || [];
   if (!o) return null;
   const mats = o.materials;
   const floor = p.floor || (mats.includes('dungeon_floor') ? 'dungeon_floor' : mats[0] || '');
   const wood = p.wood || (mats.includes('dungeon_wood') ? 'dungeon_wood' : mats[0] || '');
   return (
     <div className="work two">
-      <div className="stage plainstage"><Gallery pics={res?.pics || []} empty={plain(t('ui.a_set_of_pieces_that_join_on_a_grid'))} /></div>
+      {/* the kit built (its pieces as kit.glb lays them out) and the scene's shots; before any, the description */}
+      {last?.model ? <div className="stage">
+        <Viewer3D url={fileUrl(last.model, last.when)} empty={plain(t('ui.a_set_of_pieces_that_join_on_a_grid'))} />
+        {!res && <LastLine text={plain(t('ui.a_set_of_pieces_that_join_on_a_grid'))} last={last} over />}
+        {pics.length > 0 && <Group className="stage-strip one-row" gap={6} wrap="nowrap">{pics.map((x) => <div key={x.path} className="thumb"><ZoomImage src={x.path} group={pics.map((y) => y.path)} caption={x.caption} h={90} w="auto" fit="contain" /></div>)}</Group>}
+      </div>
+        : <div className="stage plainstage"><Gallery pics={res?.pics || []} empty={plain(t('ui.a_set_of_pieces_that_join_on_a_grid'))} /></div>}
       <ScrollArea className="panel"><Stack gap="sm" p="sm">
         <div className="panel-title">{t('web.step_dungeons')}</div>
         <Text size="sm" fw={600}>{plain(t('ui.1_kit_pieces'))}</Text>
@@ -247,13 +277,23 @@ export function Destructibles() {
   const [res] = useJobResult(['destr']);
   const busy = useBusy(['destr']);
   const [paths] = useAssetPaths();
+  const last = useLast('destr', res);
+  const showLast = !p.asset && !res && last?.model ? last : null;   // (no model chosen yet: the last destructible made)
+  const pics: Pic[] = res?.pics?.length ? res.pics : showLast?.pics || [];
+  // a model saved by its old «category/name» (two files could share it: the ids name one file now) - put under its new id
+  useEffect(() => {
+    if (!o || !paths || !p.asset || o.assets.includes(p.asset)) return;
+    const hit = Object.entries(paths.export).find(([, f]) => { const s = f.split('/'); return `${s[s.length - 3]}/${s[s.length - 1].replace(/\.glb$/, '')}` === p.asset; });
+    if (hit) setP({ ...p, asset: hit[0] });
+  }, [o, paths]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (p.asset) get<{ model: string | null }>(`/api/env/asset_model?asset=${encodeURIComponent(p.asset)}`).then((r) => setModel(r.model)); }, [p.asset]);
   if (!o) return null;
   return (
     <div className="work two">
       <div className="stage">
-        <Viewer3D url={model ? fileUrl(model) : null} empty={plain(t('ui.the_model_a_barrel_a_crate_a_vase_a'))} person />
-        {res?.pics?.length > 0 && <Group className="stage-strip" gap={6}>{res.pics.map((x: Pic) => <div key={x.path} className="thumb"><ZoomImage src={x.path} group={res.pics.map((y: Pic) => y.path)} caption={x.caption} h={120} w="auto" fit="contain" /></div>)}</Group>}
+        <Viewer3D url={model && p.asset ? fileUrl(model) : showLast ? fileUrl(showLast.model!, showLast.when) : null} empty={plain(t('ui.the_model_a_barrel_a_crate_a_vase_a'))} person />
+        {showLast && <LastLine text={plain(t('ui.the_model_a_barrel_a_crate_a_vase_a'))} last={showLast} over />}
+        {pics.length > 0 && <Group className="stage-strip one-row" gap={6} wrap="nowrap">{pics.map((x) => <div key={x.path} className="thumb"><ZoomImage src={x.path} group={pics.map((y) => y.path)} caption={x.caption} h={90} w="auto" fit="contain" /></div>)}</Group>}
       </div>
       <ScrollArea className="panel"><Stack gap="sm" p="sm">
         <div className="panel-title">{t('web.step_destructibles')}</div>

@@ -3979,7 +3979,7 @@
  "knife.ready": "Save as a finished piece (GLB)",
  "knife.ready_tip": "The cut piece with its own skeleton goes to the character's «Finished piece (GLB)» list — to place and put on by hand.",
  "knife.char": "Character: {}",
- "knife.no_char": "Choose a character on top — the piece goes onto it.",
+ "knife.no_char": "Choose a character - at the top right: the piece goes onto it.",
  "knife.saved_ready": "Saved: «{}» — open «Finished piece (GLB)», it is in the saved list.",
  "knife.fitted": "Put on: «{}». Check it in motion.",
  "knife.fit_log": "{}: triangles {}; mask: hidden {}, pressed in {}.",
@@ -4473,5 +4473,6 @@
  "web.ov_h_odd_big": "Height {} m - the model looks made in centimetres (or millimetres): its sizes were read as metres.",
  "web.ov_h_odd_small": "Height {} m - too small for a figure: the model looks made in other units.",
  "web.ov_h_to_m": "Make it metres: {} m",
- "web.ov_h_odd_added": "«{}» added. {} To bring it to metres: Overview, «Model height», «Make it metres»."
+ "web.ov_h_odd_added": "«{}» added. {} To bring it to metres: Overview, «Model height», «Make it metres».",
+ "web.env_last": "Shown: the last one made, {} · {}"
 }

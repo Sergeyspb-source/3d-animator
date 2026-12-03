@@ -93,6 +93,7 @@ TEXTS = {
     "web.test_bench": ("тестовая копия", "test copy"),
     "web.test_bench_note": ("Тестовая копия: export и work указывают во временные папки, язык не сохраняется в config.json.",
                             "Test copy: export and work point to temporary folders, the language is not saved into config.json."),
+    "web.env_last": ("Сейчас показан последний сделанный: {} · {}", "Shown: the last one made, {} · {}"),
     "web.need_character": ("выберите персонажа — справа вверху", "choose a character - at the top right"),
     "web.pick_creature": ("выберите существо", "choose a creature"),
     "web.need_creature": ("выберите существо — справа вверху", "choose a creature - at the top right"),

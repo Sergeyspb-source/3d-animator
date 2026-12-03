@@ -57,6 +57,9 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
   const f: Form = f0.hy_fast_set || !opt ? f0 : { ...f0, hy_fast: opt.hy_fast_categories.includes(f0.category) };
   const set = (patch: Partial<Form>) => setSaved({ ...f, ...patch });
   const [pics, setPics] = useState<Pic[]>([]);
+  // Environment -> Vegetation before a run: the last plant made (web/env_last.py) on the stage, not an empty one
+  const [lastVeg, setLastVeg] = useState<{ name: string; when: string; model: string | null } | null>(null);
+  useEffect(() => { if (vegetation) get<{ name?: string; when: string; model: string | null }>('/api/env/last?what=veg').then((x) => setLastVeg(x?.name ? { name: x.name, when: x.when, model: x.model } : null)).catch(() => setLastVeg(null)); }, [vegetation]);
   const [views, setViews] = useState<Record<string, Pic | undefined>>({});
   const [busyUp, setBusyUp] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -137,7 +140,8 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
   return (
     <div className="work two">
       <div className="stage">
-        <Viewer3D url={result ? fileUrl(result.glb, result.v) : null} empty={t('web.create_empty')} />
+        <Viewer3D url={result ? fileUrl(result.glb, result.v) : vegetation && lastVeg?.model ? fileUrl(lastVeg.model, lastVeg.when) : null} empty={t('web.create_empty')} />
+        {!result && vegetation && lastVeg?.model && <div className="stage-note"><b>{t('web.env_last', lastVeg.name, lastVeg.when)}</b></div>}
         {(pics.length > 0 || Object.values(views).some(Boolean)) && (
           <Group className="stage-strip" gap={6}>
             {(usesViews ? VIEWS.filter((k) => views[k]).map((k) => ({ ...views[k]!, tag: t(VIEW_KEY[k]) })) : pics.map((p) => ({ ...p, tag: '' }))).map((p) => (

@@ -57,7 +57,7 @@ TEXTS = {
     "knife.ready_tip": ("Вырезанная вещь со своим скелетом попадёт в список «Готовая вещь (GLB)» персонажа — поставить и надеть вручную.",
                         "The cut piece with its own skeleton goes to the character's «Finished piece (GLB)» list — to place and put on by hand."),
     "knife.char": ("Персонаж: {}", "Character: {}"),
-    "knife.no_char": ("Выберите персонажа сверху — на него наденется вещь.", "Choose a character on top — the piece goes onto it."),
+    "knife.no_char": ("Выберите персонажа — справа вверху: на него наденется вещь.", "Choose a character - at the top right: the piece goes onto it."),
     "knife.saved_ready": ("Сохранено: «{}» — откройте «Готовая вещь (GLB)», она в списке сохранённых.", "Saved: «{}» — open «Finished piece (GLB)», it is in the saved list."),
     "knife.fitted": ("Надето: «{}». Проверьте в движении.", "Put on: «{}». Check it in motion."),
     "knife.fit_log": ("{}: треугольников {}; маска: скрыто {}, вдавлено {}.", "{}: triangles {}; mask: hidden {}, pressed in {}."),

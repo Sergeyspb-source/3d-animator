@@ -270,3 +270,7 @@ body { overflow: hidden; font-variant-numeric: tabular-nums; background: var(--r
 /* «Model height»: a height a figure cannot have (a model in centimetres) - said, with the one-click fix (CharOverview) */
 .unit-warn { margin-top: 8px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--mantine-color-yellow-6);
   background: color-mix(in srgb, var(--mantine-color-yellow-6) 12%, transparent); }
+.stage-line { margin: 12px 12px 0; padding: 6px 12px; border-radius: 6px; font-size: 12px; line-height: 1.35;
+  color: var(--mantine-color-text); background: var(--lift); border: 1px solid var(--seam); }
+.stage-note b, .stage-line b { font-weight: 600; }
+.stage-strip.one-row { max-width: calc(100% - 20px); overflow-x: auto; }

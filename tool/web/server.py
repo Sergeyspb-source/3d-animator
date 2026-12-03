@@ -1029,6 +1029,13 @@ async def env_job(job: str, req: Request):
     return {"ok": True, "task": t.summary()}
 
 
+@app.get("/api/env/last")
+def env_last(what: str):
+    """The last thing an Environment step made (web/env_last.py), shown on its stage until a new one comes."""
+    import env_last as EL
+    return EL.last(what)
+
+
 @app.get("/api/env/asset_model")
 def env_asset_model(asset: str):
     return {"model": EV.asset_model(asset)}
