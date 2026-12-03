@@ -293,6 +293,63 @@ def scale_markup(path, s: float, out=None):
     Path(out or path).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _pts(v, s):
+    """a point [x, y, (z)] or a list of them (any depth) times s; anything else as it is"""
+    if isinstance(v, list) and v and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v):
+        return [round(x * s, 6) for x in v]
+    if isinstance(v, list):
+        return [_pts(x, s) for x in v]
+    return v
+
+
+def scale_passport(path, s: float, out=None) -> bool:
+    """A creature's passport (<name>_rig.json, "kind": "creature"): what it keeps in the model's units times s - the jaw
+    (its side-view points, cx, half width, floor, fade, the mouth's marks and its hand-painted skin), the eyes' outlines
+    (and a visor's slit), the bones' ends, the template's joints and cx, the paint's hand-picked parts, the mouth line's
+    and the hinge's moves (line_mm, hinge_mm: thousandths of a unit). Angles, colours, ratios stay. False (untouched)
+    for any other rig file: a character's rig.json holds names and counts only."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("kind") != "creature":
+        return False
+    jaw = data.get("jaw")
+    if isinstance(jaw, dict):
+        for k in ("jaw_front", "jaw_corner", "hinge", "chin"):
+            if k in jaw:
+                jaw[k] = _pts(jaw[k], s)
+        for k in ("cx", "half_width", "floor", "fade"):
+            if isinstance(jaw.get(k), (int, float)):
+                jaw[k] = round(jaw[k] * s, 6)
+        mouth = jaw.get("mouth")
+        if isinstance(mouth, dict):
+            for k in ("hinge", "corner", "upper", "lower"):
+                if k in mouth:
+                    mouth[k] = _pts(mouth[k], s)
+            if isinstance(mouth.get("paint"), dict):
+                mouth["paint"] = {k: _pts(v, s) for k, v in mouth["paint"].items()}
+    eyes = data.get("eyes")
+    if isinstance(eyes, dict):
+        for k in ("L", "R", "slit"):
+            if k in eyes:
+                eyes[k] = _pts(eyes[k], s)
+    if isinstance(data.get("ends"), dict):
+        data["ends"] = {b: _pts(p, s) for b, p in data["ends"].items()}
+    tpl = data.get("template")
+    if isinstance(tpl, dict):
+        if isinstance(tpl.get("cx"), (int, float)):
+            tpl["cx"] = round(tpl["cx"] * s, 6)
+        if isinstance(tpl.get("joints"), dict):
+            tpl["joints"] = {b: _pts(p, s) for b, p in tpl["joints"].items()}
+    for paint in (data.get("paints") or {}).values():
+        for part in ((paint or {}).get("params") or {}).get("parts") or []:
+            if isinstance(part, dict) and "pts" in part:
+                part["pts"] = _pts(part["pts"], s)
+    for k in ("line_mm", "hinge_mm"):
+        if isinstance(data.get(k), (int, float)):
+            data[k] = round(data[k] * s, 4)
+    Path(out or path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return True
+
+
 # ------------------------------------------------------------------ the whole character
 def model_of(folder: Path) -> Path | None:
     """The model whose height is the character's: the rigged one, else <name>.glb, else any top-level GLB."""
@@ -310,13 +367,14 @@ def rescale(folder, factor: float | None = None, to_height: float | None = None,
         raise FileNotFoundError(f"{folder}: no model")
     was = height(ref)
     s = factor if factor else (to_height / was if to_height and was > 1e-6 else None)
-    if not s or not (0.05 <= s <= 20):
-        raise ValueError(f"a factor between 0.05 and 20 is needed (got {s})")
+    if not s or not (0.005 <= s <= 200):   # (0.01: a model made in centimetres read as metres - 84.5 «m» tall)
+        raise ValueError(f"a factor between 0.005 and 200 is needed (got {s})")
     if abs(s - 1) < 1e-4:
         return {"ok": True, "factor": 1.0, "was": was, "now": was, "files": 0, "backup": None}
     glbs = sorted(p for p in folder.rglob("*.glb") if ".rescale" not in p.name)
     masks = sorted(folder.rglob("*.mask.json"))
     markup = sorted(folder.glob("*_landmarks.json"))
+    rigs = sorted(folder.glob("*_rig.json"))   # (a creature's passport: its jaw, eyes, ends... - scale_passport)
     backup = None
     if backup_root:
         backup = Path(backup_root) / f"{folder.name}_{time.strftime('%Y%m%d_%H%M%S')}"
@@ -347,14 +405,18 @@ def rescale(folder, factor: float | None = None, to_height: float | None = None,
             scale_markup(mk, s, tmp(mk))
             made.append(mk)
             log(f"markup {mk.name}")
+        for rj in rigs:
+            if scale_passport(rj, s, tmp(rj)):
+                made.append(rj)
+                log(f"passport {rj.name}")
     except Exception:
-        for p in [*masks, *glbs, *markup]:
+        for p in [*masks, *glbs, *markup, *rigs]:
             tmp(p).unlink(missing_ok=True)
         raise
     for p in made:
         tmp(p).replace(p)
     now = height(ref)
-    return {"ok": True, "factor": s, "was": was, "now": now, "files": len(glbs) + len(masks) + len(markup),
+    return {"ok": True, "factor": s, "was": was, "now": now, "files": len(made),
             "backup": str(backup) if backup else None}
 
 
