@@ -42,7 +42,7 @@ async function ask(url: string) {
       const blob = await res.blob();
       if (r.src) URL.revokeObjectURL(r.src);
       Object.assign(r, { state: 'ready', src: URL.createObjectURL(blob), at: Date.now(), tries: 0 });
-    } else if (res.status === 404) Object.assign(r, { state: 'fail', at: Date.now() });
+    } else if (res.status >= 400 && res.status < 500) Object.assign(r, { state: 'fail', at: Date.now() }); // (none, or a file it may not read: asked no more)
     else throw new Error(String(res.status));
   } catch {
     r.tries++;
@@ -105,6 +105,10 @@ export default function ModelThumb({ path, alt, size = 40, zoom = false }: { pat
   );
 }
 
+// (a list's content is laid out as a table - Mantine's ScrollArea - and grows to its longest name: the name is held to
+// this width, so it is cut and the list, 400-420 px wide, never scrolls sideways)
+const OPT_TEXT = 280;
+
 // a Select's option with the model's thumbnail (64 px: the figures are tall and thin; larger on hover) and its name
 // (and a note under it); the name is cut, never the list scrolled sideways
 export const thumbOption = (find: (id: string) => SceneObject | undefined, note?: (o: SceneObject) => ReactNode) =>
@@ -114,10 +118,19 @@ export const thumbOption = (find: (id: string) => SceneObject | undefined, note?
     return (
       <Group gap={10} wrap="nowrap" w="100%">
         <ModelThumb path={th.path} alt={th.alt} size={64} zoom />
-        <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
+        <div style={{ minWidth: 0, flex: 1, overflow: 'hidden', maxWidth: OPT_TEXT }}>
           <Text size="sm" truncate>{o ? o.name : option.label}</Text>
           {o && note && <Text size="xs" c="dimmed" truncate>{note(o)}</Text>}
         </div>
       </Group>
     );
   };
+
+// the same for a list of «category/name» models (Materials, Destructibles): paths - each name's GLB
+export const assetOption = (paths: Record<string, string> | undefined) =>
+  ({ option }: { option: { value: string; label: string } }) => (
+    <Group gap={10} wrap="nowrap" w="100%">
+      <ModelThumb path={paths?.[option.value]} size={64} zoom />
+      <Text size="sm" truncate title={option.label} style={{ minWidth: 0, flex: 1, maxWidth: OPT_TEXT }}>{option.label}</Text>
+    </Group>
+  );

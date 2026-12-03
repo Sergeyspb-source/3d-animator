@@ -1153,6 +1153,25 @@ def knife_recent():
     return out
 
 
+
+# ------------------------------------------------------------------ the «category/name» pickers' files; any GLB taken in
+@app.get("/api/models/asset_paths")
+def model_asset_paths():
+    """Each «category/name» of the pickers -> its GLB (web/model_import.py): {mat, export, export_dir, categories}."""
+    import model_import as MI
+    return MI.asset_paths()
+
+
+@app.post("/api/models/import_glb")
+async def model_import_glb(req: Request):
+    """A GLB (uploaded) copied into export/<category>/<name>/ as one of the app's models: {asset, glb, dir}."""
+    import model_import as MI
+    p = await req.json()
+    try:
+        return MI.import_glb(str(_allowed(p.get("path") or "")), p.get("category") or "prop", p.get("name") or "")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
 # ------------------------------------------------------------------ the styles' pictures (hair, beards: on their buttons)
 STYLE_THUMBS = HERE / "style_thumbs"
 

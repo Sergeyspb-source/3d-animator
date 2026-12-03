@@ -5,13 +5,15 @@ import { Anchor, Button, Checkbox, List, ColorInput, FileButton, Group, Image, N
   Text, TextInput, Textarea, Tooltip, CloseButton, ActionIcon, Modal, UnstyledButton } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { IconPhotoPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
+import { IconPhotoPlus, IconRefresh, IconTrash, IconUpload } from '@tabler/icons-react';
 import { fileUrl, get, live, onTaskFinished, post, upload, useStore } from '../api';
 import { plain, useT } from '../i18n';
 import type { Route } from '../nav';
 import Viewer3D from '../components/Viewer3D';
 import LoadingVeil from '../components/LoadingVeil';
 import { ZoomButton, ZoomImage, zoom } from '../components/Zoom';
+import ModelThumb, { assetOption } from '../components/ModelThumb';
+import { CAT_KEY } from './ModelCheck';
 
 // a button waiting for the server's answer: it spins meanwhile (one can see it was pressed), a failure shows
 function useWait(): [boolean, (f: () => Promise<void>) => Promise<void>] {
@@ -50,6 +52,16 @@ function OpenRouterSpent({ o }: { o: Opts }) {
       {k?.key_error && <div style={{ color: 'var(--mantine-color-yellow-5)' }}>{t('web.spent_key_err', k.key_error)}</div>}
     </div>
   );
+}
+
+// the «category/name» pickers' files (each name's GLB: thumbnails, the «where» line) and the categories a GLB can be added to
+type AssetPaths = { mat: Record<string, string>; export: Record<string, string>; export_dir: string; categories: string[] };
+function useAssetPaths(): [AssetPaths | null, () => Promise<AssetPaths>] {
+  const finished = useStore(live, (s) => s.finished);
+  const [a, setA] = useState<AssetPaths | null>(null);
+  const load = () => get<AssetPaths>('/api/models/asset_paths').then((x) => { setA(x); return x; });
+  useEffect(() => { load().catch(() => setA(null)); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [a, load];
 }
 
 function useOpts() {
@@ -234,6 +246,7 @@ export function Destructibles() {
   const [model, setModel] = useState<string | null>(null);
   const [res] = useJobResult(['destr']);
   const busy = useBusy(['destr']);
+  const [paths] = useAssetPaths();
   useEffect(() => { if (p.asset) get<{ model: string | null }>(`/api/env/asset_model?asset=${encodeURIComponent(p.asset)}`).then((r) => setModel(r.model)); }, [p.asset]);
   if (!o) return null;
   return (
@@ -244,7 +257,11 @@ export function Destructibles() {
       </div>
       <ScrollArea className="panel"><Stack gap="sm" p="sm">
         <div className="panel-title">{t('web.step_destructibles')}</div>
-        <Select label={t('ui.finished_model_category_name')} searchable value={p.asset || null} data={o.assets} onChange={(v) => setP({ ...p, asset: v || '' })} />
+        <Group gap={8} wrap="nowrap" align="flex-end">
+          {p.asset && <ModelThumb path={paths?.export[p.asset]} size={56} zoom />}
+          <Select style={{ flex: 1 }} label={t('ui.finished_model_category_name')} searchable value={p.asset || null} data={[...new Set(o.assets)]} onChange={(v) => setP({ ...p, asset: v || '' })}
+            renderOption={assetOption(paths?.export)} comboboxProps={{ width: 400 }} maxDropdownHeight={520} />
+        </Group>
         <Sl label={t('ui.chunks')} value={p.chunks} min={4} max={40} step={1} onChange={(v) => setP({ ...p, chunks: v })} />
         <NumberInput label={t('ui.fracture_variant')} value={p.seed} min={0} onChange={(v) => setP({ ...p, seed: Number(v) || 0 })} />
         <Switch label={t('ui.fracture_colour_from_the_texture')} checked={p.auto} onChange={(e) => setP({ ...p, auto: e.currentTarget.checked })} />
@@ -404,6 +421,11 @@ export function ModelMaterials() {
   const [analyzing, wait] = useWait();
   const [res] = useJobResult(['mat']);
   const busy = useBusy(['mat']);
+  const [paths, reload] = useAssetPaths();
+  const [cat, setCat] = useLocalStorage({ key: 'sf3d.mat_add_cat', defaultValue: 'prop' });
+  const [adding, add] = useWait();
+  const chosen = asset ? paths?.mat[asset] : '';
+  const dir = chosen ? chosen.slice(0, chosen.lastIndexOf('/')) : '';
   useEffect(() => { setAn(null); setHover(null); if (asset) get<{ model: string | null }>(`/api/env/asset_model?asset=${encodeURIComponent(asset)}`).then((r) => setModel(r.model)); }, [asset]);
   useEffect(() => { if (res) setV(Date.now()); }, [res]);
   if (!o) return null;
@@ -433,7 +455,29 @@ export function ModelMaterials() {
           </List>
           <Text size="sm" fw={600}>{t('web.mat_result')}</Text>
         </Stack>
-        <Select label={t('ui.model_category_name')} searchable value={asset} data={o.mat_assets} onChange={setAsset} />
+        <Group gap={8} wrap="nowrap" align="flex-end">
+          {asset && <ModelThumb path={chosen} size={56} zoom />}
+          <Select style={{ flex: 1 }} label={t('ui.model_category_name')} searchable value={asset} data={paths ? Object.keys(paths.mat) : o.mat_assets} onChange={setAsset}
+            renderOption={assetOption(paths?.mat)} comboboxProps={{ width: 400 }} maxDropdownHeight={520} />
+        </Group>
+        {/* where the list and the chosen model are */}
+        <div className="field-note">{t('web.mat_list_from')}{' '}
+          {dir ? <>{dir.replaceAll('/', '\\')}{' '}<Anchor component="button" size="xs" onClick={() => post('/api/open', { path: dir })}>{t('ui.open_the_folder')}</Anchor></> : '—'}</div>
+        {/* any GLB: a copy taken in as one of the app's models (Materials writes into the model's own file) */}
+        <Group gap={6} wrap="nowrap" align="flex-end">
+          <Select size="xs" style={{ flex: 1, minWidth: 0 }} label={t('web.mat_add_cat')} value={cat} allowDeselect={false} onChange={(v) => v && setCat(v)}
+            data={(paths?.categories || ['prop']).map((c) => ({ value: c, label: t(CAT_KEY[c] || c) }))} />
+          <FileButton accept=".glb" onChange={(f) => f && add(async () => {
+            const [u] = await upload([f]);
+            const r = await post<{ asset: string; dir: string }>('/api/models/import_glb', { path: u.path, category: cat, name: f.name });
+            await reload();
+            setAsset(r.asset);
+            notifications.show({ message: t('web.mat_added', r.dir.replaceAll('/', '\\')) });
+          })}>
+            {(b) => <Button {...b} size="xs" variant="default" loading={adding} leftSection={<IconUpload size={14} />} style={{ flex: 'none' }}>{t('web.mat_add_glb')}</Button>}
+          </FileButton>
+        </Group>
+        <div className="field-note">{t('web.mat_add_note')}</div>
         <Button variant="default" disabled={!asset || busy} loading={analyzing} onClick={analyze}>{t('ui.analyse')}</Button>
         {an && <div className="field-note">{plain(an.log)}</div>}
         {an?.groups.length ? <div className="field-note">{t('web.mat_hover_note')}</div> : null}
