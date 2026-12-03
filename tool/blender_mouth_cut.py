@@ -1203,6 +1203,49 @@ for gname, objs in groups.items():
 report["inserted"] = [o.name for o in parts]
 report["parts_pushed_back"] = pushed
 
+# ------------------------------------------------------------------ 4a. the insides with the skin round them
+# The teeth, gums, tongue and cup are on the head and the jaw alone; the cheeks beside them partly on the neck too (the
+# weights' smoothing - archer_wiry_1: 14-16 % by the side teeth). Turning the head in a clip, the cheek stayed that much
+# behind while the side teeth did not: they came out through it by the corners, 6 mm, only in the clips (every key at
+# rest was clean). Each inside point takes the body's share (all but the head's, the jaw's, the lips' and the eyes')
+# of the skin nearest it, its own head and jaw weights made that much less: it goes as the cheek goes.
+from mathutils.kdtree import KDTree as _KDT
+_fvw = [fw @ v.co for v in face.data.vertices]
+_kdf = _KDT(len(_fvw))
+for _i, _p in enumerate(_fvw):
+    _kdf.insert(_p, _i)
+_kdf.balance()
+_fnames = {g.index: g.name for g in face.vertex_groups}
+
+
+def _body_share(p):
+    acc = {}
+    near = _kdf.find_n(p, 8)
+    for _co, i, _d in near:
+        for g in face.data.vertices[i].groups:
+            nm = _fnames.get(g.group, "")
+            if nm and nm not in (HEAD, JAW) and "lip" not in nm.lower() and "eye" not in nm.lower():
+                acc[nm] = acc.get(nm, 0.0) + g.weight / len(near)
+    return {k: w for k, w in acc.items() if w > 0.005}
+
+
+_shared = 0
+for o in [cav] + parts:
+    vgs = {}
+    for v in o.data.vertices:
+        sh = _body_share(o.matrix_world @ v.co)
+        tot = sum(sh.values())
+        if tot <= 0.005:
+            continue
+        take = min(tot, 0.5)
+        for g in v.groups:
+            g.weight *= 1 - take
+        for nm, w in sh.items():
+            vg = vgs.get(nm) or o.vertex_groups.get(nm) or o.vertex_groups.new(name=nm)
+            vgs[nm] = vg
+            vg.add([v.index], w * take / tot, "ADD")
+        _shared += 1
+report["insides_with_body_share"] = _shared
 # ------------------------------------------------------------------ 4b. lip bones (Rigify-style naming)
 # lip.T / lip.B (centres), lip.T.L/R, lip.B.L/R (halves), lips.L/R (corners). Upper bones and corners are children of
 # the head, lower bones of the jaw, so the jaw still opens the mouth; each bone takes a share of its parent's weight on
