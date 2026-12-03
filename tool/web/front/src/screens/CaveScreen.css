@@ -43,3 +43,4 @@
 .cv-shaft line { stroke: var(--mantine-color-text); stroke-width: 1.2; }
 .cv-shaft.sel circle { stroke: var(--ember, #e8823a); stroke-width: 2.5; }
 .cv-levels { border: 1px solid var(--mantine-color-default-border); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.cv-furnish { border-top: 1px solid var(--mantine-color-default-border); padding-top: 6px; margin-top: 2px; }

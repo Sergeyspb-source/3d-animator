@@ -18,19 +18,22 @@ import './CaveScreen.css';
 type Pt = [number, number, number];
 interface Tunnel { points: Pt[]; radius: number[] }
 interface Chamber { center: Pt; radius: number; height: number }
-interface Hall { center: Pt; size: [number, number]; height: number; yaw: number; shape: 'box' | 'round'; columns: number }
+interface Furnish { portals: boolean; fronts: number; houses: number; gallery: boolean; chasm: boolean; chasm_depth: number }
+interface Hall { center: Pt; size: [number, number]; height: number; yaw: number; shape: 'box' | 'round'; columns: number; furnish?: Furnish }
+const FURNISH: Furnish = { portals: true, fronts: 1, houses: 0, gallery: false, chasm: false, chasm_depth: 4 };
 interface Ramp { center: Pt; bottom: number; radius: number; R: number; angle: number; dir: number }
 interface Shaft { x: number; z: number; top: number; bottom: number; radius: number }
 interface Level { name: string; y: number }
 interface Plan {
   name: string; seed: number; roughness: number; size: number; detail: number; material: string; scatter: number; skirt: number; ground?: string;
+  masonry?: string; wood?: string;
   dress?: { moss: number; mushrooms: number; bones: number; moss_color: string; mush_color: string; lair: boolean };
   tunnels: Tunnel[]; chambers: Chamber[]; entrance: { point: Pt; slope: number; facing: number | null };
   levels?: Level[]; halls?: Hall[]; ramps?: Ramp[]; shafts?: Shaft[];
 }
 interface Built { name: string; plan: Plan; glb: string | null; preview: string | null; preview_side?: string | null; shots: string[]; walk: any; made: string; tris: number; kind: string; folder: string; when: number }
 interface Rand { kind: string; length: number; chambers: number; branches: number; twist: number; depth: number; width: number; chamber_size: number; seed: number; slope: number }
-interface City { kind: string; levels: number; spacing: number; halls: number; hall_size: number; street: number; columns: number; twist: number; seed: number; slope: number }
+interface City { kind: string; levels: number; spacing: number; halls: number; hall_size: number; street: number; columns: number; twist: number; seed: number; slope: number; furnish: boolean }
 interface Opts { materials: string[]; rocky: string[]; samples: Record<string, Plan>; random: Rand; city: City; caves: Built[] }
 type Sel = { k: 'pt'; t: number; i: number } | { k: 'ch'; i: number } | { k: 'en' } | { k: 'hall'; i: number } | { k: 'ramp'; i: number } | { k: 'shaft'; i: number } | null;
 type Tool = 'select' | 'tunnel' | 'chamber' | 'hall' | 'ramp' | 'shaft' | 'entrance';
@@ -180,7 +183,7 @@ function PlanView({ plan, sel, tool, active, newR, fitKey, level, below, band, o
     if (tool === 'hall') {
       onMark();
       const p = clone(plan);
-      p.halls = [...(p.halls || []), { center: [snap(x), level, snap(z)], size: [14, 9], height: 5, yaw: 0, shape: 'box', columns: 4 }];
+      p.halls = [...(p.halls || []), { center: [snap(x), level, snap(z)], size: [16, 10], height: 6, yaw: 0, shape: 'box', columns: 4, furnish: { ...FURNISH } }];
       onChange(p); onPick({ k: 'hall', i: p.halls.length - 1 });
       return;
     }
@@ -409,7 +412,7 @@ export default function CaveScreen() {
     setCity(c);
     try {
       const x = await post<{ plan: Plan }>('/api/caves/random_city', c);
-      load({ ...x.plan, ground: plan.ground, dress: plan.dress, material: plan.material, roughness: plan.roughness });
+      load({ ...x.plan, ground: plan.ground, dress: plan.dress, material: plan.material, roughness: plan.roughness, masonry: plan.masonry, wood: plan.wood });
     } catch (e) { notifications.show({ color: 'rust', message: String(e) }); }
   };
   // a plan made by chance from a few settings: into the editor (one undo step), to adjust or build as it is
@@ -507,6 +510,7 @@ export default function CaveScreen() {
             {cnum('street', t('web.cave_city_street'), 1.2, 3, 0.1, (v) => v.toFixed(1))}
             {cnum('columns', t('web.cave_city_cols'), 0, 8, 0.5)}
             {cnum('twist', t('web.cave_rand_twist'), 0, 1, 0.05, (v) => v.toFixed(2))}
+            <Switch size="xs" label={t('web.cave_city_furnish')} checked={C.furnish !== false} onChange={(e) => setCity({ ...C, furnish: e.currentTarget.checked })} />
             <NumberInput size="xs" label={t('web.cave_seed')} value={C.seed} min={0} onChange={(v) => setCity({ ...C, seed: Number(v) || 0 })} />
             <Group gap={6} grow>
               <Button size="xs" onClick={() => rollCity(C)}>{t('web.cave_rand_make')}</Button>
@@ -595,6 +599,21 @@ export default function CaveScreen() {
               <Select size="xs" label={t('web.cave_floor_y')} value={String(selHall.center[1])} data={lvOpts.some((x) => x.value === String(selHall.center[1])) ? lvOpts : [...lvOpts, { value: String(selHall.center[1]), label: String(selHall.center[1]) }]}
                 onChange={(v) => v && change((p) => { p.halls![sel.i].center[1] = Number(v); })} />
             </Group>
+            {(() => { const F = { ...FURNISH, ...(selHall.furnish || { portals: false, fronts: 0 }) };
+              const setF = (f: Partial<Furnish>) => change((p) => { p.halls![sel.i].furnish = { ...F, ...f }; });
+              return <Stack gap={4} className="cv-furnish">
+                <Text size="xs" fw={600}>{t('web.cave_furnish')}</Text>
+                <Switch size="xs" label={t('web.cave_furn_portals')} checked={F.portals} onChange={(e) => setF({ portals: e.currentTarget.checked })} />
+                <Text size="xs">{t('web.cave_furn_fronts')}: {F.fronts.toFixed(1)}</Text>
+                <Slider min={0} max={2} step={0.1} value={F.fronts} onChange={(v) => setF({ fronts: v })} />
+                <NumberInput size="xs" label={t('web.cave_furn_houses')} value={F.houses} min={0} max={6} onChange={(v) => setF({ houses: Number(v) || 0 })} />
+                <Tooltip label={t('web.cave_furn_gallery_tip')} multiline w={260}>
+                  <Switch size="xs" label={t('web.cave_furn_gallery')} checked={F.gallery} disabled={selHall.shape === 'round' || selHall.height < 7}
+                    onChange={(e) => setF({ gallery: e.currentTarget.checked })} /></Tooltip>
+                <Tooltip label={t('web.cave_furn_chasm_tip')} multiline w={260}>
+                  <Switch size="xs" label={t('web.cave_furn_chasm')} checked={F.chasm} onChange={(e) => setF({ chasm: e.currentTarget.checked })} /></Tooltip>
+                {F.chasm && <NumberInput size="xs" label={t('web.cave_furn_chasm_depth')} value={F.chasm_depth} min={2} max={20} step={0.5} onChange={(v) => setF({ chasm_depth: Number(v) || 4 })} />}
+              </Stack>; })()}
           </Stack>}
           {selRamp && sel?.k === 'ramp' && <Stack gap={6}>
             <Group justify="space-between"><Text size="sm" fw={600}>{t('web.cave_ramp', sel.i + 1)}</Text>
@@ -655,6 +674,10 @@ export default function CaveScreen() {
             data={[{ value: 'mesh', label: t('web.cave_ground_mesh') }, { value: 'heightmap', label: t('web.cave_ground_hm') }]} />
         </Tooltip>
         <Select label={t('web.cave_material')} value={plan.material} searchable allowDeselect={false} data={mats} onChange={(v) => v && setPlan({ ...plan, material: v })} />
+        {(plan.halls || []).some((h) => h.furnish && (h.furnish.portals || h.furnish.fronts || h.furnish.houses || h.furnish.gallery || h.furnish.chasm)) && <Group grow>
+          <Select size="xs" label={t('web.cave_masonry')} value={plan.masonry || 'dungeon_block'} searchable allowDeselect={false} data={o.materials} onChange={(v) => v && setPlan({ ...plan, masonry: v })} />
+          <Select size="xs" label={t('web.cave_wood')} value={plan.wood || 'dungeon_wood'} searchable allowDeselect={false} data={o.materials} onChange={(v) => v && setPlan({ ...plan, wood: v })} />
+        </Group>}
         <details className="cv-rand" open>
           <summary>{t('web.cave_dress')}</summary>
           <Stack gap={6} mt={6}>

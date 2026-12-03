@@ -108,6 +108,9 @@ func _initialize() -> void:
 	var dressing := Node3D.new()
 	dressing.name = "Dressing"
 	root.add_child(dressing)
+	var furnishing := Node3D.new()
+	furnishing.name = "Furnishing"
+	root.add_child(furnishing)
 	var saved := {}
 	var tris := 0
 	for mi in glb.find_children("*", "MeshInstance3D", true, false):
@@ -120,6 +123,10 @@ func _initialize() -> void:
 		node.mesh = saved[m]
 		node.transform = _xf(mi, glb)
 		var dress := n.begins_with("moss") or n.begins_with("mushroom") or n.begins_with("bone") or n.begins_with("bedding")
+		var furn := n.begins_with("furn")   # portals, house fronts, houses, galleries, stairs, railings: their own masonry and wood
+		if furn:
+			furnishing.add_child(node)
+			continue
 		if not dress:
 			node.material_override = mat   # (the dressing keeps its own materials: the glow, the bone colour)
 		if dress:
@@ -206,6 +213,26 @@ func _initialize() -> void:
 			o.shadow_enabled = false
 			glow.add_child(o)
 			gi += 1
+		var wi := 0
+		for w in dr.get("windows", []):   # warm light from the lit windows (at most 16)
+			var o := OmniLight3D.new()
+			o.name = "WINDOW_%02d" % wi
+			o.position = _v3(w)
+			o.light_color = Color(1.0, 0.66, 0.36)
+			o.light_energy = 0.7
+			o.omni_range = 4.5
+			o.shadow_enabled = false
+			glow.add_child(o)
+			wi += 1
+		for hs in side.get("houses", []):   # where the town's people live: a mark at each door (the game puts them there)
+			var m := Marker3D.new()
+			m.name = "Door_%02d" % (furnishing.get_child_count())
+			m.position = _v3(hs.door)
+			var f := _v3(hs.facing)
+			if f.length() > 0.1:
+				m.transform.basis = Basis.looking_at(-f, Vector3.UP)
+			m.set_meta("kind", String(hs.kind))
+			furnishing.add_child(m)
 		if dr.get("lair") is Dictionary:
 			var lair := Marker3D.new()
 			lair.name = "Lair"   # where the cave's dweller sleeps: the game may spawn or path something here

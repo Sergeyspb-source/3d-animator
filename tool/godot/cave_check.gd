@@ -253,6 +253,32 @@ func _initialize() -> void:
 	var side_dir := out_h.cross(Vector3.UP).normalized()
 	cam.look_at_from_position(E + out_h * 2.2 + side_dir * 3.2 + Vector3.UP * (1.6 if forest else 2.4), E + side_dir * 1.0 + Vector3.UP * (0.0 if forest else 0.8))
 	await _shot("6_seam")
+	# a furnished hall (the one with a chasm first, else the biggest furnished): from a corner, high, at its middle
+	var best_h = null
+	for h in side.plan.get("halls", []):
+		var fu: Dictionary = h.get("furnish", {})
+		if not (fu.get("fronts", 0) or fu.get("houses", 0) or fu.get("gallery", false) or fu.get("chasm", false)):
+			continue
+		if best_h == null or (fu.get("chasm", false) and not best_h.furnish.get("chasm", false)) or 				(fu.get("chasm", false) == best_h.furnish.get("chasm", false) and float(h.size[0]) * float(h.size[1]) > float(best_h.size[0]) * float(best_h.size[1])):
+			best_h = h
+	if side.get("bridges", []).size() > 0:   # the bridge over the chasm, seen from its near end
+		var ba := _v3(side.bridges[0].a)
+		var bb := _v3(side.bridges[0].b)
+		var dirb := (bb - ba).normalized()
+		walker.visible = false
+		cam.look_at_from_position(ba - dirb * 3.0 + Vector3.UP * 2.6, bb + Vector3.UP * 0.4)
+		await _shot("9_hall")
+	elif best_h != null:
+		var C := _v3(best_h.center)
+		var a := deg_to_rad(float(best_h.get("yaw", 0)))
+		var ax := Vector3(cos(a), 0, sin(a))
+		var az := Vector3(-sin(a), 0, cos(a))
+		var hw := float(best_h.size[0]) * 0.5
+		var hd := float(best_h.size[1]) * 0.5
+		var eye := C + ax * hw * 0.8 + az * hd * 0.7 + Vector3.UP * minf(float(best_h.height) - 1.0, 5.0)
+		walker.visible = false
+		cam.look_at_from_position(eye, C + Vector3.UP * 0.8 - ax * hw * 0.3)
+		await _shot("9_hall")
 	# the dressing: the lair with the torch, then a glowing clump with no torch at all
 	var dr = side.get("dressing")
 	if dr is Dictionary and dr.get("lair") is Dictionary:

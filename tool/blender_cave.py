@@ -311,6 +311,10 @@ for c in P["chambers"]:                 # and a way across every chamber to the 
                 LINES.append((C, Q))
 
 
+for a_, b_ in job.get("free_lines") or []:     # (and the ways across the halls, entry to entry and over a bridge)
+    LINES.append((Vector(g2b(a_)), Vector(g2b(b_))))
+
+
 def path_dist(p):
     best = 1e9
     for a, b in LINES:
@@ -670,6 +674,218 @@ else:
     for x in dressing["glow"]:
         x["light"] = True
 
+# ------------------------------------------------------------------ furnishing the carved halls (job «furnish», cave.py's
+# furnish_layout): stone portals with open doors, house fronts with lit windows, houses, galleries with stairs,
+# a chasm bridge's railings. Masonry and wood from the chosen surfaces; solid parts join the collision.
+from mathutils import Matrix
+FURN = job.get("furnish") or []
+furn_root = bpy.data.objects.new("furnishing", None)
+scene.collection.objects.link(furn_root)
+furn_count = {}
+window_spots = []
+
+
+def tex_mat(name, folder, fallback):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt_ = m.node_tree
+    b = next(n for n in nt_.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Base Color"].default_value = (*fallback, 1)
+    b.inputs["Roughness"].default_value = 0.85
+    m.diffuse_color = (*fallback, 1)
+    if folder:
+        stem = Path(folder).name
+        for kind, inp, col in (("albedo", "Base Color", True), ("roughness", "Roughness", False)):
+            f = Path(folder) / f"{stem}_{kind}.png"
+            if f.exists():
+                n = nt_.nodes.new("ShaderNodeTexImage")
+                n.image = bpy.data.images.load(str(f))
+                if not col:
+                    n.image.colorspace_settings.name = "Non-Color"
+                nt_.links.new(n.outputs["Color"], b.inputs[inp])
+        f = Path(folder) / f"{stem}_normal.png"
+        if f.exists():
+            n = nt_.nodes.new("ShaderNodeTexImage")
+            n.image = bpy.data.images.load(str(f))
+            n.image.colorspace_settings.name = "Non-Color"
+            nm_ = nt_.nodes.new("ShaderNodeNormalMap")
+            nt_.links.new(n.outputs["Color"], nm_.inputs["Color"])
+            nt_.links.new(nm_.outputs["Normal"], b.inputs["Normal"])
+    return m
+
+
+fm = job.get("furn_mats") or {}
+m_stone = tex_mat("masonry", fm.get("masonry"), (0.42, 0.40, 0.36))
+m_wood = tex_mat("wood", fm.get("wood"), (0.32, 0.22, 0.13))
+m_win = flat_mat("window_glow", (0.25, 0.15, 0.08), 0.6, (1.0, 0.62, 0.30), 3.0) if "flat_mat" in globals() else None
+
+
+def frame_matrix(pos_g, t_g, n_g):
+    """local x along the wall (t), y up, z out of the wall into the hall (n); Godot -> Blender axes"""
+    o = Vector(g2b(pos_g))
+    X = Vector((t_g[0], -t_g[1], 0)).normalized()
+    Zl = Vector((n_g[0], -n_g[1], 0)).normalized()
+    Yb = Vector((0, 0, 1))
+    if X.cross(Zl).z < 0:                  # (keep it a rotation, never a mirror)
+        X = -X
+    return Matrix(((X.x, Zl.x, Yb.x, o.x), (X.y, Zl.y, Yb.y, o.y), (X.z, Zl.z, Yb.z, o.z), (0, 0, 0, 1)))
+
+
+def add_box(bm, c, size, mat, rot_y=0.0, axis="Z"):
+    """a box in a piece's local frame: c = (x along, y up, z out), size the same; mapped to Blender's (x, z-out, y-up)"""
+    out = bmesh.ops.create_cube(bm, size=1.0)
+    m = Matrix.Translation((c[0], c[2], c[1])) @ Matrix.Rotation(rot_y, 4, axis) @ Matrix.Diagonal((size[0], size[2], size[1], 1))
+    bmesh.ops.transform(bm, matrix=m, verts=out["verts"])
+    for f in {f for v in out["verts"] for f in v.link_faces}:
+        f.material_index = mat
+
+
+def piece(kind, matrix, build, collide=True, mats=None):
+    bm = bmesh.new()
+    build(bm)
+    me = bpy.data.meshes.new(f"furn_{kind}")
+    bm.to_mesh(me)
+    bm.free()
+    for m in mats or [m_stone, m_wood, m_win or m_stone]:
+        me.materials.append(m)
+    k = furn_count.get(kind, 0)
+    furn_count[kind] = k + 1
+    ob = bpy.data.objects.new(f"furn_{kind}_{k:03d}", me)
+    scene.collection.objects.link(ob)
+    ob.parent = furn_root
+    ob.matrix_world = matrix
+    box_uv(ob, 1.0 / 2.0)
+    if collide:
+        col_extra.append(ob)
+    return ob
+
+
+for it in FURN:
+    k = it["kind"]
+    if k == "portal":
+        n = it["n"]
+        t = (-n[1], n[0])
+        r = it["r"]
+        w = 1.7 * r
+        ra = w / 2 + 0.25
+        hj = max(1.4, 1.55 * r - ra * 0.8)
+
+        def build(bm, w=w, ra=ra, hj=hj, door=it["door"]):
+            for sx in (-1, 1):
+                add_box(bm, (sx * (w / 2 + 0.25), hj / 2, 0.0), (0.5, hj, 0.7), 0)
+            for i in range(9):                                   # voussoirs of the arch
+                a = math.pi * (i + 0.5) / 9
+                add_box(bm, (math.cos(a) * ra, hj + math.sin(a) * ra, 0.0), (0.5, 0.42, 0.7), 0, rot_y=-(a + math.pi / 2), axis="Y")
+            if door:                                             # an open door against the hall's wall
+                dw = w * 0.5
+                hinge = (w / 2, 0.36)
+                ang = math.radians(100)
+                cx = hinge[0] - math.cos(ang) * dw / 2
+                cz = hinge[1] + math.sin(ang) * dw / 2
+                add_box(bm, (cx, (hj + ra * 0.7) / 2, cz), (dw, hj + ra * 0.7, 0.08), 1, rot_y=math.pi - ang)
+        piece("portal", frame_matrix(it["pos"], t, n), build, collide=False)
+    elif k == "front":
+        w, h = it["w"], it["h"]
+
+        def build(bm, w=w, h=h, it=it):
+            add_box(bm, (0, h / 2, 0.15), (w, h, 0.3), 0)                 # the stone face
+            add_box(bm, (0, h - 0.1, 0.32), (w + 0.2, 0.2, 0.45), 0)      # cornice
+            add_box(bm, (0, 2.3, 0.36), (1.6, 0.28, 0.35), 0)             # lintel
+            add_box(bm, (0, 1.05, 0.33), (1.1, 2.1, 0.08), 1)             # the door
+            ys = 2.55 if h > 3.3 else 1.6
+            for sx in ((-1, 1) if it["windows"] > 1 else (1,)):
+                add_box(bm, (sx * 1.05, ys, 0.32), (0.55, 0.7, 0.06), 2 if it["lit"] else 1)
+        piece("front", frame_matrix(it["pos"], it["t"], it["n"]), build, collide=False)
+        if it["lit"]:
+            window_spots.append([it["pos"][0] + it["n"][0] * 1.2, it["pos"][1] + 2.2, it["pos"][2] + it["n"][1] * 1.2])
+    elif k == "house":
+        a = math.radians(it["yaw"])
+        f = (math.sin(a), math.cos(a))
+        t = (f[1], -f[0])
+        w, d, h = it["w"], it["d"], it["h"]
+
+        def build(bm, w=w, d=d, h=h, lit=it["lit"]):
+            add_box(bm, (0, h / 2, 0), (w, h, d), 0)
+            add_box(bm, (0, h + 0.12, 0), (w + 0.4, 0.25, d + 0.4), 0)    # flat roof
+            add_box(bm, (w * 0.25, h + 0.7, -d * 0.2), (0.5, 1.0, 0.5), 0)  # chimney
+            add_box(bm, (0, 1.05, d / 2 + 0.03), (1.1, 2.1, 0.08), 1)
+            add_box(bm, (0, 2.3, d / 2 + 0.1), (1.5, 0.25, 0.25), 0)
+            for sx in (-1, 1):
+                add_box(bm, (sx * 1.1, 1.75, d / 2 + 0.03), (0.55, 0.7, 0.06), 2 if lit else 1)
+                add_box(bm, (sx * (w / 2 + 0.03), 1.75, 0), (0.06, 0.7, 0.55), 2 if lit else 1)
+        piece("house", frame_matrix(it["pos"], t, f), build)
+        if it["lit"]:
+            window_spots.append([it["pos"][0] + f[0] * 3.0, it["pos"][1] + 2.0, it["pos"][2] + f[1] * 3.0])
+    elif k == "gallery":
+        a, b = Vector(it["a"]), Vector(it["b"])
+        L = (b - a).length
+        mid = [(a[i] + b[i]) / 2 for i in range(3)]
+        tt = it["t"]
+        if (b - a).dot(Vector((tt[0], 0, tt[1]))) < 0:
+            tt = (-tt[0], -tt[1])
+        dep = it["depth"]
+
+        def build(bm, L=L, dep=dep):
+            add_box(bm, (0, -0.15, 0), (L, 0.3, dep), 0)                   # the deck (its top at the gallery's height)
+            nposts = max(2, int(L / 3.0) + 1)
+            for i in range(nposts):
+                x = -L / 2 + 0.3 + i * (L - 0.6) / (nposts - 1)
+                add_box(bm, (x, -1.95, dep / 2 - 0.25), (0.4, 3.6, 0.4), 0)  # posts down to the floor
+                add_box(bm, (x, 0.5, dep / 2 - 0.08), (0.12, 1.0, 0.12), 1)  # railing posts
+            add_box(bm, (0, 1.0, dep / 2 - 0.08), (L, 0.12, 0.14), 1)      # rail
+        piece("gallery", frame_matrix(mid, tt, it["n"]), build)
+    elif k == "stairs":
+        top, bot = Vector(it["top"]), Vector(it["bottom"])
+        run_v = Vector((bot.x - top.x, 0, bot.z - top.z))
+        run = run_v.length
+        rise = top.y - bot.y
+        d_ = (run_v.x / run, run_v.z / run)
+        mid = [(top[i] + bot[i]) / 2 for i in range(3)]
+        mid[1] = bot.y
+        nst = max(4, int(math.ceil(rise / 0.22)))
+
+        def build(bm, run=run, rise=rise, nst=nst, w=it["width"]):
+            for i in range(nst):                                    # solid steps, from the top end down along +x
+                x0 = -run / 2 + i * run / nst
+                hgt = rise * (nst - i) / nst
+                add_box(bm, (x0 + run / nst / 2, hgt / 2, 0), (run / nst, hgt, w), 0)
+        piece("stairs", frame_matrix(mid, d_, it["n"]), build, collide=False)
+
+        def ramp(bm, run=run, rise=rise, w=it["width"]):           # the collision: a smooth ramp under the steps
+            vs = [bm.verts.new(v) for v in ((-run / 2, -w / 2, rise), (-run / 2, w / 2, rise), (run / 2, -w / 2, 0), (run / 2, w / 2, 0),
+                                              (-run / 2, -w / 2, 0), (-run / 2, w / 2, 0))]
+            for f in ((0, 2, 3, 1), (0, 4, 2), (1, 3, 5), (0, 1, 5, 4), (4, 5, 3, 2)):
+                bm.faces.new([vs[i] for i in f])
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        ob = piece("stairs_ramp", frame_matrix(mid, d_, it["n"]), ramp)
+        ob.hide_render = True
+        ob["sf3d_collision_only"] = True
+    elif k == "bridge":
+        a, b = Vector(it["a"]), Vector(it["b"])
+        L = (b - a).length
+        mid = [(a[i] + b[i]) / 2 for i in range(3)]
+        tt = ((b - a).x / L, (b - a).z / L)
+        nn = (-tt[1], tt[0])
+
+        def build(bm, L=L, bw=it["bw"]):
+            nposts = max(2, int(L / 1.5) + 1)
+            for sz in (-1, 1):
+                z = sz * (bw / 2 - 0.12)
+                for i in range(nposts):
+                    add_box(bm, (-L / 2 + i * L / (nposts - 1), 0.5, z), (0.16, 1.0, 0.16), 0)
+                add_box(bm, (0, 1.0, z), (L, 0.14, 0.18), 0)
+        piece("bridge", frame_matrix(mid, tt, nn), build)
+
+# collision-only pieces are not drawn (they join cave_col below and are then removed)
+furn_only_col = [o for o in col_extra if o.get("sf3d_collision_only")]
+if len(window_spots) > 16:                                           # a warm light by at most 16 windows, spread out
+    keep = [window_spots[0]]
+    while len(keep) < 16:
+        keep.append(max(window_spots, key=lambda q: min(sum((a - b) ** 2 for a, b in zip(q, k_)) for k_ in keep)))
+    window_spots = keep
+dressing["windows"] = [[round(x, 3) for x in q] for q in window_spots]
+dressing["furnish"] = furn_count
+
 # ------------------------------------------------------------------ collision: cave + mouth + big rocks, lighter
 bpy.ops.object.select_all(action="DESELECT")
 parts = []
@@ -702,6 +918,8 @@ bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 col.name = "cave_col-colonly"
 col.data.name = "cave_col"
 col.data.materials.clear()
+for o in [o for o in bpy.data.objects if o.get("sf3d_collision_only")]:
+    bpy.data.objects.remove(o, do_unlink=True)
 col_tris = sum(len(p.vertices) - 2 for p in col.data.polygons)
 
 # ------------------------------------------------------------------ chunks

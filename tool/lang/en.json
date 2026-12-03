@@ -4615,5 +4615,18 @@
  "web.cave_city_street": "Street width (radius), m",
  "web.cave_city_cols": "Column spacing, m (0 - none)",
  "web.cave_city_note": "Carved halls on every floor, streets between them, a spiral ramp from floor to floor, a shaft where a hall stands over a hall, the way in on the top floor. A big town is built in pieces: 3-6 minutes.",
- "web.cave_stats2": "{0} floors, {1} halls, {2} ramps, {3} shafts"
+ "web.cave_stats2": "{0} floors, {1} halls, {2} ramps, {3} shafts",
+ "web.cave_furnish": "Furnishing",
+ "web.cave_furn_portals": "Stone portals with doors at the ways in",
+ "web.cave_furn_fronts": "House fronts along the walls",
+ "web.cave_furn_houses": "Free-standing houses",
+ "web.cave_furn_gallery": "A gallery with stairs",
+ "web.cave_furn_gallery_tip": "A tier along a long wall 3.6 m up and stairs to it; for box halls 7 m tall or more.",
+ "web.cave_furn_chasm": "A chasm with a bridge",
+ "web.cave_furn_chasm_tip": "A chasm across the hall between its two farthest ways in, a stone bridge with railings along the line between them. Over a hall of the floor below keep it shallower than that hall's ceiling.",
+ "web.cave_furn_chasm_depth": "Chasm depth, m",
+ "web.cave_masonry": "Masonry",
+ "web.cave_wood": "Wood (doors)",
+ "web.cave_city_furnish": "Furnish the halls: portals, fronts, houses, galleries, a bridge",
+ "web.cave_log_furnish": "Furnishing: {0} portals, {1} fronts, {2} houses, {3} galleries, {4} bridges"
 }

@@ -203,7 +203,8 @@ def normalize(plan):
     p.setdefault("name", "cave")
     p["name"] = "".join(c if c.isalnum() or c in "_-" else "_" for c in str(p["name"]))[:48] or "cave"
     for k, v in (("seed", 1), ("roughness", 0.5), ("size", 1.0), ("detail", 0.25), ("material", "home_rock"),
-                 ("skirt", 1.3), ("chunk", 16.0), ("scatter", 1.0), ("tris", 0), ("ground", "mesh"), ("cell", 2.5)):
+                 ("skirt", 1.3), ("chunk", 16.0), ("scatter", 1.0), ("tris", 0), ("ground", "mesh"), ("cell", 2.5),
+                 ("masonry", "dungeon_block"), ("wood", "dungeon_wood")):
         p.setdefault(k, v)
     p["detail"] = float(min(max(p["detail"], 0.15), 0.6))
     # dressing: glowing moss / mushrooms / bones, 0 (none) .. 2 (dense), their glow colours, a lair in the biggest chamber
@@ -224,7 +225,9 @@ def normalize(plan):
     p["halls"] = [{"center": list(map(float, h["center"])), "size": [max(3.0, float(x)) for x in (h.get("size") or [12, 8])][:2],
                    "height": max(2.6, float(h.get("height", 5))), "yaw": float(h.get("yaw", 0)),
                    "shape": "round" if h.get("shape") == "round" else "box", "columns": max(0.0, float(h.get("columns", 4))),
-                   "col_r": float(h.get("col_r", 0.45))} for h in p.get("halls") or []]
+                   "col_r": float(h.get("col_r", 0.45)),
+                   "furnish": {"portals": False, "fronts": 0.0, "houses": 0, "gallery": False, "chasm": False, "chasm_depth": 4.0,
+                               **(h.get("furnish") or {})}} for h in p.get("halls") or []]
     for h in p["halls"]:
         if h["shape"] == "round":
             h["size"] = [h["size"][0], h["size"][0]]
@@ -393,9 +396,16 @@ def hall_columns(h, p):
         n = max(1, int((L - 2 * min(2.5, S / 4)) / sp) + 1)
         xs = [(-(n - 1) / 2 + k) * sp for k in range(n)]
         loc = [((x, sgn * off) if long_x else (sgn * off, x)) for x in xs for sgn in (-1, 1)]
+    es = hall_entries(h, p)
+    ways = [(np.array([a_["pos"][0], a_["pos"][2]]), np.array([b_["pos"][0], b_["pos"][2]]), max(a_["r"], b_["r"]))
+            for i, a_ in enumerate(es) for b_ in es[i + 1:]]
     for lx, lz in loc:
         wx, wz = C[0] + lx * ca - lz * sa, C[2] + lx * sa + lz * ca
-        ok = True
+        # (none in front of a way in, none on the straight way between two: a street ending at the wall met a column)
+        ok = all(math.hypot(wx - e["pos"][0], wz - e["pos"][2]) > e["r"] + 2.2 for e in es)
+        for a2, b2, r2 in ways:
+            if ok and _seg(np.array([[wx, wz]]), a2, b2)[0][0] < r2 + 0.9:
+                ok = False
         for t in routes(p):
             for q0, q1, r0 in zip(t["points"], t["points"][1:], t["radius"]):
                 a2, b2 = np.array([q0[0], q0[2]]), np.array([q1[0], q1[2]])
@@ -407,6 +417,248 @@ def hall_columns(h, p):
         if ok:
             out.append((wx, wz))
     return out
+
+
+# ------------------------------------------------------------------ furnishing the carved halls
+def hall_local(h, x, z):
+    C, ca, sa = _hall_frame(h)
+    dx, dz = np.asarray(x) - C[0], np.asarray(z) - C[2]
+    return dx * ca + dz * sa, -dx * sa + dz * ca
+
+
+def hall_world(h, lx, lz):
+    C, ca, sa = _hall_frame(h)
+    return C[0] + lx * ca - lz * sa, C[2] + lx * sa + lz * ca
+
+
+def _in_hall(h, x, z, y=None, grow=0.0):
+    lx, lz = hall_local(h, x, z)
+    if h["shape"] == "round":
+        ok = np.hypot(lx, lz) < h["size"][0] / 2 + grow
+    else:
+        ok = (np.abs(lx) < h["size"][0] / 2 + grow) & (np.abs(lz) < h["size"][1] / 2 + grow)
+    if y is not None:
+        ok = ok & (np.abs(np.asarray(y) - h["center"][1]) < 1.6)
+    return ok
+
+
+def hall_entries(h, p):
+    """where passages come into the hall: the crossing of each route with its wall, the passage's radius there and
+    the wall's inward normal (world x, z)"""
+    out = []
+    for t in routes(p):
+        pts = [np.array(q, float) for q in t["points"]]
+        for i in range(len(pts) - 1):
+            a, b = pts[i], pts[i + 1]
+            ia, ib = bool(_in_hall(h, a[0], a[2], a[1])), bool(_in_hall(h, b[0], b[2], b[1]))
+            if ia == ib:
+                continue
+            lo_, hi_ = (a, b) if not ia else (b, a)              # lo_ outside, hi_ inside
+            for _ in range(24):
+                m = (lo_ + hi_) / 2
+                if _in_hall(h, m[0], m[2], m[1]):
+                    hi_ = m
+                else:
+                    lo_ = m
+            q = (lo_ + hi_) / 2
+            lx, lz = hall_local(h, q[0], q[2])
+            if h["shape"] == "round":
+                nl = -np.array([lx, lz]) / max(np.hypot(lx, lz), 1e-6)
+            elif abs(lx) / (h["size"][0] / 2) > abs(lz) / (h["size"][1] / 2):
+                nl = np.array([-np.sign(lx), 0.0])
+            else:
+                nl = np.array([0.0, -np.sign(lz)])
+            C, ca, sa = _hall_frame(h)
+            nw = np.array([nl[0] * ca - nl[1] * sa, nl[0] * sa + nl[1] * ca])
+            r = float(t["radius"][min(i + (0 if ia else 1), len(t["radius"]) - 1)])
+            out.append({"pos": [float(q[0]), float(h["center"][1]), float(q[2])], "r": r, "n": [float(nw[0]), float(nw[1])],
+                        "local": [float(lx), float(lz)]})
+    # (two crossings closer than a passage's width are one way in)
+    uniq = []
+    for e in out:
+        if all(math.hypot(e["pos"][0] - u["pos"][0], e["pos"][2] - u["pos"][2]) > max(e["r"], u["r"]) * 1.5 for u in uniq):
+            uniq.append(e)
+    return uniq
+
+
+def chasm_of(h, p, entries=None):
+    """a chasm across the hall between its two farthest ways in, a stone bridge over it along the line between them:
+    (A, B, mid, u, v, pit width, bridge width, depth) or None"""
+    if not h["furnish"].get("chasm"):
+        return None
+    es = entries if entries is not None else hall_entries(h, p)
+    if len(es) < 2:
+        return None
+    A, B = max(((a, b) for i, a in enumerate(es) for b in es[i + 1:]),
+               key=lambda ab: math.hypot(ab[0]["pos"][0] - ab[1]["pos"][0], ab[0]["pos"][2] - ab[1]["pos"][2]))
+    a, b = np.array([A["pos"][0], A["pos"][2]]), np.array([B["pos"][0], B["pos"][2]])
+    L = float(np.linalg.norm(b - a))
+    if L < 8:
+        return None
+    u = (b - a) / L
+    v = np.array([-u[1], u[0]])
+    return {"A": a, "B": b, "mid": (a + b) / 2, "u": u, "v": v, "pw": float(min(max(L * 0.3, 2.5), 6.0)), "bw": 2.4,
+            "depth": float(h["furnish"].get("chasm_depth", 4.0)), "floor": float(h["center"][1])}
+
+
+def free_lines(p):
+    """the ways across every hall (entry to entry; over a chasm, each side to the bridge's end and the bridge itself):
+    kept free of rocks and stalagmites like the passages' own axes"""
+    out = []
+    for h in p.get("halls") or []:
+        es = hall_entries(h, p)
+        ch = chasm_of(h, p, es)
+        y = float(h["center"][1])
+        if ch is None:
+            out += [[e["pos"], f["pos"]] for i, e in enumerate(es) for f in es[i + 1:]]
+            continue
+        ends = [ch["mid"] - ch["u"] * (ch["pw"] / 2 + 0.6), ch["mid"] + ch["u"] * (ch["pw"] / 2 + 0.6)]
+        ends3 = [[float(q[0]), y, float(q[1])] for q in ends]
+        out.append(ends3)
+        for e in es:
+            side = (np.array([e["pos"][0], e["pos"][2]]) - ch["mid"]) @ ch["u"]
+            out.append([e["pos"], ends3[1 if side > 0 else 0]])
+    return out
+
+
+def furnish_layout(p):
+    """what stands in the carved halls, in Godot axes: stone portals with an open wooden door where passages come in,
+    house fronts along the walls (a door, lit windows), houses standing free in big halls, a gallery with stairs in
+    tall halls, railings along a chasm's bridge. Everything kept off the ways between the entries, the columns and
+    the chasm."""
+    rng = np.random.default_rng(int(p["seed"]) + 404)
+    items, houses = [], []
+    for hi, h in enumerate(p.get("halls") or []):
+        F = h.get("furnish") or {}
+        if not any([F.get("portals"), F.get("fronts"), F.get("houses"), F.get("gallery"), F.get("chasm")]):
+            continue
+        es = hall_entries(h, p)
+        ch = chasm_of(h, p, es)
+        cols = hall_columns(h, p)
+        C, ca, sa = _hall_frame(h)
+        fy = float(h["center"][1])
+        H = float(h["height"])
+        lines = [(np.array([a["pos"][0], a["pos"][2]]), np.array([b["pos"][0], b["pos"][2]])) for i, a in enumerate(es) for b in es[i + 1:]]
+
+        def clear_of_ways(x, z, need):
+            for a2, b2 in lines:
+                d, _ = _seg(np.array([[x, z]]), a2, b2)
+                if d[0] < need:
+                    return False
+            for e in es:
+                if math.hypot(x - e["pos"][0], z - e["pos"][2]) < need + e["r"]:
+                    return False
+            if ch is not None:
+                w = np.array([x, z]) - ch["mid"]
+                if abs(w @ ch["u"]) < ch["pw"] / 2 + need * 0.6:
+                    return False
+            return True
+
+        if F.get("portals"):
+            for e in es:
+                items.append({"kind": "portal", "pos": e["pos"], "n": e["n"], "r": e["r"], "door": bool(rng.uniform() < 0.7)})
+        # the walls: (start, end) in local coordinates, the inward normal; a round hall's wall as 12 chords
+        walls = []
+        if h["shape"] == "round":
+            R = h["size"][0] / 2
+            k = 12
+            for i in range(k):
+                a0, a1 = i * math.tau / k, (i + 1) * math.tau / k
+                walls.append(((R * math.cos(a0), R * math.sin(a0)), (R * math.cos(a1), R * math.sin(a1))))
+        else:
+            w2, d2 = h["size"][0] / 2, h["size"][1] / 2
+            walls = [((-w2, -d2), (w2, -d2)), ((w2, d2), (-w2, d2)), ((w2, -d2), (w2, d2)), ((-w2, d2), (-w2, -d2))]
+        gallery_wall = None
+        if F.get("gallery") and h["shape"] != "round" and H >= 7.0:
+            long_ = sorted(range(4), key=lambda i: -math.dist(*walls[i]))[:2]
+            def busy(i):
+                (x0, z0), (x1, z1) = walls[i]
+                return sum(1 for e in es if abs((e["local"][0] - x0) * (z1 - z0) - (e["local"][1] - z0) * (x1 - x0)) / max(math.dist(*walls[i]), 1e-6) < 1.0)
+            gallery_wall = min(long_, key=busy)
+        for wi, ((x0, z0), (x1, z1)) in enumerate(walls):
+            L = math.hypot(x1 - x0, z1 - z0)
+            tl = np.array([x1 - x0, z1 - z0]) / L
+            nl = np.array([-tl[1], tl[0]])
+            mid_l = np.array([(x0 + x1) / 2, (z0 + z1) / 2])
+            if nl @ (-mid_l) < 0:
+                nl = -nl                                         # (inward)
+            tw = np.array([tl[0] * ca - tl[1] * sa, tl[0] * sa + tl[1] * ca])
+            nw = np.array([nl[0] * ca - nl[1] * sa, nl[0] * sa + nl[1] * ca])
+            taken = []
+            if wi == gallery_wall:
+                # a gallery 3.6 m up along this wall, stairs down at the end with no way in under them
+                rise = 3.6
+                run = rise / math.tan(math.radians(34))
+                for end in (1, -1):
+                    s_lo, s_hi = (L / 2 - 1.0 - run, L / 2 - 1.0) if end > 0 else (-L / 2 + 1.0, -L / 2 + 1.0 + run)
+                    ok = True
+                    for e in es:
+                        sl = (np.array(e["local"]) - mid_l) @ tl
+                        dn = (np.array(e["local"]) - mid_l) @ nl
+                        if dn < 3.0 and s_lo - e["r"] - 1.0 < sl < s_hi + e["r"] + 1.0:
+                            ok = False
+                    if ok:
+                        break
+                if ok and L > run + 8:
+                    d_lo, d_hi = (-L / 2 + 1.0, s_lo) if end > 0 else (s_hi, L / 2 - 1.0)
+                    def wpt(sl, dn, y):
+                        lx, lz = mid_l + tl * sl + nl * dn
+                        x, z = hall_world(h, lx, lz)
+                        return [float(x), float(y), float(z)]
+                    items.append({"kind": "gallery", "a": wpt(d_lo, 1.1, fy + rise), "b": wpt(d_hi, 1.1, fy + rise),
+                                  "t": [float(tw[0]), float(tw[1])], "n": [float(nw[0]), float(nw[1])], "depth": 2.2})
+                    top, bot = (s_lo, s_hi) if end > 0 else (s_hi, s_lo)
+                    items.append({"kind": "stairs", "top": wpt(top, 0.9, fy + rise), "bottom": wpt(bot, 0.9, fy),
+                                  "n": [float(nw[0]), float(nw[1])], "width": 1.6})
+                    taken.append((min(d_lo, d_hi) - 0.5, max(d_lo, d_hi) + 0.5))
+                    taken.append((min(s_lo, s_hi) - 0.5, max(s_lo, s_hi) + 0.5))
+            dens = float(F.get("fronts") or 0)
+            if dens > 0:
+                for sl in np.arange(-L / 2 + 2.2, L / 2 - 2.0, 4.6):
+                    if any(a_ <= sl <= b_ for a_, b_ in taken) or rng.uniform() > 0.5 * dens:
+                        continue
+                    lx, lz = mid_l + tl * sl
+                    x, z = hall_world(h, lx, lz)
+                    if not all(math.hypot(x - e["pos"][0], z - e["pos"][2]) > e["r"] + 2.4 for e in es):
+                        continue
+                    if ch is not None and abs((np.array([x, z]) - ch["mid"]) @ ch["u"]) < ch["pw"] / 2 + 1.8:
+                        continue
+                    fh = min(H - 0.6, 3.9)
+                    items.append({"kind": "front", "pos": [float(x), fy, float(z)], "t": [float(tw[0]), float(tw[1])],
+                                  "n": [float(nw[0]), float(nw[1])], "w": 3.4, "h": fh, "windows": int(rng.integers(1, 3)),
+                                  "lit": bool(rng.uniform() < 0.6)})
+                    door = np.array([x, z]) + nw * 0.4
+                    houses.append({"door": [round(float(door[0]), 3), fy, round(float(door[1]), 3)], "facing": [round(float(nw[0]), 3), 0.0, round(float(nw[1]), 3)], "kind": "front"})
+        for k in range(int(F.get("houses") or 0)):
+            ext = (min(h["size"]) / 2) if h["shape"] != "round" else h["size"][0] / 2 * 0.7
+            if ext < 7:
+                break
+            for attempt in range(80):
+                lx, lz = rng.uniform(-h["size"][0] / 2 + 3.5, h["size"][0] / 2 - 3.5), rng.uniform(-h["size"][1] / 2 + 3.5, h["size"][1] / 2 - 3.5)
+                if h["shape"] == "round" and math.hypot(lx, lz) > h["size"][0] / 2 - 4:
+                    continue
+                x, z = hall_world(h, lx, lz)
+                if not clear_of_ways(x, z, 3.4):
+                    continue
+                if any(math.hypot(x - cx, z - cz) < 3.6 for cx, cz in cols):
+                    continue
+                if any(it["kind"] == "house" and math.hypot(x - it["pos"][0], z - it["pos"][2]) < 6.5 for it in items):
+                    continue
+                to_c = np.array([C[0] - x, C[2] - z])
+                to_c = to_c / max(np.linalg.norm(to_c), 1e-6) if np.linalg.norm(to_c) > 0.5 else np.array([0.0, 1.0])
+                yaw = math.degrees(math.atan2(to_c[0], to_c[1]))
+                items.append({"kind": "house", "pos": [float(x), fy, float(z)], "yaw": round(yaw, 1), "w": 3.6, "d": 4.4,
+                              "h": min(H - 1.2, 3.4), "lit": bool(rng.uniform() < 0.7)})
+                door = np.array([x, z]) + to_c * 2.6
+                houses.append({"door": [round(float(door[0]), 3), fy, round(float(door[1]), 3)], "facing": [round(float(to_c[0]), 3), 0.0, round(float(to_c[1]), 3)], "kind": "house"})
+                break
+        if ch is not None:
+            a = ch["mid"] - ch["u"] * (ch["pw"] / 2 + 0.6)
+            b = ch["mid"] + ch["u"] * (ch["pw"] / 2 + 0.6)
+            items.append({"kind": "bridge", "a": [float(a[0]), fy, float(a[1])], "b": [float(b[0]), fy, float(b[1])],
+                          "v": [float(ch["v"][0]), float(ch["v"][1])], "bw": ch["bw"]})
+    return items, houses
+
 
 
 def primitives(p):
@@ -448,6 +700,11 @@ def primitives(p):
         prims.append(("shaft", sh, np.array([x - rr - 1, float(sh["bottom"]) - 1, z - rr - 1]),
                       np.array([x + rr + 1, float(sh["top"]) + 2.5, z + rr + 1])))
     for h in p.get("halls") or []:
+        ch = chasm_of(h, p)
+        if ch is not None:
+            C = np.array(h["center"], float)
+            ext_ = float(max(h["size"])) * 0.75 + 2
+            prims.append(("chasm", (h, ch), C - np.array([ext_, ch["depth"] + 1.5, ext_]), C + np.array([ext_, 1.5, ext_])))
         cols = hall_columns(h, p)
         if cols:
             C = np.array(h["center"], float)
@@ -472,7 +729,7 @@ def eval_void(p, P, prims):
     nf = wnoise(P, int(p["seed"]) + 5, cells=((2.0, 0.6), (0.7, 0.4)))
     ledges = np.abs(np.sin((Y + 0.6 * nz) * (math.tau / 0.9))) * 2 - 1
     for kind, d, *_ in use:
-        if kind == "cols":
+        if kind in ("cols", "chasm"):
             continue
         if kind == "seg":
             a, b, ra, rb, fa, fb = d
@@ -509,6 +766,22 @@ def eval_void(p, P, prims):
             e = np.hypot(P[:, 0] - float(sh["x"]), P[:, 2] - float(sh["z"])) - float(sh.get("radius", 1.2)) - 0.1 * rough * nf
             e = np.maximum.reduce([e, float(sh["bottom"]) - Y, Y - (float(sh["top"]) + 0.6)])
             void = np.minimum(void, e)
+    for kind, d, *_ in use:                 # a chasm across a hall: the pit dug, a stone bridge's deck left over it
+        if kind != "chasm":
+            continue
+        h, ch = d
+        fy = ch["floor"]
+        w = P[:, [0, 2]] - ch["mid"]
+        uu, vv = w @ ch["u"], w @ ch["v"]
+        lx, lz = hall_local(h, P[:, 0], P[:, 2])
+        if h["shape"] == "round":
+            inner = np.hypot(lx, lz) - (h["size"][0] / 2 - 0.4)
+        else:
+            inner = np.maximum(np.abs(lx) - (h["size"][0] / 2 - 0.4), np.abs(lz) - (h["size"][1] / 2 - 0.4))
+        pit = np.maximum.reduce([np.abs(uu) - ch["pw"] / 2 * (1 + 0.15 * nz), inner, (fy - ch["depth"]) - Y, Y - (fy + 0.3)])
+        void = _smin(void, pit - 0.08 * rough * nf, 0.3)
+        deck = np.maximum.reduce([np.abs(uu) - (ch["pw"] / 2 + 0.7), np.abs(vv) - ch["bw"] / 2, Y - fy, (fy - 0.9) - Y])
+        void = np.maximum(void, -deck)
     for kind, d, *_ in use:
         if kind != "cols":
             continue
@@ -821,6 +1094,7 @@ def walk_way(p):
     for c in p["chambers"]:
         C = np.array(c["center"])
         rooms.append(np.where((np.hypot(P[:, 0] - C[0], P[:, 2] - C[2]) < c["radius"] + 1.5) & (np.abs(P[:, 1] - C[1]) < 1.6))[0])
+    extra_edges = []
     for h in p.get("halls") or []:
         C, ca, sa = _hall_frame(h)
         dx, dz = P[:, 0] - C[0], P[:, 2] - C[2]
@@ -829,7 +1103,27 @@ def walk_way(p):
             inside = np.hypot(lx, lz) < h["size"][0] / 2 + 1.5
         else:
             inside = (np.abs(lx) < h["size"][0] / 2 + 1.5) & (np.abs(lz) < h["size"][1] / 2 + 1.5)
-        rooms.append(np.where(inside & (np.abs(P[:, 1] - C[1]) < 1.6))[0])
+        ids = np.where(inside & (np.abs(P[:, 1] - C[1]) < 1.6))[0]
+        ch = chasm_of(h, p)
+        if ch is None:
+            rooms.append(ids)
+            continue
+        # a chasm: each side's points among themselves and to their end of the bridge, the two ends joined
+        ends = []
+        for sgn in (-1, 1):
+            q = ch["mid"] + ch["u"] * sgn * (ch["pw"] / 2 + 0.6)
+            pts.append([float(q[0]), float(C[1]), float(q[1])])
+            ends.append(len(pts) - 1)
+        P = np.array(pts)
+        side = {-1: [], 1: []}
+        for k in ids:
+            uu = (P[k, [0, 2]] - ch["mid"]) @ ch["u"]
+            if abs(uu) > ch["pw"] / 2 + 0.3:
+                side[1 if uu > 0 else -1].append(k)
+        for sgn, e in zip((-1, 1), ends):
+            rooms.append(np.array(side[sgn] + [e]))
+        extra_edges.append((ends[0], ends[1]))
+    edges += extra_edges
     for ids in rooms:
         edges += [(a, b) for k, a in enumerate(ids) for b in ids[k + 1:]]
     adj = {}
@@ -909,8 +1203,8 @@ def probe_boxes(p):
     return out
 
 
-CITY = {"kind": "slope", "levels": 3, "spacing": 10.0, "halls": 3, "hall_size": 14.0, "street": 1.8, "columns": 4.0,
-        "twist": 0.3, "seed": 1, "slope": 45.0}
+CITY = {"kind": "slope", "levels": 3, "spacing": 10.0, "halls": 3, "hall_size": 16.0, "street": 1.8, "columns": 4.0,
+        "twist": 0.3, "seed": 1, "slope": 45.0, "furnish": True}
 
 
 def random_city(o=None):
@@ -947,6 +1241,18 @@ def random_city(o=None):
                     break
         per.append(mine)
 
+    def wall_point(m, toward):
+        """where a street from hall m toward a point meets its wall (0.3 m inside)"""
+        d = np.array([toward[0] - m["center"][0], toward[2] - m["center"][2]])
+        d = d / max(np.linalg.norm(d), 1e-6)
+        if m["shape"] == "round":
+            k = m["size"][0] / 2 - 0.3
+        else:
+            a_ = math.radians(m.get("yaw", 0))
+            dl = np.array([d[0] * math.cos(a_) + d[1] * math.sin(a_), -d[0] * math.sin(a_) + d[1] * math.cos(a_)])
+            k = min((m["size"][0] / 2 - 0.3) / max(abs(dl[0]), 1e-6), (m["size"][1] / 2 - 0.3) / max(abs(dl[1]), 1e-6))
+        return np.array([m["center"][0] + d[0] * k, m["center"][1], m["center"][2] + d[1] * k])
+
     def street(a, b, y):
         """a street between two floor points: two legs with a bend, gently wandering"""
         a, b = np.array([a[0], y, a[2]]), np.array([b[0], y, b[2]])
@@ -971,7 +1277,7 @@ def random_city(o=None):
         if extra:
             pairs.append(extra[int(rng.integers(0, len(extra)))])
         for i, j in pairs:
-            street(C[i], C[j], ys[li])
+            street(wall_point(mine[i], C[j]), wall_point(mine[j], C[i]), ys[li])
     # ramps from each floor to the next: beside a hall above, down to the nearest hall below
     for li in range(n_lv - 1):
         if not per[li] or not per[li + 1]:
@@ -988,9 +1294,9 @@ def random_city(o=None):
                 "R": round(R, 2), "angle": round(math.degrees(a) + 180, 1), "dir": 1}
         rp, _, _ = ramp_points(ramp)
         ramps.append(ramp)
-        street(up["center"], rp[0], ys[li])
+        street(wall_point(up, rp[0]), rp[0], ys[li])
         down = min(per[li + 1], key=lambda m: np.hypot(*(m["center"] - np.array(rp[-1]))[[0, 2]]))
-        street(rp[-1], down["center"], ys[li + 1])
+        street(rp[-1], wall_point(down, rp[-1]), ys[li + 1])
         # a shaft where a hall on this floor stands over one below (a ladder or a lift for the game)
         for m in per[li]:
             for q in per[li + 1]:
@@ -1005,15 +1311,24 @@ def random_city(o=None):
         depth = hall_h + 3.0
         L = depth / math.tan(math.radians(22))
         E = np.array([fc[0], depth, fc[2] + max(front["size"]) / 2 + L + 3])
-        tunnels.insert(0, {"points": [[round(float(v), 2) for v in q] for q in (E, E + np.array([0, -depth, -L]), np.array([fc[0], 0, fc[2]]))],
+        wp = wall_point(front, E)
+        tunnels.insert(0, {"points": [[round(float(v), 2) for v in q] for q in (E, E + np.array([0, -depth, -L]), wp)],
                            "radius": [round(sw * 1.05, 2)] * 3})
     else:
         E = np.array([fc[0], 0.0, fc[2] + max(front["size"]) / 2 + 8])
-        tunnels.insert(0, {"points": [[round(float(v), 2) for v in q] for q in (E, np.array([fc[0], 0, fc[2]]))],
+        tunnels.insert(0, {"points": [[round(float(v), 2) for v in q] for q in (E, wall_point(front, E))],
                            "radius": [round(sw * 1.1, 2)] * 2})
     for t in tunnels:
         for q in t["points"]:
             q[1] = round(float(q[1]), 2)
+    if o.get("furnish", True):
+        deepest = [h for h in halls if abs(h["center"][1] - ys[-1]) < 0.1]
+        chasm_hall = max(deepest, key=lambda h: max(h["size"])) if deepest and n_lv > 0 else None
+        for h in halls:
+            big = min(h["size"]) >= 14
+            h["furnish"] = {"portals": True, "fronts": 1.0, "houses": int(rng.integers(1, 3)) if big else 0,
+                            "gallery": h["height"] >= 7.0, "chasm": h is chasm_hall and max(h["size"]) >= 14,
+                            "chasm_depth": 6.0}
     return {"name": f"town_{'sink' if sink else 'slope'}_{int(o['seed'])}", "seed": int(o["seed"]), "roughness": 0.5,
             "size": 1.0, "material": "home_rock", "scatter": 0.8, "skirt": 1.3, "detail": 0.3,
             "levels": [{"name": str(k), "y": y} for k, y in enumerate(ys)],
@@ -1057,7 +1372,10 @@ def build(plan, cfg, log=print, shots=True):
     if not p.get("tris"):                 # (auto: a cave keeps its marching-cubes mesh, a town is thinned to half)
         raw = info["raw_tris"]["cave"]
         p = {**p, "tris": int(min(max(raw * 0.5, 60000), 500000)) if raw > 120000 else max(raw, 60000)}
-    job = {"npz": str(work / f"{p['name']}_mesh.npz"), "out": str(out / f"{p['name']}.glb"), "mat_dir": str(mat),
+    furn, homes = furnish_layout(p)
+    mroot = export / "materials"
+    job_mats = {k: str(mroot / p[k]) for k in ("masonry", "wood") if (mroot / p[k] / f"{p[k]}_albedo.png").exists()}
+    job = {"furnish": furn, "furn_mats": job_mats, "free_lines": free_lines(p), "npz": str(work / f"{p['name']}_mesh.npz"), "out": str(out / f"{p['name']}.glb"), "mat_dir": str(mat),
            "mat": p["material"], "plan": p, "lights": light_spots(p), "preview": str(out / "preview.png"),
            "report": str(work / "blender_report.json")}
     (work / "job.json").write_text(json.dumps(job, indent=1), encoding="utf-8")
@@ -1069,6 +1387,9 @@ def build(plan, cfg, log=print, shots=True):
         raise RuntimeError(_t("web.cave_blender_failed") + NL + (r.stdout + r.stderr)[-1500:])
     br = json.loads(rep.read_text(encoding="utf-8"))
     log(_t("web.cave_log_glb", br["tris"], br["chunks"], br["col_tris"], br["rocks"], br["stalactites"], br["stalagmites"]))
+    fc = {k: sum(1 for it in furn if it["kind"] == k) for k in ("portal", "front", "house", "gallery", "bridge")}
+    if any(fc.values()):
+        log(_t("web.cave_log_furnish", fc["portal"], fc["front"], fc["house"], fc["gallery"], fc["bridge"]))
     d = br.get("dressing") or {}
     if d.get("moss") or d.get("mushrooms") or d.get("bones"):
         log(_t("web.cave_log_dress", d.get("moss", 0), d.get("mushrooms", 0), d.get("bones", 0), len(d.get("glow") or []),
@@ -1082,7 +1403,9 @@ def build(plan, cfg, log=print, shots=True):
                                      "normal overlaps the outline polygon and that lies within cut_depth of the plane; "
                                      "the frame covers the ragged edge up to «skirt» metres out"},
             "ground": p["ground"], "heightmap": heightmap_block(p, info), "dressing": br.get("dressing"),
-            "way": walk_way(p)[0], "probes": probe_boxes(p),
+            "way": walk_way(p)[0], "probes": probe_boxes(p), "houses": homes,
+            "bridges": [{"a": it["a"], "b": it["b"]} for it in furn if it["kind"] == "bridge"],
+            "furnish": {k: sum(1 for it in furn if it["kind"] == k) for k in ("portal", "front", "house", "gallery", "stairs", "bridge")},
             "shafts": [{"top": [s_["x"], s_["top"], s_["z"]], "bottom": [s_["x"], s_["bottom"], s_["z"]], "radius": s_["radius"]}
                        for s_ in p.get("shafts") or []],
             "ramps": [{"points": ramp_points(r)[0]} for r in p.get("ramps") or []],
