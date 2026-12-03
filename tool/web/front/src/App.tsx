@@ -9,6 +9,7 @@ import { live, useStore, type AppState } from './api';
 import { useT } from './i18n';
 import { SECTIONS, TOOLS, hashOf, parseHash, stepOf, type Route } from './nav';
 import TopBar from './components/TopBar';
+import ObjectPicker from './components/ObjectPicker';
 import NavMenu from './components/NavMenu';
 import Dock from './components/Dock';
 import { ObjectsProvider, useObjects } from './objects';
@@ -69,6 +70,7 @@ export default function App({ initial }: { initial: AppState }) {
   ];
 
   const step = stepOf(route);
+  const objKind = SECTIONS.find((s) => s.id === route.section)?.object;
   const hot = useStore(live, (s) => Object.values(s.tasks).find((x) => x.status === 'running'));
   let screen;
   if (route.section === 'tasks') screen = <TasksScreen />;
@@ -109,7 +111,10 @@ export default function App({ initial }: { initial: AppState }) {
         footer={{ height: dockOpen ? 'clamp(160px, 22vh, 300px)' : 32 }} padding={0}>
         <AppShell.Header><Guard compact><TopBar route={route} go={go} testBench={initial.test_bench} /></Guard></AppShell.Header>
         <AppShell.Navbar className="navrail"><Guard compact><NavMenu route={route} go={go} small={small} toggle={() => setNavSmall(!navSmall)} canToggle={!narrow} /></Guard></AppShell.Navbar>
-        <AppShell.Main className="main">
+        {/* the object the editors work on, at the top of their right panel (Character, Equipment: a character; Creatures:
+            a creature) - one choice for all of them; .with-obj makes room for it on the screen's head row or its panel */}
+        <AppShell.Main className={'main' + (objKind ? ' with-obj' : '')}>
+          {objKind && <div className="obj-dock"><Guard compact><ObjectPicker kind={objKind} /></Guard></div>}
           {hot && <div className={'heat' + (hot.progress == null || hot.progress < 0.05 ? ' unknown' : '')} style={{ ['--p' as string]: hot.progress ?? 1 }} title={hot.title}><i /></div>}
           {/* (the equipment's steps and Looks share one editor, kept loaded between them: one boundary for all of them) */}
           <Screen route={route.section === 'equipment' || (route.section === 'character' && route.step === 'look') ? 'equip' : hashOf(route)}>{screen}</Screen>

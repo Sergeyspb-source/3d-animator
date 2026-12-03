@@ -93,8 +93,9 @@ TEXTS = {
     "web.test_bench": ("тестовая копия", "test copy"),
     "web.test_bench_note": ("Тестовая копия: export и work указывают во временные папки, язык не сохраняется в config.json.",
                             "Test copy: export and work point to temporary folders, the language is not saved into config.json."),
-    "web.need_character": ("выберите персонажа сверху", "choose a character on top"),
-    "web.need_creature": ("выберите существо сверху", "choose a creature on top"),
+    "web.need_character": ("выберите персонажа — справа вверху", "choose a character - at the top right"),
+    "web.pick_creature": ("выберите существо", "choose a creature"),
+    "web.need_creature": ("выберите существо — справа вверху", "choose a creature - at the top right"),
     "web.collapse": ("Свернуть меню", "Collapse the menu"),
     # a part of the page that failed to draw (components/ErrorBoundary.tsx)
     "web.crash_title": ("Этот экран не открылся", "This screen failed to open"),

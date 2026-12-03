@@ -111,7 +111,7 @@ TEXTS = {
     "web.kf_bones_note": ("чтобы вырезанное двигалось: кости ставит UniRig, или берётся тот же персонаж без одежды — точнее",
                           "so what is cut moves: UniRig puts the bones in, or the same character bare is taken - more exact"),
     "web.kf_for": ("Для кого", "For whom"),
-    "web.kf_for_note": ("персонаж, на которого надевается вырезанное (он же «Объект» вверху)", "the character the cut piece is put on (the «Object» at the top too)"),
+    "web.kf_for_note": ("персонаж, на которого надевается вырезанное (он же выбран справа вверху)", "the character the cut piece is put on (the one chosen at the top right too)"),
     "web.kf_recent": ("или одна из прежних (наведите — крупнее):", "or one used before (hover to see it larger):"),
     "web.kf_pick_char": ("выберите персонажа", "choose a character"),
     "web.kf_s1": ("Одетая модель", "The dressed model"),

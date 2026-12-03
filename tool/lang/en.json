@@ -3220,8 +3220,8 @@
  "web.theme": "Light / dark theme",
  "web.test_bench": "test copy",
  "web.test_bench_note": "Test copy: export and work point to temporary folders, the language is not saved into config.json.",
- "web.need_character": "choose a character on top",
- "web.need_creature": "choose a creature on top",
+ "web.need_character": "choose a character - at the top right",
+ "web.need_creature": "choose a creature - at the top right",
  "web.collapse": "Collapse the menu",
  "web.dock": "Log and tasks",
  "web.gpu_idle": "the GPU is free",
@@ -4455,7 +4455,7 @@
  "web.kf_bones": "The dressed model's skeleton",
  "web.kf_bones_note": "so what is cut moves: UniRig puts the bones in, or the same character bare is taken - more exact",
  "web.kf_for": "For whom",
- "web.kf_for_note": "the character the cut piece is put on (the «Object» at the top too)",
+ "web.kf_for_note": "the character the cut piece is put on (the one chosen at the top right too)",
  "web.kf_pick_char": "choose a character",
  "web.kf_s1": "The dressed model",
  "web.kf_s2": "The knife: a disc through three points or a line of points round it",
@@ -4468,5 +4468,6 @@
  "web.mat_add_glb": "Add a GLB…",
  "web.mat_add_cat": "The added model's category",
  "web.mat_add_note": "Any GLB model: a copy of it is put into export\\<category>\\<name>\\. The materials are written into the copy; the file itself is not changed. The added model is seen in Release too (as a finished one).",
- "web.mat_added": "A copy added: {}"
+ "web.mat_added": "A copy added: {}",
+ "web.pick_creature": "choose a creature"
 }

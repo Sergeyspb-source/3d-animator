@@ -446,15 +446,7 @@ export function ModelMaterials() {
       </div>
       <ScrollArea className="panel"><Stack gap="sm" p="sm">
         <div className="panel-title">{t('web.step_model_materials')}</div>
-        <Stack gap={6} className="explain">
-          <Text size="sm">{t('web.mat_what')}</Text>
-          <List size="sm" type="ordered" spacing={4}>
-            <List.Item>{t('web.mat_step_analyze')}</List.Item>
-            <List.Item>{t('web.mat_step_fix')}</List.Item>
-            <List.Item>{t('web.mat_step_apply')}</List.Item>
-          </List>
-          <Text size="sm" fw={600}>{t('web.mat_result')}</Text>
-        </Stack>
+        {/* the model first (as the other editors' object at the top of their panel), then what the step does */}
         <Group gap={8} wrap="nowrap" align="flex-end">
           {asset && <ModelThumb path={chosen} size={56} zoom />}
           <Select style={{ flex: 1 }} label={t('ui.model_category_name')} searchable value={asset} data={paths ? Object.keys(paths.mat) : o.mat_assets} onChange={setAsset}
@@ -478,6 +470,15 @@ export function ModelMaterials() {
           </FileButton>
         </Group>
         <div className="field-note">{t('web.mat_add_note')}</div>
+        <Stack gap={6} className="explain">
+          <Text size="sm">{t('web.mat_what')}</Text>
+          <List size="sm" type="ordered" spacing={4}>
+            <List.Item>{t('web.mat_step_analyze')}</List.Item>
+            <List.Item>{t('web.mat_step_fix')}</List.Item>
+            <List.Item>{t('web.mat_step_apply')}</List.Item>
+          </List>
+          <Text size="sm" fw={600}>{t('web.mat_result')}</Text>
+        </Stack>
         <Button variant="default" disabled={!asset || busy} loading={analyzing} onClick={analyze}>{t('ui.analyse')}</Button>
         {an && <div className="field-note">{plain(an.log)}</div>}
         {an?.groups.length ? <div className="field-note">{t('web.mat_hover_note')}</div> : null}
