@@ -1355,29 +1355,55 @@ def ml_fns(rig, clip, close):
             return D
         return pose, n, 0.0, {}
 
-    if clip == "sting":   # (the user's video of his scorpion: the tail straightened up and back, a whip forward over the body
-        n = 48            # to the stinger before the face, held, back)
-        T_ = [0.0, 0.7, 0.85, 1.15, 1.6]
-        base = [0.0, -25.0, 45.0, 45.0, 0.0]          # the tail's root turning (about the across axis, + forward)
-        far = [0.0, -40.0, -55.0, -55.0, 0.0]         # its far segments: - straightened, + curled
-        sting = [0.0, 0.0, 10.0, 10.0, 0.0]           # the stinger (hanging down at rest): + its point forward-down
-        pitch = [0.0, 3.0, -3.0, -2.0, 0.0]
-        claws_up = [0.0, 0.6, 0.6, 0.4, 0.0]
+    if clip == "sting":
+        # (the user's video and his word: the tail straightened up and back, then whipped forward - its strike well in
+        # front of the head; the tail is short, so the rear of the body rises after it: the body pitched nose-down
+        # about the front legs and pushed forward, the abdomen raised, the tail straight, the stinger's point forward
+        # and down; the hind legs lift off when the body leaves their reach. Angles fitted on a 2D chain of the
+        # markup's joints: the tip 0.4 of the body's length before the face, past the pincers)
+        n = 51
+        T_ = [0.0, 0.7, 0.85, 1.15, 1.7]
+        pitch = [0.0, -5.0, 40.0, 40.0, 0.0]          # the body about the front legs (+ nose down, the rear up)
+        lunge = [0.0, -0.3, 1.0, 1.0, 0.0]
+        abd = [0.0, -5.0, 40.0, 40.0, 0.0]            # each abdomen bone (+ its end up)
+        base = [0.0, -25.0, 0.0, 0.0, 0.0]            # the tail's root (+ forward)
+        far = [0.0, -40.0, -60.0, -60.0, 0.0]         # its far segments: - straightened
+        sting = [0.0, 0.0, -30.0, -30.0, 0.0]         # the stinger (hanging down at rest): - its point forward
+        claws_up = [0.0, 0.5, 1.0, 1.0, 0.0]
         nt = max(len(rig.tail), 1)
         w_base = [max(0.0, 1.0 - 1.3 * i / max(nt - 1, 1)) for i in range(nt)]
         w_far = [smooth((i / max(nt - 1, 1) - 0.3) / 0.5) for i in range(nt)]
+        front = [rig.H[ch[0]] for k, ch in rig.mlegs.items() if int(k[1:]) == 1]
+        piv = (sum(front, Vector()) / len(front)) if front else rig.H.get("chest", Vector())
+        piv = piv - U * (0.5 * (piv.dot(U) - rig.ground))   # (halfway down from the front legs' roots to the ground)
+        hip_h = rig.H["hips"]
 
         def pose(t, ph):
             D = {}
             tt = ph * T_[-1]
             val = lambda arr: track(list(zip(T_, arr)), tt)  # noqa: E731
+            q_h = Quaternion(L, math.radians(val(pitch)))
+            # (the hips turned about the pivot, not about their own head)
+            off = CR_ + (piv + q_h @ (hip_h - piv) - hip_h) + F * (0.1 * rig.length * val(lunge))
             b_, f_ = val(base), val(far)
             tail_q = [Quaternion(L, math.radians(b_ * w_base[i] + f_ * w_far[i])) for i in range(len(rig.tail))]
             c = val(claws_up)
-            claws = {s_: (Quaternion(L, -math.radians(12) * c), None, None, math.radians(15) * c) for s_ in rig.claws}
-            ml_body(rig, D, CR_, Quaternion(L, math.radians(val(pitch))), [], Quaternion(), tail_q, close,
-                    sting_q=Quaternion(L, math.radians(val(sting))), claws=claws)
-            plant_all(D)
+            claws = {s_: (Quaternion(L, -math.radians(12 + val(pitch)) * c), Quaternion(L, math.radians(8) * c), None,
+                          math.radians(20) * c) for s_ in rig.claws}
+            ml_body(rig, D, off, q_h, [], Quaternion(L, -math.radians(0.6 * val(pitch))), tail_q, close,
+                    abd_q=[Quaternion(L, math.radians(val(abd)))], sting_q=Quaternion(L, math.radians(val(sting))),
+                    claws=claws, mand=math.radians(15) * c)
+            for k, ch in rig.mlegs.items():   # (planted while reached, else lifted clear first, then with the body)
+                p_ = rig.PAR[ch[0]]
+                root = D[p_] @ rig.H[ch[0]]
+                reach = ml_len(rig, tips, k) + (rig.T[ch[0]] - rig.H[ch[0]]).length
+                a_ = smooth(((tips[k] - root).length - 0.93 * reach) / (0.06 * reach))
+                if a_ > 1e-3:
+                    carried = D[p_] @ tips[k]
+                    foot = tips[k].lerp(carried, smooth((a_ - 0.3) / 0.7)) + U * (0.1 * h_root * smooth(a_ / 0.3))
+                    rig.mleg(D, k, foot, curl=0.4 * a_)
+                else:
+                    rig.mleg(D, k, tips[k])
             rest_fk(rig, D)
             return D
         return pose, n, 0.0, {}
