@@ -54,13 +54,8 @@ def overview(value: str) -> dict | None:
     hair = [x.name for x in (d / "clothes").glob("*.glb") if x.stem.split("_")[0] in ("hair", "beard", "brows", "lashes")
             and not x.name.endswith(".src.glb")] if (d / "clothes").is_dir() else []
     files = sorted((x for x in d.iterdir() if x.is_file()), key=lambda x: x.name)
-    tall = None
-    try:
-        ref = RS.model_of(d)
-        tall = round(RS.height(ref), 4) if ref else None
-    except (OSError, ValueError, KeyError):
-        pass
-    return {"height": tall, "id": value, "name": f["name"], "dir": d.as_posix(),
+    tall = height_of(d)
+    return {"height": tall, "unit_factor": unit_factor(tall), "id": value, "name": f["name"], "dir": d.as_posix(),
             "source": f["source"].as_posix() if f["source"] else None,
             "rigged": f["rigged"].as_posix() if f["rigged"] else None,
             "parts": f["parts"].as_posix() if f["parts"] else None,
@@ -69,31 +64,59 @@ def overview(value: str) -> dict | None:
             "files": [{"name": x.name, "when": _when(x), "kb": round(x.stat().st_size / 1024)} for x in files]}
 
 
+def height_of(folder) -> float | None:
+    """The model's height in metres as its file says (rescale_character's measure), None when it cannot be read."""
+    try:
+        ref = RS.model_of(Path(folder))
+        return round(RS.height(ref), 4) if ref else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def unit_factor(h: float | None) -> float | None:
+    """A character's or a creature's height that cannot be in metres (above 4 m, below 0.1 m: a model made in
+    centimetres or millimetres read as metres) -> the factor that brings it to a figure's height (0.3-3 m), else
+    None: a giant of 6 or 20 m is a giant, not centimetres."""
+    if h is None or h <= 0 or 0.1 <= h <= 4:
+        return None
+    for f in ((0.01, 0.001) if h > 4 else (100, 1000)):
+        if 0.3 <= h * f <= 3:
+            return f
+    return None
+
+
 def add(path: str) -> dict:
     src = Path(path)
     if UI.WF.is_piece_file(src):
         return {"ok": False, "log": _t("ui.char_add_piece", src.name)}
     value = UI._add_model(str(src))
-    return {"ok": bool(value), "id": value, "log": value or ""}
+    out = {"ok": bool(value), "id": value, "log": value or ""}
+    if value:   # (a model in centimetres is not rescaled unasked: the page says so, Overview's «Height» does it)
+        f = UI._char_files(value)
+        h = height_of(f["dir"]) if f else None
+        out.update(height=h, unit_factor=unit_factor(h))
+    return out
 
 
-def rescale(value: str, to_height: float, active=()) -> dict:
-    """The whole character (model, skeleton, clips, pieces, masks, markup) made to_height metres tall
-    (rescale_character), the folder copied first to <work_dir>/backup_rescale/. Not while a task works on it."""
+def rescale(value: str, to_height: float | None = None, active=(), factor: float | None = None) -> dict:
+    """The whole character (model, skeleton, clips, pieces, masks, markup) made to_height metres tall - or scaled by
+    factor (0.01: a model made in centimetres) - (rescale_character), the folder copied first to
+    <work_dir>/backup_rescale/. Not while a task works on it. A creature too (its passport is scaled with it)."""
     f = UI._char_files(value)
     if not f:
         return {"ok": False, "log": _t("web.char_none")}
     if any((getattr(t, "meta", None) or {}).get("char") == value for t in active):
         return {"ok": False, "log": _t("web.ov_h_busy")}
     try:
-        to_height = float(to_height)
+        factor = float(factor) if factor else None
+        to_height = None if factor else float(to_height)
     except (TypeError, ValueError):
         return {"ok": False, "log": _t("web.ov_h_bad")}
-    if not 0.05 <= to_height <= 100:
+    if (factor and not 0.005 <= factor <= 200) or (to_height is not None and not 0.05 <= to_height <= 100):
         return {"ok": False, "log": _t("web.ov_h_bad")}
     lines = []
     try:
-        r = RS.rescale(f["dir"], to_height=to_height, backup_root=Path(T.load_config()["work_dir"]) / "backup_rescale",
+        r = RS.rescale(f["dir"], factor=factor, to_height=to_height, backup_root=Path(T.load_config()["work_dir"]) / "backup_rescale",
                        log=lines.append)
     except (OSError, ValueError) as e:
         return {"ok": False, "log": _t("web.ov_h_failed", str(e))}

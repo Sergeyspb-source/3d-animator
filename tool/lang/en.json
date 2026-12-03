@@ -4469,5 +4469,9 @@
  "web.mat_add_cat": "The added model's category",
  "web.mat_add_note": "Any GLB model: a copy of it is put into export\\<category>\\<name>\\. The materials are written into the copy; the file itself is not changed. The added model is seen in Release too (as a finished one).",
  "web.mat_added": "A copy added: {}",
- "web.pick_creature": "choose a creature"
+ "web.pick_creature": "choose a creature",
+ "web.ov_h_odd_big": "Height {} m - the model looks made in centimetres (or millimetres): its sizes were read as metres.",
+ "web.ov_h_odd_small": "Height {} m - too small for a figure: the model looks made in other units.",
+ "web.ov_h_to_m": "Make it metres: {} m",
+ "web.ov_h_odd_added": "«{}» added. {} To bring it to metres: Overview, «Model height», «Make it metres»."
 }

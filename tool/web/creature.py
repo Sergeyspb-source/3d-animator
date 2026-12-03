@@ -35,7 +35,9 @@ def overview(value: str) -> dict:
     except (OSError, ValueError):
         n_clips = 0
     paints = CR.paint_variants(d, nm) if r else {}
-    return {"id": value, "name": nm, "dir": d.as_posix(),
+    import character as CHW   # (the height and its check: the same as a character's)
+    tall = CHW.height_of(d)
+    return {"id": value, "name": nm, "dir": d.as_posix(), "height": tall, "unit_factor": CHW.unit_factor(tall),
             "source": f["source"].as_posix() if f["source"] else None, "rigged": r.as_posix() if r else None,
             "rig": ({"file": r.name, "when": _when(r), "bones": sm.get("bones", 0), "paws": sm.get("paws") or {},
                      "tail": sm.get("tail", 0), "head": bool(sm.get("head")), "jaw": bool(sm.get("jaw"))} if r else None),
@@ -54,7 +56,9 @@ def add(path: str) -> dict:
         return {"ok": False, "log": _t("ui.char_add_piece", Path(path).name)}
     f = UI._char_files(value)
     CR.mark(f["dir"], f["name"])
-    return {"ok": True, "id": value}
+    import character as CHW   # (a model in centimetres is not rescaled unasked: the page says so)
+    h = CHW.height_of(f["dir"])
+    return {"ok": True, "id": value, "height": h, "unit_factor": CHW.unit_factor(h)}
 
 
 # ------------------------------------------------------------------ jobs: generators of (log, model, pictures)

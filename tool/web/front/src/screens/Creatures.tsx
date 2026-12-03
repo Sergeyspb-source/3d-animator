@@ -13,13 +13,14 @@ import EditorFrame from '../components/EditorFrame';
 import Viewer3D from '../components/Viewer3D';
 import { ZoomImage } from '../components/Zoom';
 import { askRemove, ObjectsChecklist } from '../components/RemoveModels';
+import { Height, oddHeight } from './CharOverview';
 
 interface CrOverview {
   id: string; name: string; dir: string; source: string | null; rigged: string | null;
   rig: { file: string; when: string; bones: number; paws: Record<string, number>; tail: number; head: boolean; jaw: boolean } | null;
   humanoid: boolean; clips: number; clips_file: string | null; paints: { id: string; title: string }[]; jaw_pictures: string[];
   template?: { id: string; built: boolean } | null; tpl_pictures?: string[];
-  files: { name: string; when: string }[];
+  files: { name: string; when: string }[]; height: number | null; unit_factor?: number | null;
 }
 
 function useCreature() {
@@ -27,9 +28,10 @@ function useCreature() {
   const finished = useStore(live, (s) => s.finished);
   const id = asCreature(cur) ? cur.id : undefined;
   const [o, setO] = useState<CrOverview | null>(null);
-  useEffect(() => { if (!id) { setO(null); return; } get<CrOverview>(`/api/cr/overview?id=${encodeURIComponent(id)}`).then(setO).catch(() => setO(null)); }, [id, finished]);
+  const [again, setAgain] = useState(0);   // (asked anew after a change that is not a task: the height)
+  useEffect(() => { if (!id) { setO(null); return; } get<CrOverview>(`/api/cr/overview?id=${encodeURIComponent(id)}`).then(setO).catch(() => setO(null)); }, [id, finished, again]);
   const running = useStore(live, (s) => Object.values(s.tasks).some((x) => x.kind === 'char' && x.meta?.char === id && (x.status === 'running' || x.status === 'queued')));
-  return { id, o, running };
+  return { id, o, running, reload: () => setAgain((x) => x + 1) };
 }
 
 function useDone(id: string | undefined, cb: (t: TaskSummary) => void) {
@@ -48,13 +50,15 @@ const Need = () => { const t = useT(); return <div className="placeholder"><Text
 export function CrOverviewScreen({ go }: { go: (r: Route) => void }) {
   const t = useT();
   const objs = useObjects();
-  const { id, o } = useCreature();
+  const { id, o, reload } = useCreature();
   const add = async (f: File | null) => {
     if (!f) return;
     const [up] = await upload([f]);
-    const r = await post<{ ok: boolean; id?: string; log?: string }>('/api/cr/add', { path: up.path });
+    const r = await post<{ ok: boolean; id?: string; log?: string; height?: number | null; unit_factor?: number | null }>('/api/cr/add', { path: up.path });
     if (!r.ok || !r.id) { notifications.show({ color: 'rust', message: r.log || '' }); return; }
     objs.refresh(); objs.choose(r.id);
+    // (a model in centimetres is not rescaled unasked: said here, done by «Model height» below)
+    if (r.unit_factor && r.height) notifications.show({ color: 'yellow', autoClose: false, message: t('web.ov_h_odd_added', r.id.split('/')[1], oddHeight(t, r.height, r.unit_factor)) });
   };
   const row = (title: string, state: string, ok: boolean, step: string, note?: string) => (
     <UnstyledButton className="ov-row" onClick={() => go({ section: 'creatures', step })}>
@@ -67,7 +71,7 @@ export function CrOverviewScreen({ go }: { go: (r: Route) => void }) {
   const model = o ? o.rigged || o.source : null;
   return (
     <div className="work two">
-      <div className="stage"><Viewer3D url={model ? fileUrl(model, o?.files.length) : null} empty={t(id ? 'web.ov_no_model' : 'web.need_creature')} person /></div>
+      <div className="stage"><Viewer3D url={model ? fileUrl(model, `${o?.files.length}/${o?.height}`) : null} empty={t(id ? 'web.ov_no_model' : 'web.need_creature')} person /></div>
       <ScrollArea className="panel">
         <Stack gap="sm" p="sm">
           <div><div className="panel-title">{o?.name || t('cr.section')}</div>{o && <div className="field-note">{o.dir}</div>}</div>
@@ -83,6 +87,7 @@ export function CrOverviewScreen({ go }: { go: (r: Route) => void }) {
             {row(t('cr.anim_tab'), o.clips ? t('web.cr_clips', o.clips) : t('web.ov_none'), o.clips > 0, 'anim', o.humanoid ? t('cr.anim_humanoid') : undefined)}
             {row(t('web.step_paint'), o.paints.length ? o.paints.map((x) => x.title).join(', ') : t('web.ov_none'), o.paints.length > 0, 'paint')}
             {row(t('web.step_game'), t('cr.godot_btn'), false, 'game')}
+            <Height o={o} done={reload} />
           </>}
           {o && <Button variant="subtle" color="rust" leftSection={<IconTrash size={16} />} onClick={() => askRemove([{ id: o.id, draft: false }])}>{t('ui.char_delete')}</Button>}
           {objs.creatures.length > 0 && (

@@ -589,7 +589,7 @@ async def char_add(req: Request):
 @app.post("/api/char/rescale")
 async def char_rescale(req: Request):
     p = await req.json()
-    return await asyncio.to_thread(CH.rescale, _char(p.get("id") or ""), p.get("height"), _active_tasks())
+    return await asyncio.to_thread(CH.rescale, _char(p.get("id") or ""), p.get("height"), _active_tasks(), p.get("factor"))
 
 
 @app.post("/api/char/delete")

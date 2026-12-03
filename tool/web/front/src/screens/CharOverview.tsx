@@ -15,7 +15,7 @@ export interface Overview {
   id: string; name: string; dir: string; source: string | null; rigged: string | null; parts: string | null;
   rig: { kind: 'landmark' | 'auto'; file: string; when: string; bones: number; mouth: string | null; retopo: boolean; eyes: boolean; face_edits: boolean } | null;
   speech: number; worn: number; clips: Record<string, { file: string; when: string; count: number | null }>; hair: string[];
-  files: { name: string; when: string; kb: number }[]; height: number | null;
+  files: { name: string; when: string; kb: number }[]; height: number | null; unit_factor?: number | null;
 }
 
 export function useOverview(id: string | null | undefined, again = 0) {
@@ -28,20 +28,27 @@ export function useOverview(id: string | null | undefined, again = 0) {
 const m2 = (x: number) => x.toFixed(2).replace('.', ',');
 
 /** «Model height»: the whole character made as tall as asked (rescale_character), after a question saying what changes */
-function Height({ o, done }: { o: Overview; done: () => void }) {
+// a height a figure cannot have (a model made in centimetres or millimetres read as metres, 84.5 «m»): what to say
+export const oddHeight = (t: ReturnType<typeof useT>, h: number, f: number) =>
+  t(f < 1 ? 'web.ov_h_odd_big' : 'web.ov_h_odd_small', m2(h));
+
+// (a character's overview and a creature's: the same block - rescale_character scales a creature's passport too)
+export function Height({ o, done }: { o: Pick<Overview, 'id' | 'name' | 'height' | 'unit_factor'>; done: () => void }) {
   const t = useT();
   const [want, setWant] = useState<number | string>(1.8);
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [fac, setFac] = useState<number | null>(null);   // («Make it metres»: a factor, not a height)
   const h = o.height ?? 0;
-  const n = typeof want === 'number' ? want : parseFloat(String(want).replace(',', '.'));
-  const ok = Number.isFinite(n) && n >= 0.05 && n <= 100 && Math.abs(n - h) > 0.005;
+  const typed = typeof want === 'number' ? want : parseFloat(String(want).replace(',', '.'));
+  const n = fac ? h * fac : typed;
+  const ok = Number.isFinite(typed) && typed >= 0.05 && typed <= 100 && Math.abs(typed - h) > 0.005;
   const go = async () => {
     setBusy(true);
     try {
-      const r = await post<{ ok: boolean; log: string }>('/api/char/rescale', { id: o.id, height: n });
+      const r = await post<{ ok: boolean; log: string }>('/api/char/rescale', fac ? { id: o.id, factor: fac } : { id: o.id, height: n });
       notifications.show({ color: r.ok ? 'patina' : 'rust', message: r.log, autoClose: r.ok ? 8000 : false });
-      if (r.ok) { setAsk(false); done(); }
+      if (r.ok) { setAsk(false); setFac(null); done(); }
     } catch (e) { notifications.show({ color: 'rust', message: String(e) }); }
     setBusy(false);
   };
@@ -51,11 +58,17 @@ function Height({ o, done }: { o: Overview; done: () => void }) {
         <Text size="sm" fw={600}>{t('web.ov_h_title')}</Text>
         <Text size="sm" c="dimmed">{o.height != null ? t('web.ov_h_now', m2(h)) : '—'}</Text>
       </Group>
+      {o.unit_factor && h > 0 && (
+        <div className="unit-warn">
+          <Text size="sm">{oddHeight(t, h, o.unit_factor)}</Text>
+          <Button size="xs" mt={6} leftSection={<IconRuler2 size={14} />} onClick={() => { setFac(o.unit_factor!); setAsk(true); }}>
+            {t('web.ov_h_to_m', m2(h * o.unit_factor))}</Button>
+        </div>)}
       <Group gap="xs" mt={6} wrap="nowrap" align="flex-end">
         <NumberInput size="xs" label={t('web.ov_h_new')} value={want} onChange={setWant} min={0.05} max={100} step={0.05}
           decimalScale={2} decimalSeparator="," style={{ flex: 1 }} />
         <Button size="xs" variant="default" leftSection={<IconRuler2 size={14} />} disabled={!ok || o.height == null}
-          onClick={() => setAsk(true)}>{t('web.ov_h_fit')}</Button>
+          onClick={() => { setFac(null); setAsk(true); }}>{t('web.ov_h_fit')}</Button>
       </Group>
       <Text size="xs" c="dimmed" mt={6}>{t('web.ov_h_note')}</Text>
       <Modal opened={ask} onClose={() => !busy && setAsk(false)} title={t('web.ov_h_title')} centered>
@@ -102,11 +115,12 @@ export default function CharOverview({ go }: { go: (r: Route) => void }) {
     if (!f) return;
     try {
       const [up] = await upload([f]);
-      const r = await post<{ ok: boolean; id?: string; log: string }>('/api/char/add', { path: up.path });
+      const r = await post<{ ok: boolean; id?: string; log: string; height?: number | null; unit_factor?: number | null }>('/api/char/add', { path: up.path });
       if (!r.ok || !r.id) { notifications.show({ color: 'rust', message: r.log }); return; }
       objs.refresh();
       objs.choose(r.id);
       notifications.show({ color: 'patina', message: t('web.char_added', r.id.split('/')[1]) });
+      if (r.unit_factor && r.height) notifications.show({ color: 'yellow', autoClose: false, message: t('web.ov_h_odd_added', r.id.split('/')[1], oddHeight(t, r.height, r.unit_factor)) });
     } catch (e) { notifications.show({ color: 'rust', message: String(e) }); }
   };
 

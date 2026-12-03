@@ -266,3 +266,7 @@ body { overflow: hidden; font-variant-numeric: tabular-nums; background: var(--r
   .main.with-obj > .work.two > .panel { margin-top: 0; }
   .main.with-obj > .work, .main.with-obj > .equip { margin-top: 38px; }
 }
+
+/* «Model height»: a height a figure cannot have (a model in centimetres) - said, with the one-click fix (CharOverview) */
+.unit-warn { margin-top: 8px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--mantine-color-yellow-6);
+  background: color-mix(in srgb, var(--mantine-color-yellow-6) 12%, transparent); }
