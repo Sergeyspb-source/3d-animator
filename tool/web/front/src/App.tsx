@@ -31,6 +31,7 @@ import CharAnims from './screens/CharAnims';
 import { CrOverviewScreen, CrSkeleton, CrAnims, CrPaint, CrGame } from './screens/Creatures';
 import { Surfaces, Effects, Dungeons, Destructibles, Reference, ModelMaterials } from './screens/EnvScreens';
 import { TasksScreen, GpuScreen, SettingsScreen, BatchScreen } from './screens/Tools';
+import CaveScreen from './screens/CaveScreen';
 
 // the step's screen in its own error boundary: another step or another current object draws it again
 function Screen({ route, children }: { route: string; children: React.ReactNode }) {
@@ -86,6 +87,7 @@ export default function App({ initial }: { initial: AppState }) {
   else if (route.section === 'environment' && route.step === 'surfaces') screen = <Surfaces />;
   else if (route.section === 'environment' && route.step === 'fx') screen = <Effects />;
   else if (route.section === 'environment' && route.step === 'dungeons') screen = <Dungeons />;
+  else if (route.section === 'environment' && route.step === 'caves') screen = <CaveScreen />;
   else if (route.section === 'environment' && route.step === 'destructibles') screen = <Destructibles />;
   else if (route.section === 'models' && route.step === 'release') screen = <ModelRelease go={go} />;
   else if (route.section === 'character' && route.step === 'overview') screen = <CharOverview go={go} />;

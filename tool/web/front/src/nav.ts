@@ -43,6 +43,7 @@ export const SECTIONS: Section[] = [
     { id: 'surfaces', key: 'web.step_surfaces', about: 'web.about_surfaces' },
     { id: 'fx', key: 'web.step_fx', about: 'web.about_fx' },
     { id: 'dungeons', key: 'web.step_dungeons', about: 'web.about_dungeons' },
+    { id: 'caves', key: 'web.step_caves', about: 'web.about_caves' },
     { id: 'destructibles', key: 'web.step_destructibles', about: 'web.about_destructibles' },
     { id: 'vegetation', key: 'web.step_vegetation', about: 'web.about_vegetation' },
   ] },

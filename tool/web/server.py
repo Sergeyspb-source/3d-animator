@@ -732,6 +732,8 @@ import animfix_api as AFA  # noqa: E402  (the clip editor: fix layers over a cli
 AFA.mount(app, _allowed, _char, tasks, Task)
 import shape_api as SHA  # noqa: E402  (the character's shape by hand: /editor/shape and /api/char/shape/*)
 SHA.mount(app, tasks, _allowed, _char)
+import caves_api as CVA  # noqa: E402  («Environment → Caves»: /api/caves/*)
+CVA.mount(app, tasks, Task)
 
 
 @app.get("/editor/bones")

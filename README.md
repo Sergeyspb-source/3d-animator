@@ -16,7 +16,7 @@ Pictures in, game-ready 3D for Godot 4 out: models, skeletons, animations, armou
 | **Character** | A skeleton by landmarks or by UniRig, a face (mouth, eyelids, lip sync), hair, 12 own clips in the character's manner, Mixamo clips, a clip editor with fix layers (bones, IK of hands and feet), the shape by brushes (a nose, bumps, a finger's length), the Godot fitting room |
 | **Equipment** | Armour, clothes, helmets, gloves, boots and belt items built on the character's own skin with sliders, or a ready GLB fitted on; a check in motion |
 | **Creatures** | Skeletons by template (quadruped, bird, snake), gaits, colour variants, eyes: plain or magic (glowing spheres in the sockets, pulsing in Godot) |
-| **Environment** | Seamless surfaces, VFX flipbooks, dungeon kits, destructible props, vegetation with wind |
+| **Environment** | Seamless surfaces, VFX flipbooks, dungeon kits, organic caves (into a slope or down from forest ground), destructible props, vegetation with wind |
 
 One task queue for the GPU, undo and redo everywhere, deleting into the Recycle Bin.
 

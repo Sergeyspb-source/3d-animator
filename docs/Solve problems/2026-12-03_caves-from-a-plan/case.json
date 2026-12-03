@@ -1,0 +1,147 @@
+{
+ "id": "2026-12-03_caves-from-a-plan",
+ "title_ru": "Как выкопать пещеру в горе, которой ещё нет?",
+ "title_en": "How to dig a cave into a mountain that does not exist yet?",
+ "hook_ru": "Пещера — это не камень, а пустота: описываем, где камня нет, а стены получаются сами.",
+ "status": "solved",
+ "date": "2026-12-03",
+ "sessions": [
+  {
+   "name": "пещеры",
+   "id": "local_2574a49c-17fa-4576-b996-b06ff26b4feb"
+  }
+ ],
+ "commits": [],
+ "tags": [
+  "caves",
+  "sdf",
+  "godot",
+  "environment",
+  "procedural"
+ ],
+ "video": {
+  "potential": 4,
+  "why_ru": "Понятная игровая задача, генерация «Ещё вариант», свет факела в провале",
+  "wow_moment_ru": "Капсула с факелом спускается в провал, свет неба гаснет",
+  "length_seconds": 100,
+  "thumbnail": {
+   "image": "src/cave_slope_1_5_looking_out.png",
+   "text_ru": "ПЕЩЕРА ЗА 3 МИНУТЫ"
+  }
+ },
+ "numbers": [
+  {
+   "what_ru": "Путь капсулы внутрь случайной пещеры",
+   "before": 15.4,
+   "after": 55.2,
+   "unit_ru": "метров",
+   "better": "higher",
+   "measured_on": "RTX 4060 8 ГБ",
+   "run": "repeat",
+   "note_ru": "до: камни кучей во входе и крутой порог"
+  },
+  {
+   "what_ru": "Сборка пещеры целиком (поле, Blender, Godot с кадрами)",
+   "before": null,
+   "after": 63,
+   "unit_ru": "секунд",
+   "better": "lower",
+   "measured_on": "RTX 4060 8 ГБ",
+   "run": "repeat",
+   "note_ru": "случайная пещера 60 м ходов, 2 зала"
+  },
+  {
+   "what_ru": "Треугольников в пещере",
+   "before": null,
+   "after": 62496,
+   "unit_ru": "шт",
+   "better": "lower",
+   "measured_on": "",
+   "run": "repeat",
+   "note_ru": "9 кусков по 16 м + коллизия 20 000"
+  }
+ ],
+ "media": [
+  {
+   "file": "img/01_before_after.jpg",
+   "clean": "src/first_try_2_mouth.png",
+   "kind": "render",
+   "role": "before",
+   "pair": "mouth",
+   "caption_ru": "Первая попытка: вывернутая земля, бублик-рамка"
+  },
+  {
+   "file": "img/02_plan.jpg",
+   "clean": null,
+   "kind": "screenshot",
+   "role": "process",
+   "pair": null,
+   "caption_ru": "Редактор плана и «Случайная пещера»"
+  },
+  {
+   "file": "img/03_cutaway.jpg",
+   "clean": null,
+   "kind": "render",
+   "role": "process",
+   "pair": null,
+   "caption_ru": "Пещера сверху в разрезе"
+  },
+  {
+   "file": "img/04_slope.jpg",
+   "clean": "src/cave_slope_1_2_mouth.png",
+   "kind": "render",
+   "role": "result",
+   "pair": "mouth",
+   "caption_ru": "Случайная пещера в склон в Godot"
+  },
+  {
+   "file": "img/05_sinkhole.jpg",
+   "clean": "src/forest_sinkhole_5_looking_out.png",
+   "kind": "render",
+   "role": "result",
+   "pair": null,
+   "caption_ru": "Провал в лесу, нарисованный щелчками"
+  }
+ ],
+ "models": [
+  {
+   "role": "after",
+   "path": "work/caves/webtest/export/cave/cave_slope_1/cave_slope_1.glb",
+   "label_ru": "Случайная пещера в склон",
+   "height_m": null,
+   "front_yaw_deg": 0,
+   "quirks_ru": "стены смотрят внутрь"
+  },
+  {
+   "role": "after",
+   "path": "work/caves/webtest/export/cave/forest_sinkhole/forest_sinkhole.glb",
+   "label_ru": "Провал",
+   "height_m": null,
+   "front_yaw_deg": 0,
+   "quirks_ru": "стены смотрят внутрь"
+  }
+ ],
+ "beats": [
+  {
+   "ru": "Нужна пещера, а не коридор из кубиков"
+  },
+  {
+   "ru": "Рисуем пустоту: точки хода, зал, вход"
+  },
+  {
+   "ru": "«Ещё вариант» — каждый щелчок новая пещера"
+  },
+  {
+   "ru": "Поле расстояний → стены"
+  },
+  {
+   "ru": "Вход: рваная дыра в земле и каменная рамка"
+  },
+  {
+   "ru": "Неудачи: бублик, куча камней во входе"
+  },
+  {
+   "ru": "Капсула с факелом спускается в зал"
+  }
+ ]
+}
