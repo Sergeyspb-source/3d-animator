@@ -40,7 +40,7 @@ export function CharWeights({ creature = false }: { creature?: boolean }) {
   const go = () => post('/api/char/weights', { id, mesh, group: region === 'group' ? group : '', strength, size });
   return (
     <div className="work two">
-      <div className="stage"><Viewer3D url={result ? fileUrl(result.model, Date.now()) : cur?.rigged ? fileUrl(cur.rigged, seen || undefined) : null} empty={t('web.ov_no_model')} person /></div>
+      <div className="stage"><Viewer3D url={result ? fileUrl(result.model, Date.now()) : cur?.rigged ? fileUrl(cur.rigged, seen || undefined) : cur?.source ? fileUrl(cur.source) : null} empty={t('web.ov_no_model')} person /></div>
       <ScrollArea className="panel">
         <Stack gap="sm" p="sm">
           {!creature && <>

@@ -99,6 +99,19 @@ export function CrOverviewScreen({ go }: { go: (r: Route) => void }) {
 // the template markup page's hidden field and button (creatures.TPL_ID / TPL_GO)
 const TPL_BRIDGE: [string, string] = ['sf3d_template_req', 'sf3d_template_go'];
 
+// a step before its first result (no skeleton yet, no clips yet): the creature itself on the stage, at rest - its rigged
+// model, the source one while there is no skeleton - and what the step waits for as a line over it, not instead of it
+function RestStage({ o, note }: { o: CrOverview | null; note: string }) {
+  const t = useT();
+  const model = o ? o.rigged || o.source : null;
+  return (
+    <div className="stage rest-stage">
+      <Viewer3D url={model ? fileUrl(model) : null} empty={t('web.ov_no_model')} />
+      {model && <div className="stage-note">{note}</div>}
+    </div>
+  );
+}
+
 export function CrSkeleton({ bridge, eyes }: { bridge: [string, string]; eyes?: boolean }) {
   const t = useT();
   const { colorScheme } = useMantineColorScheme();
@@ -138,7 +151,7 @@ export function CrSkeleton({ bridge, eyes }: { bridge: [string, string]; eyes?: 
         <div className="shots">{o.jaw_pictures.map((s) => <ZoomImage key={s} src={s} url={fileUrl(s, v)} group={o.jaw_pictures} h={110} w="auto" fit="contain" />)}</div>)}
       {o?.rigged ? <EditorFrame src={`/editor/creature?${q}&what=viewer`} fields={[bridge[0]]} title={t('cr.section')}
         go={[{ id: bridge[1], field: bridge[0], onGo: (text) => post('/api/cr/request', { id, text }) }]} />
-        : <div className="placeholder"><Text c="dimmed">{plain(t('cr.rig_intro'))}</Text></div>}
+        : <RestStage o={o} note={plain(t('cr.rig_intro'))} />}
       </>}
     </div>
   );
@@ -166,7 +179,7 @@ export function CrAnims() {
       <div className="work two" style={{ flex: 1 }}>
         <div className="stage">
           {o?.clips ? <EditorFrame src={`/editor/creature?id=${encodeURIComponent(id)}&what=clips&theme=${colorScheme}&v=${o.clips}`} title={t('cr.anim_tab')} />
-            : <Text className="viewer-empty">{t('cr.anim_view_none')}</Text>}
+            : <RestStage o={o} note={t('cr.anim_view_none')} />}
         </div>
         <ScrollArea className="panel">
           <Stack gap="sm" p="sm">
@@ -199,7 +212,7 @@ export function CrPaint({ bridge }: { bridge: [string, string] }) {
       </Group>
       {o?.rigged ? <EditorFrame src={`/editor/creature?id=${encodeURIComponent(id)}&what=paint&current=${encodeURIComponent(cur)}&theme=${colorScheme}&v=${v}`}
         fields={[bridge[0]]} title={t('web.step_paint')} go={[{ id: bridge[1], field: bridge[0], onGo: (text) => post('/api/cr/paint', { id, text }) }]} />
-        : <div className="placeholder"><Text c="dimmed">{t('cr.view_needs_skeleton')}</Text></div>}
+        : <RestStage o={o} note={t('cr.view_needs_skeleton')} />}
     </div>
   );
 }
@@ -210,7 +223,7 @@ export function CrGame() {
   if (!id) return <Need />;
   return (
     <div className="work two">
-      <div className="stage"><Viewer3D url={o?.clips_file ? fileUrl(o.clips_file) : o?.rigged ? fileUrl(o.rigged) : null} empty={t('web.ov_no_model')} /></div>
+      <div className="stage"><Viewer3D url={o?.clips_file ? fileUrl(o.clips_file) : o?.rigged || o?.source ? fileUrl((o.rigged || o.source)!) : null} empty={t('web.ov_no_model')} /></div>
       <ScrollArea className="panel">
         <Stack gap="sm" p="sm">
           <div className="panel-title">{t('web.step_game')}</div>

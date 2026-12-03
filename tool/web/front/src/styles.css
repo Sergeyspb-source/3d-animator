@@ -243,3 +243,10 @@ body { overflow: hidden; font-variant-numeric: tabular-nums; background: var(--r
 .kf-recent { display: flex; flex-wrap: wrap; gap: 4px; }
 .kf-recent button { padding: 2px; border: 1px solid var(--seam); border-radius: 4px; background: var(--panel); cursor: pointer; }
 .kf-recent button:hover, .kf-recent button.on { border-color: var(--mantine-color-ember-5); }
+
+/* a step before its first result: the model at rest, what the step waits for as a line over it (screens/Creatures) */
+.rest-stage { flex: 1; min-height: 0; }
+.stage > .rest-stage { position: absolute; inset: 0; }
+.stage-note { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); max-width: min(560px, 90%); z-index: 2;
+  padding: 6px 12px; border-radius: 6px; font-size: 12px; line-height: 1.35; text-align: center; pointer-events: none;
+  color: var(--mantine-color-text); background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--seam); }
