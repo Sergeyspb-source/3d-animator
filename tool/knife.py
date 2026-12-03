@@ -67,6 +67,71 @@ def has_skeleton(glb) -> bool:
     return bool(js.get("skins"))
 
 
+def figure_size(glb):
+    """(height, width, depth) of a GLB as it stands in its scene (glTF: Y up): the meshes' boxes through the nodes'
+    transforms, read from its JSON chunk (no Blender). None when it has no meshes."""
+    import numpy as np
+    with open(glb, "rb") as f:
+        head = f.read(20)
+        if len(head) < 20 or head[:4] != b"glTF":
+            return None
+        js = json.loads(f.read(struct.unpack("<I", head[12:16])[0]).decode("utf-8", "replace"))
+    acc, nodes, meshes = js.get("accessors", []), js.get("nodes", []), js.get("meshes", [])
+
+    def local(nd):
+        if "matrix" in nd:
+            return np.array(nd["matrix"], float).reshape(4, 4).T
+        x, y, z, w = nd.get("rotation", [0, 0, 0, 1])
+        r = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                      [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+        m = np.eye(4)
+        m[:3, :3] = r * np.array(nd.get("scale", [1, 1, 1]), float)
+        m[:3, 3] = nd.get("translation", [0, 0, 0])
+        return m
+
+    pts = []
+
+    def walk(i, parent, seen):
+        if i in seen or i >= len(nodes):
+            return
+        seen.add(i)
+        m = parent @ local(nodes[i])
+        if "mesh" in nodes[i] and nodes[i]["mesh"] < len(meshes):
+            for pr in meshes[nodes[i]["mesh"]].get("primitives", []):
+                a = acc[pr["attributes"]["POSITION"]] if "POSITION" in pr.get("attributes", {}) else {}
+                lo, hi = a.get("min"), a.get("max")
+                if lo and hi:
+                    c = np.array([[x, y, z, 1.0] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+                    pts.append((c @ m.T)[:, :3])
+        for ch in nodes[i].get("children", []):
+            walk(ch, m, seen)
+
+    scenes = js.get("scenes") or [{"nodes": list(range(len(nodes)))}]
+    seen = set()
+    for i in scenes[min(js.get("scene", 0), len(scenes) - 1)].get("nodes", []):
+        walk(i, np.eye(4), seen)
+    if not pts:
+        return None
+    p = np.vstack(pts)
+    s = p.max(0) - p.min(0)
+    return float(s[1]), float(s[0]), float(s[2])
+
+
+def not_a_figure(glb):
+    """(height, width) when a GLB is not a figure standing at full height - a prop, a pack of skulls, a creature on
+    all fours: lower than half its width or depth. Checked before the preparation: UniRig rigs only humanoids and
+    the knife takes pieces off a dressed character standing in a T or A pose (arms out: as wide as tall)."""
+    try:
+        size = figure_size(glb)
+    except Exception:  # noqa: BLE001  (a file the checker cannot read: the preparation says what is wrong)
+        return None
+    if not size:
+        return None
+    h, w, d = size
+    return (round(h, 2), round(max(w, d), 2)) if h < 0.5 * max(w, d) else None
+
+
 def blender(cfg, script, job_path, timeout=1800):
     """(stdout, stderr) of a Blender script on a job file: in the heavy lane when SF3D_BLENDER_QUEUE=1."""
     args = ["-b", "--factory-startup", "-P", str(ROOT / script), "--", str(job_path)]

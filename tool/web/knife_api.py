@@ -57,7 +57,10 @@ def mount(app, tasks, Task, allowed, char):
                 while True:
                     next(gen)
             except StopIteration as e:
-                return bool(e.value)
+                if not e.value:   # (UniRig's own reason in the task's error, not only «could not be rigged»)
+                    tail = [x.strip() for x in log if x.strip()][-3:]
+                    raise RuntimeError(_t("knife.rig_failed", " / ".join(tail) or "—")) from None
+                return True
         return rig
 
     @app.get("/editor/knife")
@@ -92,6 +95,11 @@ def mount(app, tasks, Task, allowed, char):
         KN = _kn()
         cfg = T.load_config()
         w = KN.work_of(cfg, m)
+        # checked before any task: a model that is no standing figure (a prop, a pack of skulls) failed only after
+        # minutes of UniRig, with «could not be rigged» (the user, 03.12)
+        bad = KN.not_a_figure(m)
+        if bad:
+            raise HTTPException(400, _t("knife.not_figure", m.name, round(100 * bad[0] / max(bad[1], 1e-9))))
         twin = rigged_of(p.get("twin")) if p.get("twin") else None   # (the same character bare: the dressed model put onto it)
         if p.get("twin") and (twin is None or KN.twin_landmarks(twin) is None):
             raise HTTPException(400, _t("knife.twin_needs_marks"))
