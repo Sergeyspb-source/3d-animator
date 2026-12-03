@@ -197,8 +197,11 @@ def lead_bone(o, idx):
 
 
 def attach(o, bone):
-    g = o.vertex_groups.new(name=bone)
-    g.add(list(range(len(o.data.vertices))), 1.0, "REPLACE")
+    """o weighted whole to a bone - or to a blend of bones ({name: weight}: a magic eye moves as the skin round its
+    opening does)"""
+    for nm, w in ({bone: 1.0} if isinstance(bone, str) else bone).items():
+        g = o.vertex_groups.new(name=nm)
+        g.add(list(range(len(o.data.vertices))), float(w), "REPLACE")
     md = o.modifiers.new("Armature", "ARMATURE"); md.object = arm
     o.parent = arm; o.matrix_parent_inverse = arm.matrix_world.inverted()
 
@@ -335,12 +338,7 @@ def magic_place(tris, centre0, n, ex, ey, width, height, d_lids, d_back):
         if cd + r > d_lids:   # (a shallow socket: smaller, sitting on its back)
             r = max(0.08 * width, (d_lids - d_back) / 2.08)
             cd = d_back + 1.04 * r
-    dirs = []   # (a Fibonacci sphere: 48 even directions)
-    for k in range(48):
-        z = 1 - 2 * (k + 0.5) / 48
-        a = k * math.pi * (3 - math.sqrt(5))
-        q = math.sqrt(1 - z * z)
-        dirs.append(ex * (q * math.cos(a)) + ey * (q * math.sin(a)) + n * z)
+    dirs = fib_dirs(ex, ey, n)   # (a Fibonacci sphere: 48 even directions)
     for _ in range(4):   # the walls: shrink to the nearest one (its centre kept)
         c = centre0 + n * cd
         near = 1e9
@@ -352,6 +350,40 @@ def magic_place(tris, centre0, n, ex, ey, width, height, d_lids, d_back):
             break
         r = max(0.06 * width, near / 1.08)
     return centre0 + n * cd, r
+
+
+def fib_dirs(ex, ey, n, k=48):
+    """k directions spread evenly round a point (a Fibonacci sphere) in the eye's frame"""
+    out = []
+    for i in range(k):
+        z = 1 - 2 * (i + 0.5) / k
+        a = i * math.pi * (3 - math.sqrt(5))
+        q = math.sqrt(1 - z * z)
+        out.append(ex * (q * math.cos(a)) + ey * (q * math.sin(a)) + n * z)
+    return out
+
+
+def cut_bvh(face, c=None, reach=None):
+    """the cut skin, whole: what a sphere behind a cut must stay inside (all of it - a helmet's big flat triangles have
+    their corners far from the eye: picked by their corners near it, the plate in front was missed and the core and
+    halo stood out through the metal)"""
+    face.data.calc_loop_triangles()
+    mw = face.matrix_world
+    return BVHTree.FromPolygons([mw @ v.co for v in face.data.vertices], [tuple(lt.vertices) for lt in face.data.loop_triangles])
+
+
+def room_behind_cut(bvh, c, r, ex, ey, n):
+    """BEHIND A CUT (a painted eye, a helmet's visor): the nearest skin from the sphere's centre - rays in 48 directions
+    through what is left after the cut (out through the opening they meet nothing). The core is kept inside it and the
+    halo's shells cut down to it: a helmet's plate a hair in front of a sphere 1.75 r wide let the outer shell out over
+    the metal - a green blob on the helmet round the slit (the user's skeleton_knight). -> (core r, (inner k, outer k))"""
+    near = 1e9
+    for d in fib_dirs(ex, ey, n):
+        h = bvh.ray_cast(c, d, 4 * r)
+        if h[0] is not None:
+            near = min(near, h[3])
+    rc = min(r, near / 1.04)
+    return rc, (min(1.35, 0.97 * near / rc), min(1.75, 0.97 * near / rc))
 
 
 def magic_texture(col, pupil, pupil_size, w=256, h=128):
@@ -426,9 +458,26 @@ def magic_materials():
     return _magic_mats
 
 
-def magic_eye(side, centre, r, n, ex, ey, bone):
+def ring_weights(o, idx):
+    """the skin round an opening's own blend of bones (its vertices' weights summed, the 4 biggest, to 1): a magic eye,
+    its halo and cup weighted so go with the edge of their opening in every pose - weighted 100 % to the head, the eyes
+    of the user's skeleton_knight rode up out of the helmet's slits in a clip (the helmet's metal there is part neck)"""
+    bones = {b.name for b in arm.data.bones}
+    tot = {}
+    for i in idx:
+        for g in o.data.vertices[i].groups:
+            nm = o.vertex_groups[g.group].name
+            if nm in bones and g.weight > 0:
+                tot[nm] = tot.get(nm, 0.0) + g.weight
+    top = sorted(tot.items(), key=lambda kv: -kv[1])[:4]
+    s_ = sum(w for _, w in top)
+    return {nm: w / s_ for nm, w in top} if s_ > 0 else None
+
+
+def magic_eye(side, centre, r, n, ex, ey, bone, halo_k=(1.35, 1.75)):
     """MagicEye_<side> (the core, UV mapped with its pole along the gaze) and MagicHalo_<side> (two shells, 1.35 and
-    1.75 of it), on the eye's bone; the core carries the settings in its extras"""
+    1.75 of it - or as given: behind a cut they are cut down to the room there, a shell hardly bigger than the core
+    left out), on the eye's bone; the core carries the settings in its extras"""
     mats = magic_materials()
     rot = Matrix((ex, -n, ey)).transposed()
     me = ball_mesh(f"MagicEye_{side}", r, bulge=False, seg=32)
@@ -439,10 +488,11 @@ def magic_eye(side, centre, r, n, ex, ey, bone):
     ob["sf3d_magic"] = json.dumps({**{k: MAGIC[k] for k in ("color", "strength", "halo", "pupil", "pulse_speed", "pulse",
                                                              "flicker", "light", "light_energy", "light_range")},
                                    "cut": bool(MAGIC.get("_cut")),
-                                   "side": side, "bone": bone, "radius": r})
-    if float(MAGIC["halo"]) > 0:
+                                   "side": side, "bone": bone if isinstance(bone, str) else max(bone, key=bone.get), "radius": r})
+    shells = [(k, mi) for mi, k in enumerate(halo_k) if k >= 1.06]
+    if float(MAGIC["halo"]) > 0 and shells:
         bm = bmesh.new()
-        for k, mi in ((1.35, 0), (1.75, 1)):
+        for k, mi in shells:
             res = bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r * k)
             for f in {f for v in res["verts"] for f in v.link_faces}:
                 f.material_index = mi
@@ -456,7 +506,7 @@ def magic_eye(side, centre, r, n, ex, ey, bone):
 
 
 
-def cup(name, rim, n, width, d_front, dn, centre_of, R1, back, col, bone):
+def cup(name, rim, n, width, d_front, dn, centre_of, R1, back, col, bone, inside=None, rmin=0.0):
     """a dark cup from an opening's edge (just behind the skin) back round what sits in it to the back: for each edge
     point down the cut's wall first (along the gaze, from the skin back to the cut's depth: a skin seen at a slant or
     under a brow showed a gap between its cut edge and the cup - the user's nurgl), then round its centre (centre_of(p):
@@ -483,7 +533,13 @@ def cup(name, rim, n, width, d_front, dn, centre_of, R1, back, col, bone):
             t = k / 8
             th = th0 + (math.pi * 0.92 - th0) * t
             rho = rho0 + (R1 - rho0) * min(1.0, t * 2.5)
-            cl.append(bm.verts.new(centre + (n * math.cos(th) + ax * math.sin(th)) * rho))
+            dv = n * math.cos(th) + ax * math.sin(th)
+            if inside is not None and k > 0:   # (behind a cut: never out through the skin - a helmet's side curving
+                # back let the far eye's cup show past its edge; never into the core either)
+                h = inside.ray_cast(centre, dv, rho * 1.3)
+                if h[0] is not None and h[3] * 0.95 < rho:
+                    rho = max(rmin, h[3] * 0.95)
+            cl.append(bm.verts.new(centre + dv * rho))
         mer.append(cl)
     pole = bm.verts.new(back - n * R1)
     for i in range(len(mer)):
@@ -511,6 +567,7 @@ def slit_eyes(face, bvh, centre0, n, ex, ey, width, height, dn, bone, rim, d_fro
     r = 0.14 * width * size
     out = []
     far = 3 * max(width, height)
+    skin_in = cut_bvh(face)
     for side, k in (("L", 1), ("R", -1)):
         a0 = centre0 + ex * (k * 0.27 * width)
         if (ex * k).x < 0:   # (L on the model's left: +X)
@@ -520,7 +577,9 @@ def slit_eyes(face, bvh, centre0, n, ex, ey, width, height, dn, bone, rim, d_fro
         # (the hit may be the cut-away surface's own depth or a bar between the eyes: never in front of the rim)
         d_here = min(d_here, max(dn(p) for p in rim))
         c = a0 + n * (d_here - dn(a0) - r * 0.85 - float(MAGIC["depth"]) * r)
-        magic_eye(side, c, r, n, ex, ey, bone)
+        rc, hk = room_behind_cut(skin_in, c, r, ex, ey, n)
+        magic_eye(side, c, rc, n, ex, ey, bone, hk)
+        report.setdefault("halo", {})[side] = [round(rc, 5), [round(k, 3) for k in hk]]
         out.append((c, r))
     A, B = out[0][0], out[1][0]
 
@@ -528,7 +587,7 @@ def slit_eyes(face, bvh, centre0, n, ex, ey, width, height, dn, bone, rim, d_fro
         ab = B - A
         t = max(0.0, min(1.0, (p - A).dot(ab) / max(ab.length_squared, 1e-12)))
         return A + ab * t
-    cup("EyeSocket_S", rim, n, width, d_front, dn, on_line, r * 1.15, (A + B) / 2, col, bone)
+    cup("EyeSocket_S", rim, n, width, d_front, dn, on_line, r * 1.15, (A + B) / 2, col, bone, skin_in, r * 1.02)
     return out
 
 
@@ -627,11 +686,14 @@ for side, marks in job["eyes"].items():
     ring = [i for i, p in enumerate(fw_now) if abs(dn(p) - d_lids) < width and
             min((p - q).length for q in rim[::4]) < 0.5 * width]
     bone = lead_bone(face, ring) or job.get("head_bone") or "head"
+    lead = bone
+    if MAGIC:   # (a magic eye, its halo and cup weighted as the skin round the opening: they go with its edge)
+        bone = ring_weights(face, ring) or bone
     if MAGIC:   # (the material's name says whether the eyes sit behind a cut: the game puts the light out in front)
         MAGIC["_cut"] = bool(do_cut) or slit
     if slit:   # SLIT: two spheres behind the one opening and a dark cup along it (no lids: a visor does not blink)
         cen = slit_eyes(face, bvh, centre0, n, ex, ey, width, height, dn, bone, rim, d_front, sock_col)
-        report["eyes"]["S"] = {"opening": [round(width, 5), round(height, 5)], "deleted_faces": len(kill), "bone": bone,
+        report["eyes"]["S"] = {"opening": [round(width, 5), round(height, 5)], "deleted_faces": len(kill), "bone": lead,
                                "mesh": face.name, "magic": "slit", "radius": round(cen[0][1], 5),
                                "gaze": [round(n.x, 3), round(n.z, 3), round(-n.y, 3)]}
         balls += [("L", cen[0][0], cen[0][1], n), ("R", cen[1][0], cen[1][1], n)]
@@ -641,7 +703,7 @@ for side, marks in job["eyes"].items():
         magic_eye(side, centre, r, n, ex, ey, bone)
         balls.append((side, centre, r, n))
         report["eyes"][side] = {"radius": round(r, 5), "opening": [round(width, 5), round(height, 5)], "deleted_faces": 0,
-                                "bone": bone, "mesh": face.name, "magic": "socket", "empty": bool(empty),
+                                "bone": lead, "mesh": face.name, "magic": "socket", "empty": bool(empty),
                                 "gaze": [round(n.x, 3), round(n.z, 3), round(-n.y, 3)]}
         continue
     # the ball: its front just behind the lids' middle (or the painted eye, whichever is further out)
@@ -651,7 +713,10 @@ for side, marks in job["eyes"].items():
     if MAGIC:   # a painted eye cut: the glowing sphere in the cup, a little smaller than an eyeball (its halo round it)
         r *= 0.85
         centre = centre0 + n * (max(d_front, d_lids) - gap - r - float(MAGIC["depth"]) * 0.3 * width)
-        magic_eye(side, centre, r, n, ex, ey, bone)
+        skin_in = cut_bvh(face)   # (not «inside»: the outline's own test is called so)
+        rc, hk = room_behind_cut(skin_in, centre, r, ex, ey, n)
+        magic_eye(side, centre, rc, n, ex, ey, bone, hk)
+        report.setdefault("halo", {})[side] = [round(rc, 5), [round(k, 3) for k in hk]]
         r /= 0.85
     else:
         me = ball_mesh(f"Eye_{side}", r)
@@ -661,15 +726,18 @@ for side, marks in job["eyes"].items():
         me.materials.append(mat_eye)
         attach(ball, bone)
     # the socket: a dark cup from the opening's edge (just behind the skin) back round the ball to its back pole
-    cup(f"EyeSocket_{side}", rim, n, width, d_front, dn, lambda p, c=centre: c, r * 1.12, centre, sock_col, bone)
-    if job.get("lids", True):
+    cup(f"EyeSocket_{side}", rim, n, width, d_front, dn, lambda p, c=centre: c, r * 1.12, centre, sock_col, bone,
+        **({"inside": skin_in, "rmin": rc * 1.02} if MAGIC else {}))
+    if job.get("lids", True) and (not MAGIC or MAGIC.get("lids")):   # (a magic eye blinks only when asked: a visor does not)
         lids(side, centre, r, n, ex, ey, rim, width, bone, sock_col)
     balls.append((side, centre, r, n))
     report["eyes"][side] = {"radius": round(r, 5), "opening": [round(width, 5), round(height, 5)],   # (the model's units)
-                            "deleted_faces": len(kill), "bone": bone, "mesh": face.name, "socket": [round(v, 3) for v in sock_col],
+                            "deleted_faces": len(kill), "bone": lead, "mesh": face.name, "socket": [round(v, 3) for v in sock_col],
                             "gaze": [round(n.x, 3), round(n.z, 3), round(-n.y, 3)]}   # (glTF)
     if MAGIC:
         report["eyes"][side]["magic"] = "cut"
+    if isinstance(bone, dict):
+        report["eyes"][side]["weights"] = {k: round(v, 3) for k, v in bone.items()}
 arm.data.pose_position = "POSE"
 bpy.ops.object.select_all(action="DESELECT")
 for o in scene.objects:

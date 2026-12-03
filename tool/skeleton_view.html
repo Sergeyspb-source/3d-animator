@@ -1479,9 +1479,15 @@ function eyeSolve(P, isSlit = false) {   // blender_creature_eyes.py's frame, cu
   const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(loc, 3));
   const big = new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), rcb = new THREE.Raycaster();
   const castBig = (p, d, far) => { rcb.set(p, d); rcb.far = far; const h = rcb.intersectObject(big, false)[0]; return h ? h.distance : Infinity; };
+  // (the skin as cut: a hit inside the opening - inside its outline, in the cut's depth band, near it - is not there)
+  const holeAt = (q) => { const [x, y] = q2(q), d = dn(q);
+    if (d < dFront - 0.6 * width || d > dFront + width || q.distanceTo(centre0) > 2 * Math.max(width, height)) return false;
+    let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi) c = !c; } return c; };
+  const castCut = (p, d, far) => { rcb.set(p, d); rcb.far = far; const h = rcb.intersectObject(big, false).find((x) => !holeAt(x.point)); return h ? h.distance : Infinity; };
   const r = 0.42 * Math.max(width, height) * +$('eyeSize').value;
   const centre = centre0.clone().addScaledVector(n, Math.max(dFront, dLids) - 0.02 * width - r);
-  return { face, c0, ex, ey, n, poly, q2, dn, dFront, dFrontRaw, dLids, castBig, cast, width, height, centre, centre0, r, rim, rimCol: rimColour(face.mesh, rimUv),
+  return { face, c0, ex, ey, n, poly, q2, dn, dFront, dFrontRaw, dLids, castBig, castCut, cast, width, height, centre, centre0, r, rim, rimCol: rimColour(face.mesh, rimUv),
            ok: rim.length >= curve.length * 0.6 };
 }
 // the skin's colour along the opening's edge (its picture at the edge's UVs, the median), a little darker - the socket's:
@@ -1605,7 +1611,7 @@ function eyeBuild() {   // the openings, the balls and their sockets as the eyes
         const A = two[0].centre, B = two[1].centre, ab = B.clone().sub(A);
         const onLine = (p) => A.clone().addScaledVector(ab, Math.max(0, Math.min(1, p.clone().sub(A).dot(ab) / Math.max(ab.lengthSq(), 1e-12))));
         sockDark.L.color.copy(S.rimCol).multiplyScalar(0.35);
-        eyeView.add(new THREE.Mesh(socketGeo(S, onLine, two[0].r * 1.15, A.clone().add(B).multiplyScalar(0.5)), sockDark.L));
+        eyeView.add(new THREE.Mesh(socketGeo(S, onLine, (two[0].r0 || two[0].r) * 1.15, A.clone().add(B).multiplyScalar(0.5)), sockDark.L));
       } else bad.push('{{js:sv.slit_pt}}');
     }
   }
@@ -1662,12 +1668,21 @@ const magicOn = () => eyeKind === 'magic';
 // (the model shown already has its eyes put in: their opening was cut from a painted eye - not an empty socket; Blender
 // starts from the model before its eyes and sees the paint)
 const hadCut = !!(DATA.eyes && (DATA.eyes.kind !== 'magic' || DATA.eyes.cut));
+function roomBehindCut(S, c, r) {   // blender_creature_eyes.py room_behind_cut: the core and halo kept inside the cut skin
+  let near = Infinity;
+  for (let k = 0; k < 48; k++) {
+    const z = 1 - 2 * (k + 0.5) / 48, a = k * Math.PI * (3 - Math.sqrt(5)), q = Math.sqrt(1 - z * z);
+    near = Math.min(near, S.castCut(c, S.ex.clone().multiplyScalar(q * Math.cos(a)).addScaledVector(S.ey, q * Math.sin(a)).addScaledVector(S.n, z), 4 * r));
+  }
+  const rc = Math.min(r, near / 1.04);
+  return { r: rc, haloK: Math.min(1.75, 0.97 * near / rc) };
+}
 function magicSolve(S) {   // blender_creature_eyes.py: magic_place (an empty socket) or the cup's sphere (a cut one)
   const empty = !hadCut && (S.dFrontRaw == null || S.dFrontRaw < S.dLids - 0.25 * S.width);
   const cut = mg.cut === 'yes' || (mg.cut === 'auto' && !empty), w = S.width, size = +$('eyeSize').value;
   if (cut) {
-    const r = S.r * 0.85;
-    return { cut, empty, r, centre: S.centre0.clone().addScaledVector(S.n, Math.max(S.dFront, S.dLids) - 0.02 * w - r - mg.depth * 0.3 * w) };
+    const r = S.r * 0.85, centre = S.centre0.clone().addScaledVector(S.n, Math.max(S.dFront, S.dLids) - 0.02 * w - r - mg.depth * 0.3 * w);
+    return { cut, empty, centre, ...roomBehindCut(S, centre, r) };
   }
   let r = 0.30 * Math.max(S.width, S.height) * size, cd = S.dLids - mg.depth * w - r;
   if (S.dFrontRaw != null && S.dFrontRaw < S.dLids) {
@@ -1722,8 +1737,9 @@ function magicAdd(M, S) {   // the core (UV mapped as the eye's ball: its pole a
   core.matrix.makeBasis(S.ex, S.n.clone().negate(), S.ey).setPosition(M.centre);
   core.matrixAutoUpdate = false;
   eyeView.add(core);
-  if (mg.halo > 0) {
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(M.r * 1.75, 32, 16), mgHalo);
+  const hk = M.haloK != null ? M.haloK : 1.75;   // (behind a cut: cut down to the room there, none when hardly bigger)
+  if (mg.halo > 0 && hk >= 1.06) {
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(M.r * hk, 32, 16), mgHalo);
     halo.position.copy(M.centre); halo.renderOrder = 5;
     eyeView.add(halo);
   }
@@ -1797,7 +1813,8 @@ function slitSolve(S) {   // blender_creature_eyes.py slit_eyes: two spheres at 
     const h = S.cast(a0);
     let d = h && Math.abs(S.dn(h) - S.dFront) < S.width ? S.dn(h) : Math.max(S.dFront, 0);
     d = Math.min(d, rimMax);
-    return { cut: true, empty: false, r, centre: a0.clone().addScaledVector(S.n, d - S.dn(a0) - r * 0.85 - mg.depth * r) };
+    const centre = a0.clone().addScaledVector(S.n, d - S.dn(a0) - r * 0.85 - mg.depth * r);
+    return { cut: true, empty: false, centre, ...roomBehindCut(S, centre, r), r0: r };
   });
 }
 function placeSlit(p, nrm) {   // a click on the visor: 8 points round a long narrow outline on the middle, at the click's height
