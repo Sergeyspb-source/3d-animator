@@ -4562,5 +4562,16 @@
  "web.cave_ground": "The game's ground at the mouth",
  "web.cave_ground_mesh": "Mesh (the map's centre)",
  "web.cave_ground_hm": "Heightmap (the wilds)",
- "web.cave_ground_tip": "Mesh: the hole is cut by triangles, a 1.3 m frame. Heightmap: the hole by 2.5 m cells, a pad at the mouth levelled to the slope, the frame covers a cell (about 3 m)."
+ "web.cave_ground_tip": "Mesh: the hole is cut by triangles, a 1.3 m frame. Heightmap: the hole by 2.5 m cells, a pad at the mouth levelled to the slope, the frame covers a cell (about 3 m).",
+ "web.cave_log_dress": "Dressing: {0} moss clumps, {1} mushrooms, {2} bones, {3} glowing clusters; {4}",
+ "web.cave_lair_yes": "a lair in the biggest chamber",
+ "web.cave_lair_no": "no lair",
+ "web.cave_dress": "Dressing",
+ "web.cave_dress_moss": "Glowing moss",
+ "web.cave_dress_mush": "Glowing mushrooms",
+ "web.cave_dress_bones": "Bones and remains",
+ "web.cave_dress_lair": "A beast's lair in the biggest chamber",
+ "web.cave_dress_note": "0 - none, 1 - normal, 2 - dense. The glow is its own material plus a dim light by each cluster; the lair is bedding, a pile of bones and a Lair mark in the scene (who lives there is the game's choice).",
+ "web.cave_dress_moss_col": "Moss colour",
+ "web.cave_dress_mush_col": "Mushroom colour"
 }

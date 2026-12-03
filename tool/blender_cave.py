@@ -392,6 +392,271 @@ for _ in range(tries):
             s = nrng.uniform(0.08, 0.2)
             put(rocks_p[placed["rock"] % len(rocks_p)], "rock", p, nrng.uniform(0, math.tau), (s, s, s * 0.8))
 
+# ------------------------------------------------------------------ dressing: glowing moss, mushrooms, bones, a lair
+# (plan «dress»: moss / mushrooms / bones 0..2 = none .. dense, colours, lair). Own materials (the Godot scene keeps
+# them: no triplanar rock over them), no collision; every glowing clump also gets a mark for a dim light in Godot.
+DR = P.get("dress") or {}
+dressing = {"moss": 0, "mushrooms": 0, "bones": 0, "glow": [], "lair": None}
+drng = np.random.default_rng(P["seed"] + 77)
+dress_root = bpy.data.objects.new("dressing", None)
+scene.collection.objects.link(dress_root)
+
+
+def hex_rgb(h, fallback):
+    try:
+        h = h.lstrip("#")
+        return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    except Exception:  # noqa: BLE001
+        return fallback
+
+
+def lin(c):
+    return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
+
+
+def flat_mat(name, base, rough=0.85, glow=None, strength=0.0):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Base Color"].default_value = (*lin(base), 1)
+    b.inputs["Roughness"].default_value = rough
+    if glow is not None:
+        b.inputs["Emission Color"].default_value = (*lin(glow), 1)
+        b.inputs["Emission Strength"].default_value = strength
+    m.diffuse_color = (*lin(glow or base), 1)    # (the top-view preview shows this colour)
+    return m
+
+
+def mesh_from_bm(name, bm, mats, smooth=True):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    for m in mats:
+        me.materials.append(m)
+    for p in me.polygons:
+        p.use_smooth = smooth
+    return me
+
+
+def blob(bm, centre, radius, squash=(1, 1, 1), sub=1, mat=0, jitter=0.1, rr=None):
+    out = bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=radius)
+    for v in out["verts"]:
+        k = 1 + (rr.uniform(-jitter, jitter) if rr else 0)
+        v.co = Vector((v.co.x * squash[0] * k, v.co.y * squash[1] * k, v.co.z * squash[2] * k)) + Vector(centre)
+    for f in {f for v in out["verts"] for f in v.link_faces}:
+        f.material_index = mat
+
+
+def tube(bm, pts, radius, sides=6, mat=0):
+    """a tube through the points (a bone's shaft, a rib), radius per point or one"""
+    rings = []
+    for i, p in enumerate(pts):
+        a = pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]
+        a.normalize()
+        u = a.orthogonal().normalized()
+        w = a.cross(u)
+        r = radius[i] if isinstance(radius, (list, tuple)) else radius
+        rings.append([bm.verts.new(p + (u * math.cos(t) + w * math.sin(t)) * r)
+                      for t in [k * math.tau / sides for k in range(sides)]])
+    for i in range(len(rings) - 1):
+        for k in range(sides):
+            f = bm.faces.new((rings[i][k], rings[i][(k + 1) % sides], rings[i + 1][(k + 1) % sides], rings[i + 1][k]))
+            f.material_index = mat
+    for ring, rev in ((rings[0], True), (rings[-1], False)):
+        f = bm.faces.new(ring[::-1] if rev else ring)
+        f.material_index = mat
+
+
+moss_col = hex_rgb(DR.get("moss_color", "#5dffa8"), (0.36, 1.0, 0.66))
+mush_col = hex_rgb(DR.get("mush_color", "#76c8ff"), (0.46, 0.78, 1.0))
+m_moss = flat_mat("glow_moss", (0.06, 0.16, 0.08), 0.9, moss_col, 2.2)
+m_cap = flat_mat("glow_mushroom", tuple(0.35 * c for c in mush_col), 0.5, mush_col, 4.0)
+m_stalk = flat_mat("mushroom_stalk", (0.72, 0.70, 0.62), 0.7)
+m_bone = flat_mat("bone", (0.78, 0.73, 0.60), 0.75)
+m_bed = flat_mat("lair_bedding", (0.20, 0.15, 0.09), 0.95)
+
+
+def proto_moss(k):
+    rr = random.Random(100 + k)
+    bm = bmesh.new()
+    blob(bm, (0, 0, 0), 1.0, (1.0, 0.85, 0.22), 1, 0, 0.18, rr)
+    for _ in range(3):
+        blob(bm, (rr.uniform(-0.8, 0.8), rr.uniform(-0.7, 0.7), 0.05), rr.uniform(0.35, 0.6), (1, 1, 0.35), 1, 0, 0.15, rr)
+    return mesh_from_bm(f"moss_{k}", bm, [m_moss])
+
+
+def proto_mushroom(k):
+    """unit-high mushroom: stalk (material 0) and a glowing cap (material 1)"""
+    rr = random.Random(200 + k)
+    bm = bmesh.new()
+    lean = Vector((rr.uniform(-0.12, 0.12), rr.uniform(-0.12, 0.12), 0))
+    tube(bm, [Vector((0, 0, -0.05)), Vector((0, 0, 0.45)) + lean * 0.5, Vector((0, 0, 0.85)) + lean],
+         [0.09, 0.075, 0.065], 6, 0)
+    cap_r = (0.22, 0.32, 0.17)[k % 3]
+    blob(bm, Vector((0, 0, 0.9)) + lean, cap_r, (1, 1, 0.5), 1, 1, 0.08, rr)
+    return mesh_from_bm(f"mushroom_{k}", bm, [m_stalk, m_cap])
+
+
+def proto_bone(kind, k):
+    rr = random.Random(300 + k)
+    bm = bmesh.new()
+    if kind == "long":                      # a long bone, 1 m along x
+        tube(bm, [Vector((-0.42, 0, 0)), Vector((0, 0, 0.01)), Vector((0.42, 0, 0))], [0.05, 0.04, 0.05], 6, 0)
+        for x in (-0.47, 0.47):
+            blob(bm, (x, 0.03, 0), 0.085, (1, 1.3, 0.9), 1, 0, 0.1, rr)
+            blob(bm, (x, -0.04, 0), 0.07, (1, 1, 0.9), 1, 0, 0.1, rr)
+    elif kind == "rib":                     # a curved rib
+        pts = [Vector((math.sin(t) * 0.5, math.cos(t) * 0.5 - 0.5, 0)) for t in [i * 0.33 for i in range(7)]]
+        tube(bm, pts, [0.03, 0.03, 0.028, 0.025, 0.022, 0.02, 0.015], 5, 0)
+    else:                                   # an animal's skull, snout along +x
+        blob(bm, (0, 0, 0), 0.16, (1.1, 0.9, 0.85), 2, 0, 0.04, rr)
+        blob(bm, (0.2, 0, -0.03), 0.1, (1.4, 0.7, 0.6), 1, 0, 0.05, rr)
+        blob(bm, (0.12, 0.0, -0.11), 0.07, (2.0, 0.6, 0.35), 1, 0, 0.05, rr)    # the jaw
+        for s in (-1, 1):
+            tube(bm, [Vector((-0.05, s * 0.12, 0.08)), Vector((-0.15, s * 0.22, 0.2)), Vector((-0.3, s * 0.26, 0.24))],
+                 [0.035, 0.028, 0.012], 5, 0)                                    # horns
+    return mesh_from_bm(f"bone_{kind}_{k}", bm, [m_bone])
+
+
+def place(me, kind, loc, normal=Vector((0, 0, 1)), spin=0.0, scale=(1, 1, 1)):
+    ob = bpy.data.objects.new(f"{kind}_{dressing.get(kind + '_n', 0):03d}", me)
+    dressing[kind + "_n"] = dressing.get(kind + "_n", 0) + 1
+    scene.collection.objects.link(ob)
+    ob.parent = dress_root
+    q = normal.to_track_quat("Z", "Y")
+    ob.rotation_mode = "QUATERNION"
+    from mathutils import Quaternion
+    ob.rotation_quaternion = q @ Quaternion((0, 0, 1), spin)
+    ob.location = loc
+    ob.scale = scale
+    return ob
+
+
+def floor_below(p, reach=3.0):
+    hit = tree.ray_cast(p + Vector((0, 0, 0.3)), Vector((0, 0, -1)), reach)
+    return hit if hit[0] is not None and hit[1].z > 0.6 else None
+
+
+def random_face(pred, tries=400):
+    for _ in range(tries):
+        fi = int(np.searchsorted(cum, drng.uniform(0, total)))
+        f = cave_bm.faces[min(fi, len(cave_bm.faces) - 1)]
+        u_, v_ = drng.uniform(), drng.uniform()
+        if u_ + v_ > 1:
+            u_, v_ = 1 - u_, 1 - v_
+        vs = [x.co for x in f.verts[:3]]
+        p = vs[0] + (vs[1] - vs[0]) * u_ + (vs[2] - vs[0]) * v_
+        if plane_depth(p) > 3.0 and pred(p, f.normal):
+            return p, f.normal.copy()
+    return None
+
+
+def glow_mark(p, n, colour, rng_m, kind):
+    dressing["glow"].append({"pos": b2g(p + n * 0.35), "n": [round(n.x, 3), round(n.z, 3), round(-n.y, 3)],
+                             "color": "#%02x%02x%02x" % tuple(int(c * 255) for c in colour), "range": rng_m, "kind": kind})
+
+
+def low_wall(p, n):
+    if abs(n.z) > 0.55:
+        return False
+    hit = tree.ray_cast(p + n * 0.2, Vector((0, 0, -1)), 2.0)
+    return hit[0] is not None and hit[3] < 1.4
+
+
+# glowing moss: clusters on the lower walls and in the floor's corners, each clump laid on the surface
+moss_p = [proto_moss(k) for k in range(3)]
+n_moss = int(round(total * 0.004 * float(DR.get("moss", 0))))
+for c in range(n_moss):
+    got = random_face(low_wall)
+    if not got:
+        break
+    p0, n0 = got
+    for _ in range(int(drng.integers(16, 34))):              # a carpet of clumps, thinning out from the middle
+        off = Vector((drng.normal(0, 0.6), drng.normal(0, 0.6), drng.normal(0, 0.35)))
+        near = tree.find_nearest(p0 + off + n0 * 0.1)
+        if near[0] is None:
+            continue
+        loc, nrm = near[0], near[1]
+        s = drng.uniform(0.1, 0.26) * max(0.45, 1 - off.length / 1.6)
+        place(moss_p[dressing["moss"] % 3], "moss", loc + nrm * 0.015, nrm, drng.uniform(0, math.tau),
+              (s, s * drng.uniform(0.7, 1.2), s))
+        dressing["moss"] += 1
+    glow_mark(p0, n0, moss_col, 2.6, "moss")
+
+# glowing mushrooms: clumps on the floor by the walls, off the way through
+mush_p = [proto_mushroom(k) for k in range(3)]
+n_mush = int(round(total * 0.003 * float(DR.get("mushrooms", 0))))
+for c in range(n_mush):
+    got = random_face(lambda p, n: n.z > 0.85 and near_wall(p, 1.2) < 0.8 and path_dist(p) > 1.0)
+    if not got:
+        break
+    p0, n0 = got
+    for _ in range(int(drng.integers(3, 10))):
+        q = p0 + Vector((drng.normal(0, 0.22), drng.normal(0, 0.22), 0))
+        fl = floor_below(q)
+        if not fl:
+            continue
+        h = drng.uniform(0.07, 0.28)
+        tilt = Vector((drng.normal(0, 0.15), drng.normal(0, 0.15), 1)).normalized()
+        place(mush_p[dressing["mushrooms"] % 3], "mushroom", fl[0], tilt, drng.uniform(0, math.tau), (h, h, h))
+        dressing["mushrooms"] += 1
+    glow_mark(p0, Vector((0, 0, 1)), mush_col, 2.2, "mushrooms")
+
+# bones: a lair in the biggest chamber (bedding, a pile, skulls) and a few bones along the tunnels
+bones = float(DR.get("bones", 0))
+if bones > 0:
+    bone_p = {k: [proto_bone(k, i) for i in range(2)] for k in ("long", "rib", "skull")}
+    bm = bmesh.new()
+    rr = random.Random(9)
+    pts = []
+    for i in range(14):
+        a = i * math.tau / 14
+        r = 1.0 + rr.uniform(-0.18, 0.18)
+        pts.append(bm.verts.new((math.cos(a) * r, math.sin(a) * r, 0.0)))
+    top = bm.verts.new((0, 0, 0.06))
+    for i in range(14):
+        bm.faces.new((pts[i], pts[(i + 1) % 14], top))
+    bed_me = mesh_from_bm("lair_bedding", bm, [m_bed])
+
+    def bone_at(p, spread):
+        q = p + Vector((drng.normal(0, spread), drng.normal(0, spread), 0))
+        fl = floor_below(q)
+        if not fl:
+            return
+        kind = ("long", "long", "rib", "rib", "rib", "skull")[int(drng.integers(0, 6))]
+        s = drng.uniform(0.35, 0.8) if kind != "skull" else drng.uniform(0.8, 1.3)
+        tilt = Vector((drng.normal(0, 0.2), drng.normal(0, 0.2), 1)).normalized()
+        place(bone_p[kind][int(drng.integers(0, 2))], "bone", fl[0] + Vector((0, 0, 0.03 * s)), tilt,
+              drng.uniform(0, math.tau), (s, s, s))
+        dressing["bones"] += 1
+
+    chambers = sorted(P.get("chambers") or [], key=lambda c: -c["radius"])
+    if chambers and DR.get("lair", True):
+        C = Vector(g2b(chambers[0]["center"]))
+        R = chambers[0]["radius"]
+        spot = None
+        for k in range(16):
+            a = k * math.tau / 16 + drng.uniform(0, 0.3)
+            q = C + Vector((math.cos(a), math.sin(a), 0)) * R * 0.5
+            fl = floor_below(q, 4.0)
+            if fl and path_dist(fl[0]) > 1.6:
+                spot = fl[0]
+                break
+        if spot is not None:
+            place(bed_me, "bedding", spot + Vector((0, 0, 0.01)), Vector((0, 0, 1)), drng.uniform(0, math.tau),
+                  (1.3, 1.1, 1.0))
+            for _ in range(int(10 + 12 * bones)):
+                bone_at(spot, 0.55)
+            to_c = (C - spot)
+            to_c.z = 0
+            to_c = to_c.normalized() if to_c.length > 1e-3 else Vector((1, 0, 0))
+            dressing["lair"] = {"pos": b2g(spot), "radius": 1.5, "facing": [round(to_c.x, 3), 0.0, round(-to_c.y, 3)]}
+    for _ in range(int(total * 0.004 * bones)):
+        got = random_face(lambda p, n: n.z > 0.85 and near_wall(p, 1.2) < 1.0 and path_dist(p) > 0.9)
+        if got:
+            bone_at(got[0], 0.05)
+dressing = {k: v for k, v in dressing.items() if not k.endswith("_n")}
+
 # ------------------------------------------------------------------ collision: cave + mouth + big rocks, lighter
 bpy.ops.object.select_all(action="DESELECT")
 parts = []
@@ -511,5 +776,5 @@ Path(job["report"]).write_text(json.dumps({
     "rocks": placed["rock"], "stalactites": placed["stalactite"], "stalagmites": placed["stalagmite"],
     "aabb": [b2g(lo), b2g(hi)] if False else [[round(lo.x, 3), round(lo.z, 3), round(-hi.y, 3)],
                                                [round(hi.x, 3), round(hi.z, 3), round(-lo.y, 3)]],
-    "orient_votes": v_cave}, indent=1), encoding="utf-8")
+    "orient_votes": v_cave, "dressing": dressing}, indent=1), encoding="utf-8")
 print("CAVE_DONE", tris, len(chunk_names))

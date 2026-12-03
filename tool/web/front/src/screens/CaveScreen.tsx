@@ -2,7 +2,7 @@
 // circles, the entrance on a tunnel's end with the ground's slope there), built by tool/cave.py into a GLB, a Godot
 // scene and shots on a sample ground. The plan is kept in the browser; the built caves list their plans to reopen.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActionIcon, Badge, Button, Group, NumberInput, ScrollArea, SegmentedControl, Select, Slider, Stack, Switch, Text,
+import { ActionIcon, Badge, Button, ColorInput, Group, NumberInput, ScrollArea, SegmentedControl, Select, Slider, Stack, Switch, Text,
   TextInput, Tooltip } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
@@ -20,6 +20,7 @@ interface Tunnel { points: Pt[]; radius: number[] }
 interface Chamber { center: Pt; radius: number; height: number }
 interface Plan {
   name: string; seed: number; roughness: number; size: number; detail: number; material: string; scatter: number; skirt: number; ground?: string;
+  dress?: { moss: number; mushrooms: number; bones: number; moss_color: string; mush_color: string; lair: boolean };
   tunnels: Tunnel[]; chambers: Chamber[]; entrance: { point: Pt; slope: number; facing: number | null };
 }
 interface Built { name: string; plan: Plan; glb: string | null; preview: string | null; shots: string[]; walk: any; made: string; tris: number; kind: string; folder: string; when: number }
@@ -28,7 +29,8 @@ interface Opts { materials: string[]; rocky: string[]; samples: Record<string, P
 type Sel = { k: 'pt'; t: number; i: number } | { k: 'ch'; i: number } | { k: 'en' } | null;
 type Tool = 'select' | 'tunnel' | 'chamber' | 'entrance';
 
-const EMPTY: Plan = { name: 'cave', seed: 1, roughness: 0.5, size: 1, detail: 0.25, material: 'home_rock', scatter: 1, skirt: 1.3,
+const DRESS = { moss: 1, mushrooms: 1, bones: 1, moss_color: '#5dffa8', mush_color: '#76c8ff', lair: true };
+const EMPTY: Plan = { name: 'cave', seed: 1, roughness: 0.5, size: 1, detail: 0.25, material: 'home_rock', scatter: 1, skirt: 1.3, dress: DRESS,
   tunnels: [], chambers: [], entrance: { point: [0, 0, 0], slope: 45, facing: null } };
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 const r1 = (x: number) => Math.round(x * 10) / 10;
@@ -303,13 +305,13 @@ export default function CaveScreen() {
     window.addEventListener('keydown', kd); return () => window.removeEventListener('keydown', kd);
   });
 
-  const load = (p: Plan) => { mark(); setPlan({ ...EMPTY, ...clone(p) }); setSel(null); setActive(null); setView('plan'); setFitKey((k) => k + 1); };
+  const load = (p: Plan) => { mark(); setPlan({ ...EMPTY, ...clone(p), dress: { ...DRESS, ...(p.dress || {}) } }); setSel(null); setActive(null); setView('plan'); setFitKey((k) => k + 1); };
   // a plan made by chance from a few settings: into the editor (one undo step), to adjust or build as it is
   const roll = async (r: Rand) => {
     setRand(r);
     try {
       const x = await post<{ plan: Plan }>('/api/caves/random', r);
-      load({ ...x.plan, ground: plan.ground, material: plan.material, roughness: plan.roughness, scatter: plan.scatter, skirt: plan.skirt });
+      load({ ...x.plan, ground: plan.ground, dress: plan.dress, material: plan.material, roughness: plan.roughness, scatter: plan.scatter, skirt: plan.skirt });
     } catch (e) { notifications.show({ color: 'rust', message: String(e) }); }
   };
   const build = async () => {
@@ -323,6 +325,7 @@ export default function CaveScreen() {
   const selCh = sel?.k === 'ch' ? plan.chambers[sel.i] : null;
   const mats = o.materials.map((m) => ({ value: m, label: o.rocky.includes(m) ? '⛰ ' + m : m }));
   const R: Rand = { ...o.random, ...(rand || {}) };
+  const D = { ...DRESS, ...(plan.dress || {}) };
   const num = (k: keyof Rand, label: string, min: number, max: number, step: number, fmt = (v: number) => String(v)) => (<>
     <Text size="xs">{label}: {fmt(R[k] as number)}</Text>
     <Slider min={min} max={max} step={step} value={R[k] as number} label={fmt} onChange={(v) => setRand({ ...R, [k]: v })} />
@@ -441,6 +444,22 @@ export default function CaveScreen() {
             data={[{ value: 'mesh', label: t('web.cave_ground_mesh') }, { value: 'heightmap', label: t('web.cave_ground_hm') }]} />
         </Tooltip>
         <Select label={t('web.cave_material')} value={plan.material} searchable allowDeselect={false} data={mats} onChange={(v) => v && setPlan({ ...plan, material: v })} />
+        <details className="cv-rand" open>
+          <summary>{t('web.cave_dress')}</summary>
+          <Stack gap={6} mt={6}>
+            {([['moss', 'web.cave_dress_moss'], ['mushrooms', 'web.cave_dress_mush'], ['bones', 'web.cave_dress_bones']] as const).map(([k, key]) => (
+              <div key={k}>
+                <Text size="xs">{t(key)}: {(D[k] as number).toFixed(1)}</Text>
+                <Slider min={0} max={2} step={0.1} value={D[k] as number} onChange={(v) => setPlan({ ...plan, dress: { ...D, [k]: v } })} />
+              </div>))}
+            <Group grow>
+              <ColorInput size="xs" label={t('web.cave_dress_moss_col')} value={D.moss_color} onChange={(v) => setPlan({ ...plan, dress: { ...D, moss_color: v } })} />
+              <ColorInput size="xs" label={t('web.cave_dress_mush_col')} value={D.mush_color} onChange={(v) => setPlan({ ...plan, dress: { ...D, mush_color: v } })} />
+            </Group>
+            <Switch size="xs" label={t('web.cave_dress_lair')} checked={D.lair} onChange={(e) => setPlan({ ...plan, dress: { ...D, lair: e.currentTarget.checked } })} />
+            <Text size="xs" c="dimmed">{t('web.cave_dress_note')}</Text>
+          </Stack>
+        </details>
         <Button className="main-action" loading={busy || running} disabled={!plan.tunnels.length} onClick={build}>{t('web.cave_build')}</Button>
         <Text size="xs" c="dimmed">{t('web.cave_outputs')}</Text>
 

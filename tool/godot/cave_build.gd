@@ -105,6 +105,9 @@ func _initialize() -> void:
 	var scatter := Node3D.new()
 	scatter.name = "Scatter"
 	root.add_child(scatter)
+	var dressing := Node3D.new()
+	dressing.name = "Dressing"
+	root.add_child(dressing)
 	var saved := {}
 	var tris := 0
 	for mi in glb.find_children("*", "MeshInstance3D", true, false):
@@ -115,9 +118,14 @@ func _initialize() -> void:
 		var node := MeshInstance3D.new()
 		node.name = n
 		node.mesh = saved[m]
-		node.material_override = mat
 		node.transform = _xf(mi, glb)
-		if n.begins_with("cave"):
+		var dress := n.begins_with("moss") or n.begins_with("mushroom") or n.begins_with("bone") or n.begins_with("bedding")
+		if not dress:
+			node.material_override = mat   # (the dressing keeps its own materials: the glow, the bone colour)
+		if dress:
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			dressing.add_child(node)
+		elif n.begins_with("cave"):
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 			rock.add_child(node)
 		else:
@@ -185,6 +193,30 @@ func _initialize() -> void:
 		o.shadow_enabled = L.kind == "chamber"
 		o.visible = bool(side.get("lights_on", true))
 		lights.add_child(o)
+	# the dressing's glow: a dim light per glowing clump (emission alone lights nothing round it), and the lair's mark
+	var dr = side.get("dressing")
+	if dr is Dictionary:
+		var glow := Node3D.new()
+		glow.name = "Glow"
+		root.add_child(glow)
+		var gi := 0
+		for g in dr.get("glow", []):
+			var o := OmniLight3D.new()
+			o.name = "GLOW_%02d" % gi
+			o.position = _v3(g.pos)
+			o.light_color = Color(String(g.color))
+			o.light_energy = 0.45
+			o.omni_range = float(g.range)
+			o.omni_attenuation = 1.6
+			o.shadow_enabled = false
+			glow.add_child(o)
+			gi += 1
+		if dr.get("lair") is Dictionary:
+			var lair := Marker3D.new()
+			lair.name = "Lair"   # where the cave's dweller sleeps: the game may spawn or path something here
+			lair.position = _v3(dr.lair.pos)
+			lair.set_meta("radius", float(dr.lair.radius))
+			root.add_child(lair)
 	var mk := Marker3D.new()
 	mk.name = "Entrance"
 	mk.transform = Transform3D(Basis.looking_at(-nrm, Vector3.UP if absf(nrm.y) < 0.99 else Vector3.FORWARD), E)

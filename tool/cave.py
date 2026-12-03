@@ -206,6 +206,9 @@ def normalize(plan):
                  ("skirt", 1.3), ("chunk", 16.0), ("scatter", 1.0), ("tris", 60000), ("ground", "mesh"), ("cell", 2.5)):
         p.setdefault(k, v)
     p["detail"] = float(min(max(p["detail"], 0.15), 0.6))
+    # dressing: glowing moss / mushrooms / bones, 0 (none) .. 2 (dense), their glow colours, a lair in the biggest chamber
+    p["dress"] = {"moss": 0.0, "mushrooms": 0.0, "bones": 0.0, "moss_color": "#5dffa8", "mush_color": "#76c8ff",
+                  "lair": True, **(p.get("dress") or {})}
     tunnels = []
     for t in p.get("tunnels") or []:
         pts = [list(map(float, q)) for q in t.get("points") or []]
@@ -625,6 +628,10 @@ def build(plan, cfg, log=print, shots=True):
         raise RuntimeError(_t("web.cave_blender_failed") + NL + (r.stdout + r.stderr)[-1500:])
     br = json.loads(rep.read_text(encoding="utf-8"))
     log(_t("web.cave_log_glb", br["tris"], br["chunks"], br["col_tris"], br["rocks"], br["stalactites"], br["stalagmites"]))
+    d = br.get("dressing") or {}
+    if d.get("moss") or d.get("mushrooms") or d.get("bones"):
+        log(_t("web.cave_log_dress", d.get("moss", 0), d.get("mushrooms", 0), d.get("bones", 0), len(d.get("glow") or []),
+               _t("web.cave_lair_yes") if d.get("lair") else _t("web.cave_lair_no")))
     side = {"format": "sf3d_cave/1", "name": p["name"], "glb": f"{p['name']}.glb", "plan": p,
             "entrance": {"kind": "sinkhole" if p["entrance"]["slope"] < 20 else "slope", **info["plane"],
                          "outline": br.get("outline") or info["outline"], "outline_2d": info["outline_2d"],
@@ -633,7 +640,7 @@ def build(plan, cfg, log=print, shots=True):
                          "cut_rule": "remove every ground (and collision) triangle whose projection along the plane "
                                      "normal overlaps the outline polygon and that lies within cut_depth of the plane; "
                                      "the frame covers the ragged edge up to «skirt» metres out"},
-            "ground": p["ground"], "heightmap": heightmap_block(p, info),
+            "ground": p["ground"], "heightmap": heightmap_block(p, info), "dressing": br.get("dressing"),
             "lights": job["lights"], "aabb": br["aabb"], "chunks": br["chunk_names"], "tris": br["tris"],
             "col_tris": br["col_tris"], "max_floor_slope_deg": floor_slopes(p),
             "material": p["material"], "made": time.strftime("%Y-%m-%d %H:%M")}

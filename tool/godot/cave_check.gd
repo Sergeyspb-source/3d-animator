@@ -12,6 +12,7 @@ var side: Dictionary
 var cam: Camera3D
 var walker: CharacterBody3D
 var out_dir := ""
+var torch: OmniLight3D
 
 
 func _v3(a: Array) -> Vector3:
@@ -132,6 +133,8 @@ func _initialize() -> void:
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.fog_enabled = false
+	e.glow_enabled = true   # (the glowing moss and mushrooms bloom a little, as in a game with glow on)
+	e.glow_intensity = 0.6
 	env.environment = e
 	world.add_child(env)
 	var sun := DirectionalLight3D.new()
@@ -196,7 +199,7 @@ func _initialize() -> void:
 	walker.way = way
 	world.add_child(walker)
 	walker.global_position = start
-	var torch := OmniLight3D.new()
+	torch = OmniLight3D.new()
 	torch.light_color = Color(1.0, 0.68, 0.38)
 	torch.light_energy = 1.8
 	torch.omni_range = 10.0
@@ -240,6 +243,36 @@ func _initialize() -> void:
 	var side_dir := out_h.cross(Vector3.UP).normalized()
 	cam.look_at_from_position(E + out_h * 2.2 + side_dir * 3.2 + Vector3.UP * (1.6 if forest else 2.4), E + side_dir * 1.0 + Vector3.UP * (0.0 if forest else 0.8))
 	await _shot("6_seam")
+	# the dressing: the lair with the torch, then a glowing clump with no torch at all
+	var dr = side.get("dressing")
+	if dr is Dictionary and dr.get("lair") is Dictionary:
+		var L := _v3(dr.lair.pos)
+		var f := _v3(dr.lair.facing)
+		walker.visible = false
+		torch.reparent(world)
+		torch.global_position = L + f * 2.2 + Vector3.UP * 1.6
+		cam.look_at_from_position(L + f * 3.2 + Vector3.UP * 1.7, L + Vector3.UP * 0.1)
+		await _shot("7_lair")
+	if dr is Dictionary and dr.get("glow", []).size() > 0:
+		var g = dr.glow[0]
+		for gg in dr.glow:
+			if gg.kind == "mushrooms":
+				g = gg
+				break
+		torch.visible = false
+		walker.visible = false
+		var at := _v3(g.pos)
+		var eye := at + Vector3.UP * 0.6
+		var best := Vector3.ZERO
+		var space := walker.get_world_3d().direct_space_state
+		for k in 12:   # the freest way out from the clump (not into the rock behind it)
+			var d := Vector3(cos(k * TAU / 12.0), 0.15, sin(k * TAU / 12.0)).normalized()
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + d * 3.0))
+			var free: float = 3.0 if hit.is_empty() else eye.distance_to(hit.position)
+			if free > best.length():
+				best = d * free
+		cam.look_at_from_position(eye + best.normalized() * maxf(best.length() - 0.4, 0.8), at)
+		await _shot("8_glow_no_torch")
 	var res := {"inside": walker.reached, "dist": walker.walked, "min_y": walker.min_y, "fell": walker.min_y < float(side.aabb[0][1]) - 2.0,
 		"stuck": walker.stuck, "blocker": walker.blocker, "index": walker.index, "waypoints": way.size(), "ground_cut": cut.removed}
 	print("WALK ", JSON.stringify(res))
