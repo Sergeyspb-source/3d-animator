@@ -630,10 +630,11 @@ if bones > 0:
               drng.uniform(0, math.tau), (s, s, s))
         dressing["bones"] += 1
 
-    chambers = sorted(P.get("chambers") or [], key=lambda c: -c["radius"])
-    if chambers and DR.get("lair", True):
-        C = Vector(g2b(chambers[0]["center"]))
-        R = chambers[0]["radius"]
+    rooms = [(c["radius"], c["center"]) for c in P.get("chambers") or []] +         [(min(h["size"]) / 2, h["center"]) for h in P.get("halls") or []]
+    rooms.sort(key=lambda x: -x[0])
+    if rooms and DR.get("lair", True):
+        C = Vector(g2b(rooms[0][1]))
+        R = rooms[0][0]
         spot = None
         for k in range(16):
             a = k * math.tau / 16 + drng.uniform(0, 0.3)
@@ -656,6 +657,18 @@ if bones > 0:
         if got:
             bone_at(got[0], 0.05)
 dressing = {k: v for k, v in dressing.items() if not k.endswith("_n")}
+# a light by at most 24 clusters, spread out (farthest first): every cluster glows, not every one lights the rock
+if len(dressing["glow"]) > 24:
+    g = dressing["glow"]
+    keep = [0]
+    while len(keep) < 24:
+        far = max(range(len(g)), key=lambda i: min(sum((a - b) ** 2 for a, b in zip(g[i]["pos"], g[k]["pos"])) for k in keep))
+        keep.append(far)
+    for i, x in enumerate(g):
+        x["light"] = i in keep
+else:
+    for x in dressing["glow"]:
+        x["light"] = True
 
 # ------------------------------------------------------------------ collision: cave + mouth + big rocks, lighter
 bpy.ops.object.select_all(action="DESELECT")
@@ -698,11 +711,11 @@ bm.from_mesh(cave.data)
 cells = {}
 for f in bm.faces:
     c = f.calc_center_median()
-    cells.setdefault((math.floor(c.x / size), math.floor(c.y / size)), []).append(f.index)
+    cells.setdefault((math.floor(c.x / size), math.floor(c.y / size), math.floor(c.z / 8.0)), []).append(f.index)   # (and by 8 m of height: floors apart)
 bm.free()
 chunk_names = []
 if len(cells) > 1:
-    for (i, j), ids in sorted(cells.items()):
+    for (i, j, kz), ids in sorted(cells.items()):
         ob = cave.copy()
         ob.data = cave.data.copy()
         scene.collection.objects.link(ob)
@@ -713,7 +726,7 @@ if len(cells) > 1:
         bmesh.ops.delete(b2, geom=[f for f in b2.faces if f.index not in keep], context="FACES")
         b2.to_mesh(ob.data)
         b2.free()
-        ob.name = ob.data.name = f"cave_{i}_{j}".replace("-", "m")
+        ob.name = ob.data.name = f"cave_{i}_{j}_{kz}".replace("-", "m")
         chunk_names.append(ob.name)
     bpy.data.objects.remove(cave, do_unlink=True)
 else:
@@ -769,6 +782,21 @@ scene.render.film_transparent = False
 scene.world = bpy.data.worlds.new("w")
 scene.world.color = (0.08, 0.085, 0.09)
 scene.render.filepath = job["preview"]
+bpy.ops.render.render(write_still=True)
+
+# a second picture: from the side and above, back faces culled - every floor seen through the rock (x-ray)
+side_png = str(Path(job["preview"]).with_name("preview_side.png"))
+dvec = Vector((math.cos(math.radians(-60)), math.sin(math.radians(-60)), 0.62)).normalized()
+cam.rotation_euler = (-dvec).to_track_quat("-Z", "Z").to_euler()
+pts = [Vector((x, y, z)) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
+rot = cam.rotation_euler.to_matrix()
+loc_pts = [rot.transposed() @ (q - ctr) for q in pts]
+wx = max(q.x for q in loc_pts) - min(q.x for q in loc_pts)
+wy = max(q.y for q in loc_pts) - min(q.y for q in loc_pts)
+cam.data.ortho_scale = max(wx, wy * aspect) * 1.08
+cam.location = ctr + dvec * ((hi - lo).length + 50)
+cam.data.clip_end = (hi - lo).length * 2 + 200
+scene.render.filepath = side_png
 bpy.ops.render.render(write_still=True)
 
 Path(job["report"]).write_text(json.dumps({

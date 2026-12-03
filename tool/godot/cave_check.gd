@@ -106,6 +106,7 @@ func _trees(parent: Node3D, ground: ArrayMesh, avoid: Vector3, count: int) -> vo
 
 func _shot(name: String) -> void:
 	await _wait(0.35)
+	RenderingServer.force_draw(false)   # (a covered or minimised window stops drawing: the shot would be an old frame)
 	get_root().get_texture().get_image().save_png(out_dir.path_join(name + ".png"))
 	print("SHOT ", name)
 
@@ -150,6 +151,11 @@ func _initialize() -> void:
 	var forest: bool = side.entrance.kind == "sinkhole"
 	var cave: Node3D = (load(dir + name + ".tscn") as PackedScene).instantiate()
 	world.add_child(cave)
+	if "noprobes" in args:   # (diagnostics: without the dark probes / without the cave's shadows)
+		cave.get_node("Dark").visible = false
+	if "noshadow" in args:
+		for mi in cave.get_node("Rock").get_children():
+			(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# the sample ground, cut by the outline; its collision from the cut faces
 	var gmesh := _obj(dir + "sample_ground.obj")
 	var before := gmesh.get_faces().size() / 3
@@ -187,13 +193,17 @@ func _initialize() -> void:
 		pts.reverse()
 	var out_h := Vector3(facing.x, 0, facing.z).normalized()
 	way.append(E + out_h * 1.5 + Vector3.UP * 0.2)
-	for q in pts:
-		way.append(_v3(q))
-	var last := way[way.size() - 1]
-	for c in side.plan.chambers:
-		if _v3(c.center).distance_to(last) < float(c.radius) + 4.0:
-			way.append(_v3(c.center))
-			break
+	if side.has("way") and side.way.size() > 1:   # the way cave.py found: down through every floor to the deepest place
+		for q in side.way:
+			way.append(_v3(q))
+	else:
+		for q in pts:
+			way.append(_v3(q))
+		var last := way[way.size() - 1]
+		for c in side.plan.chambers:
+			if _v3(c.center).distance_to(last) < float(c.radius) + 4.0:
+				way.append(_v3(c.center))
+				break
 	var start := E + out_h * 8.0 + Vector3.UP * 1.2
 	walker = Walker.new()
 	walker.way = way
@@ -226,7 +236,7 @@ func _initialize() -> void:
 	walker.go = true
 	var t0 := Time.get_ticks_msec()
 	var took_in := false
-	while not walker.done and Time.get_ticks_msec() - t0 < 70000:
+	while not walker.done and Time.get_ticks_msec() - t0 < 240000:
 		_follow()
 		await process_frame
 		if not took_in and walker.index >= 3:

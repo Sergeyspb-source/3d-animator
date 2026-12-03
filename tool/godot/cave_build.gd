@@ -4,7 +4,7 @@ extends SceneTree
 ## The scene holds its own nodes (meshes saved as meshes/*.res, LODs from the importer kept), so nothing depends on
 ## the GLB's import settings:
 ##   Cave_<name>
-##     Rock/cave_i_j ...      chunks, the rock surface (triplanar, world-aligned), shadows cast from both sides
+##     Rock/cave_i_j ...      chunks, the rock surface (triplanar, world-aligned), single-sided shadows
 ##     Rock/cave_mouth        the rock frame round the opening
 ##     Scatter/...            rocks, stalactites, stalagmites (shared meshes)
 ##     Collision              StaticBody3D + the trimesh shape (the cave, the frame, big rocks)
@@ -53,10 +53,10 @@ func _probe(parent: Node, name: String, centre: Vector3, along: Vector3, size: V
 	var f0 := Vector3(along.x, 0, along.z)
 	if f0.length() > 0.01:
 		b0 = Basis.looking_at(f0.normalized(), Vector3.UP)
-	# how far the box reaches along the plane's normal; lowered and made shorter until it stays 0.3 m under the ground
+	# how far the box reaches along the plane's normal; lowered and made shorter until it stays 1.8 m under the ground
 	for i in 8:
 		var reach := absf(PLANE_N.dot(b0.x)) * size.x * 0.5 + absf(PLANE_N.dot(b0.y)) * size.y * 0.5 + absf(PLANE_N.dot(b0.z)) * size.z * 0.5
-		var over := (centre - PLANE_O).dot(PLANE_N) + reach + 0.3
+		var over := (centre - PLANE_O).dot(PLANE_N) + reach + 1.8   # (the probe's 1.5 m blend must stay under the ground too)
 		if over <= 0.0 or size.y <= 1.6:
 			break
 		var cut := minf(over, size.y - 1.6)
@@ -126,7 +126,9 @@ func _initialize() -> void:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			dressing.add_child(node)
 		elif n.begins_with("cave"):
-			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+			# single-sided: the walls facing a torch block its light; the ground above blocks the sun. Double-sided, a
+			# passage just under the ground threw a dark halo onto the ground round the mouth
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			rock.add_child(node)
 		else:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if n.begins_with("rock") and mi.scale.x < 0.25 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -156,29 +158,20 @@ func _initialize() -> void:
 	PLANE_O = E
 	PLANE_N = nrm
 	var k := 0
-	for t in plan.tunnels:
-		for i in range(t.points.size() - 1):
-			var a := _v3(t.points[i])
-			var b := _v3(t.points[i + 1])
-			var r: float = max(float(t.radius[i]), float(t.radius[i + 1]))
-			# a segment that starts at the mouth: its probe starts 1.5 m inside the ground plane
-			var da := (a - E).dot(nrm)
-			var db := (b - E).dot(nrm)
-			if da > -1.5 and db > -1.5:
-				continue
-			if da > -1.5:
-				a = a + (b - a) * clampf((-1.5 - da) / (db - da), 0.0, 1.0)
-			elif db > -1.5:
-				b = b + (a - b) * clampf((-1.5 - db) / (da - db), 0.0, 1.0)
-			var mid := (a + b) * 0.5 + Vector3.UP * r * 0.5
-			var hor := Vector3(b.x - a.x, 0, b.z - a.z).length()
-			_probe(dark, "tunnel_%02d" % k, mid, b - a, Vector3(r * 2.4, absf(b.y - a.y) + r * 2.4, hor + r * 1.2))
-			k += 1
-	for c in plan.chambers:
-		var C := _v3(c.center)
-		_probe(dark, "chamber_%02d" % k, C + Vector3.UP * float(c.height) * 0.45,
-			Vector3.FORWARD, Vector3(float(c.radius) * 2.6, float(c.height) * 1.4, float(c.radius) * 2.6))
+	for pb in side.get("probes", []):
+		var size := _v3(pb.size)
+		_probe(dark, "dark_%03d" % k, _v3(pb.center), _v3(pb.dir), size)
 		k += 1
+	# shafts: their two ends marked (a ladder or a lift is the game's choice)
+	var si := 0
+	for sh in side.get("shafts", []):
+		for end in ["top", "bottom"]:
+			var m := Marker3D.new()
+			m.name = "Shaft_%02d_%s" % [si, end]
+			m.position = _v3(sh[end])
+			m.set_meta("radius", float(sh.radius))
+			root.add_child(m)
+		si += 1
 	var lights := Node3D.new()
 	lights.name = "Lights"
 	root.add_child(lights)
@@ -201,6 +194,8 @@ func _initialize() -> void:
 		root.add_child(glow)
 		var gi := 0
 		for g in dr.get("glow", []):
+			if not bool(g.get("light", true)):
+				continue
 			var o := OmniLight3D.new()
 			o.name = "GLOW_%02d" % gi
 			o.position = _v3(g.pos)

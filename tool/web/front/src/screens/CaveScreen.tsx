@@ -18,16 +18,23 @@ import './CaveScreen.css';
 type Pt = [number, number, number];
 interface Tunnel { points: Pt[]; radius: number[] }
 interface Chamber { center: Pt; radius: number; height: number }
+interface Hall { center: Pt; size: [number, number]; height: number; yaw: number; shape: 'box' | 'round'; columns: number }
+interface Ramp { center: Pt; bottom: number; radius: number; R: number; angle: number; dir: number }
+interface Shaft { x: number; z: number; top: number; bottom: number; radius: number }
+interface Level { name: string; y: number }
 interface Plan {
   name: string; seed: number; roughness: number; size: number; detail: number; material: string; scatter: number; skirt: number; ground?: string;
   dress?: { moss: number; mushrooms: number; bones: number; moss_color: string; mush_color: string; lair: boolean };
   tunnels: Tunnel[]; chambers: Chamber[]; entrance: { point: Pt; slope: number; facing: number | null };
+  levels?: Level[]; halls?: Hall[]; ramps?: Ramp[]; shafts?: Shaft[];
 }
-interface Built { name: string; plan: Plan; glb: string | null; preview: string | null; shots: string[]; walk: any; made: string; tris: number; kind: string; folder: string; when: number }
+interface Built { name: string; plan: Plan; glb: string | null; preview: string | null; preview_side?: string | null; shots: string[]; walk: any; made: string; tris: number; kind: string; folder: string; when: number }
 interface Rand { kind: string; length: number; chambers: number; branches: number; twist: number; depth: number; width: number; chamber_size: number; seed: number; slope: number }
-interface Opts { materials: string[]; rocky: string[]; samples: Record<string, Plan>; random: Rand; caves: Built[] }
-type Sel = { k: 'pt'; t: number; i: number } | { k: 'ch'; i: number } | { k: 'en' } | null;
-type Tool = 'select' | 'tunnel' | 'chamber' | 'entrance';
+interface City { kind: string; levels: number; spacing: number; halls: number; hall_size: number; street: number; columns: number; twist: number; seed: number; slope: number }
+interface Opts { materials: string[]; rocky: string[]; samples: Record<string, Plan>; random: Rand; city: City; caves: Built[] }
+type Sel = { k: 'pt'; t: number; i: number } | { k: 'ch'; i: number } | { k: 'en' } | { k: 'hall'; i: number } | { k: 'ramp'; i: number } | { k: 'shaft'; i: number } | null;
+type Tool = 'select' | 'tunnel' | 'chamber' | 'hall' | 'ramp' | 'shaft' | 'entrance';
+const TOOLS: Tool[] = ['select', 'tunnel', 'chamber', 'hall', 'ramp', 'shaft', 'entrance'];
 
 const DRESS = { moss: 1, mushrooms: 1, bones: 1, moss_color: '#5dffa8', mush_color: '#76c8ff', lair: true };
 const EMPTY: Plan = { name: 'cave', seed: 1, roughness: 0.5, size: 1, detail: 0.25, material: 'home_rock', scatter: 1, skirt: 1.3, dress: DRESS,
@@ -35,6 +42,20 @@ const EMPTY: Plan = { name: 'cave', seed: 1, roughness: 0.5, size: 1, detail: 0.
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 const r1 = (x: number) => Math.round(x * 10) / 10;
 const dist2 = (a: Pt, x: number, z: number) => Math.hypot(a[0] - x, a[2] - z);
+
+// a spiral ramp unrolled into floor points, as tool/cave.py ramp_points (the same helix radius rule)
+function rampPoints(r: Ramp): { pts: Pt[]; R: number } {
+  const [cx, top, cz] = r.center;
+  const pr = r.radius || 1.6;
+  const tan22 = Math.tan(22 * Math.PI / 180);
+  const R = Math.max(r.R || 0, pr + 1.3, (1.55 * pr + 0.9) / (2 * Math.PI * tan22));
+  const pitch = 2 * Math.PI * R * tan22, drop = Math.max(top - r.bottom, 0.5), thMax = 2 * Math.PI * drop / pitch;
+  const n = Math.max(3, Math.ceil(thMax / (Math.PI / 6)) + 1), a0 = (r.angle || 0) * Math.PI / 180, sg = r.dir < 0 ? -1 : 1;
+  const pts: Pt[] = [];
+  for (let i = 0; i < n; i++) { const th = thMax * i / (n - 1), a = a0 + sg * th; pts.push([cx + R * Math.cos(a), top - drop * i / (n - 1), cz + R * Math.sin(a)]); }
+  return { pts, R };
+}
+const levelsOf = (p: Plan): Level[] => (p.levels && p.levels.length ? [...p.levels].sort((a, b) => b.y - a.y) : [{ name: '0', y: p.entrance.point[1] || 0 }]);
 
 // the direction (x, z) the mouth looks to: the facing angle, or out along the tunnel whose end is nearest
 function mouthDir(p: Plan): [number, number] {
@@ -64,8 +85,8 @@ function stats(p: Plan) {
 }
 
 // ------------------------------------------------------------------ the plan from above (SVG)
-function PlanView({ plan, sel, tool, active, newR, fitKey, onPick, onChange, onMark, setActive }: {
-  plan: Plan; sel: Sel; tool: Tool; active: number | null; newR: number; fitKey: number;
+function PlanView({ plan, sel, tool, active, newR, fitKey, level, below, band, onPick, onChange, onMark, setActive }: {
+  plan: Plan; sel: Sel; tool: Tool; active: number | null; newR: number; fitKey: number; level: number; below: number; band: number;
   onPick: (s: Sel) => void; onChange: (p: Plan) => void; onMark: () => void; setActive: (i: number | null) => void;
 }) {
   const t = useT();
@@ -83,6 +104,8 @@ function PlanView({ plan, sel, tool, active, newR, fitKey, onPick, onChange, onM
     const xs: number[] = [], zs: number[] = [];
     plan.tunnels.forEach((tt) => tt.points.forEach((q, i) => { xs.push(q[0] - tt.radius[i], q[0] + tt.radius[i]); zs.push(q[2] - tt.radius[i], q[2] + tt.radius[i]); }));
     plan.chambers.forEach((c) => { xs.push(c.center[0] - c.radius, c.center[0] + c.radius); zs.push(c.center[2] - c.radius, c.center[2] + c.radius); });
+    (plan.halls || []).forEach((h) => { const e = Math.max(...h.size) * 0.7; xs.push(h.center[0] - e, h.center[0] + e); zs.push(h.center[2] - e, h.center[2] + e); });
+    (plan.ramps || []).forEach((r) => { const e = rampPoints(r).R + r.radius; xs.push(r.center[0] - e, r.center[0] + e); zs.push(r.center[2] - e, r.center[2] + e); });
     xs.push(plan.entrance.point[0]); zs.push(plan.entrance.point[2]);
     const w = Math.max(...xs) - Math.min(...xs) + 8, h = Math.max(...zs) - Math.min(...zs) + 8;
     setView({ cx: (Math.max(...xs) + Math.min(...xs)) / 2, cz: (Math.max(...zs) + Math.min(...zs)) / 2, s: Math.max(3, Math.min(60, Math.min(size.w / w, size.h / h))) });
@@ -97,13 +120,31 @@ function PlanView({ plan, sel, tool, active, newR, fitKey, onPick, onChange, onM
   };
   const snap = (v: number) => Math.round(v * 2) / 2;   // half a metre
 
-  // what is under the pointer: a tunnel point, a chamber, the entrance
+  // the floor being edited: things on it are drawn full and take clicks, the others are faint
+  const on = (y: number) => Math.abs(y - level) <= band;
+  const inHall = (h: Hall, x: number, z: number) => {
+    const a = h.yaw * Math.PI / 180, dx = x - h.center[0], dz = z - h.center[2];
+    const lx = dx * Math.cos(a) + dz * Math.sin(a), lz = -dx * Math.sin(a) + dz * Math.cos(a);
+    return h.shape === 'round' ? Math.hypot(lx, lz) < h.size[0] / 2 : Math.abs(lx) < h.size[0] / 2 && Math.abs(lz) < h.size[1] / 2;
+  };
+  // the ends of the ramps on this floor: a tunnel starts from them or ends on them
+  const rampEnd = (x: number, z: number, tol: number): Pt | null => {
+    for (const r of plan.ramps || []) { const { pts } = rampPoints(r); for (const q of [pts[0], pts[pts.length - 1]]) if (on(q[1]) && dist2(q, x, z) < tol) return clone(q); }
+    return null;
+  };
+  // what is under the pointer on this floor: a tunnel point, the entrance, a ramp, a shaft, a chamber, a hall
   const hit = (x: number, z: number): Sel => {
     const tol = Math.max(0.5, 9 / view.s);
     if (dist2(plan.entrance.point, x, z) < tol) return { k: 'en' };
     for (let ti = 0; ti < plan.tunnels.length; ti++) for (let i = 0; i < plan.tunnels[ti].points.length; i++)
-      if (dist2(plan.tunnels[ti].points[i], x, z) < tol) return { k: 'pt', t: ti, i };
-    for (let i = 0; i < plan.chambers.length; i++) if (dist2(plan.chambers[i].center, x, z) < Math.max(tol, plan.chambers[i].radius * 0.5)) return { k: 'ch', i };
+      if (on(plan.tunnels[ti].points[i][1]) && dist2(plan.tunnels[ti].points[i], x, z) < tol) return { k: 'pt', t: ti, i };
+    const sh = plan.shafts || [];
+    for (let i = 0; i < sh.length; i++) if ((on(sh[i].top) || on(sh[i].bottom)) && Math.hypot(sh[i].x - x, sh[i].z - z) < Math.max(tol, sh[i].radius)) return { k: 'shaft', i };
+    const rp = plan.ramps || [];
+    for (let i = 0; i < rp.length; i++) if ((on(rp[i].center[1]) || on(rp[i].bottom)) && dist2(rp[i].center, x, z) < Math.max(tol, rampPoints(rp[i]).R * 0.6)) return { k: 'ramp', i };
+    for (let i = 0; i < plan.chambers.length; i++) if (on(plan.chambers[i].center[1]) && dist2(plan.chambers[i].center, x, z) < Math.max(tol, plan.chambers[i].radius * 0.5)) return { k: 'ch', i };
+    const hl = plan.halls || [];
+    for (let i = 0; i < hl.length; i++) if (on(hl[i].center[1]) && inHall(hl[i], x, z)) return { k: 'hall', i };
     return null;
   };
 
@@ -132,23 +173,49 @@ function PlanView({ plan, sel, tool, active, newR, fitKey, onPick, onChange, onM
     if (tool === 'chamber') {
       onMark();
       const p = clone(plan);
-      let y = 0, bd = 1e9;   // the floor of the nearest tunnel point
-      p.tunnels.forEach((tt) => tt.points.forEach((q) => { const d = dist2(q, x, z); if (d < bd) { bd = d; y = q[1]; } }));
-      p.chambers.push({ center: [snap(x), y, snap(z)], radius: 4, height: 4 });
+      p.chambers.push({ center: [snap(x), level, snap(z)], radius: 4, height: 4 });
       onChange(p); onPick({ k: 'ch', i: p.chambers.length - 1 });
+      return;
+    }
+    if (tool === 'hall') {
+      onMark();
+      const p = clone(plan);
+      p.halls = [...(p.halls || []), { center: [snap(x), level, snap(z)], size: [14, 9], height: 5, yaw: 0, shape: 'box', columns: 4 }];
+      onChange(p); onPick({ k: 'hall', i: p.halls.length - 1 });
+      return;
+    }
+    if (tool === 'ramp') {
+      onMark();
+      const p = clone(plan);
+      p.ramps = [...(p.ramps || []), { center: [snap(x), level, snap(z)], bottom: below, radius: newR, R: 0, angle: 0, dir: 1 }];
+      onChange(p); onPick({ k: 'ramp', i: p.ramps.length - 1 });
+      return;
+    }
+    if (tool === 'shaft') {
+      onMark();
+      const p = clone(plan);
+      p.shafts = [...(p.shafts || []), { x: snap(x), z: snap(z), top: level, bottom: below, radius: 1.2 }];
+      onChange(p); onPick({ k: 'shaft', i: p.shafts.length - 1 });
       return;
     }
     // tunnel
     onMark();
     const p = clone(plan);
+    const re = rampEnd(x, z, Math.max(0.8, 10 / view.s));
     if (active == null || !p.tunnels[active]) {
+      if (re) {                                                    // a new tunnel from a ramp's end
+        p.tunnels.push({ points: [re], radius: [newR] });
+        const ti = p.tunnels.length - 1;
+        onChange(p); setActive(ti); onPick({ k: 'pt', t: ti, i: 0 });
+        return;
+      }
       if (h && h.k === 'pt') {
         const tt = p.tunnels[h.t];
         if (h.i === tt.points.length - 1) { setActive(h.t); onPick(h); return; }      // continue from its end
         if (h.i === 0) { tt.points.reverse(); tt.radius.reverse(); onChange(p); setActive(h.t); onPick({ k: 'pt', t: h.t, i: tt.points.length - 1 }); return; }
         p.tunnels.push({ points: [clone(tt.points[h.i])], radius: [tt.radius[h.i]] });   // a branch from a middle point
       } else {
-        const y = p.tunnels.length ? 0 : p.entrance.point[1];
+        const y = level;
         p.tunnels.push({ points: [[snap(x), y, snap(z)]], radius: [newR] });
         if (!plan.tunnels.length) p.entrance.point = [snap(x), y, snap(z)];          // the first point is the mouth
       }
@@ -157,13 +224,17 @@ function PlanView({ plan, sel, tool, active, newR, fitKey, onPick, onChange, onM
       return;
     }
     const tt = p.tunnels[active];
-    const last = tt.points[tt.points.length - 1];
+    if (re) {                                                      // ended on a ramp's end
+      tt.points.push(re); tt.radius.push(newR);
+      onChange(p); setActive(null); onPick({ k: 'pt', t: active, i: tt.points.length - 1 });
+      return;
+    }
     if (h && h.k === 'pt' && !(h.t === active && h.i === tt.points.length - 1)) {       // joined onto another point: ends it
       tt.points.push(clone(plan.tunnels[h.t].points[h.i])); tt.radius.push(plan.tunnels[h.t].radius[h.i]);
       onChange(p); setActive(null); onPick({ k: 'pt', t: active, i: tt.points.length - 1 });
       return;
     }
-    tt.points.push([snap(x), last[1], snap(z)]); tt.radius.push(newR);
+    tt.points.push([snap(x), level, snap(z)]); tt.radius.push(newR);
     onChange(p); onPick({ k: 'pt', t: active, i: tt.points.length - 1 });
   };
   const move = (e: React.PointerEvent) => {
@@ -186,6 +257,9 @@ function PlanView({ plan, sel, tool, active, newR, fitKey, onPick, onChange, onM
       p.tunnels.forEach((tt) => tt.points.forEach((q) => { if (dist2(q, old[0], old[2]) < 0.01 && Math.abs(q[1] - old[1]) < 0.01) { q[0] = nx; q[2] = nz; } }));
       if (dist2(p.entrance.point, old[0], old[2]) < 0.01) { p.entrance.point[0] = nx; p.entrance.point[2] = nz; }
     } else if (s.k === 'ch') { p.chambers[s.i].center[0] = nx; p.chambers[s.i].center[2] = nz; }
+    else if (s.k === 'hall') { p.halls![s.i].center[0] = nx; p.halls![s.i].center[2] = nz; }
+    else if (s.k === 'ramp') { p.ramps![s.i].center[0] = nx; p.ramps![s.i].center[2] = nz; }
+    else if (s.k === 'shaft') { p.shafts![s.i].x = nx; p.shafts![s.i].z = nz; }
     else { p.entrance.point[0] = nx; p.entrance.point[2] = nz; }
     onChange(p);
   };
@@ -197,7 +271,8 @@ function PlanView({ plan, sel, tool, active, newR, fitKey, onPick, onChange, onM
   };
 
   // floor heights shown by colour: high = sand, low = deep blue
-  const ys = plan.tunnels.flatMap((tt) => tt.points.map((q) => q[1])).concat(plan.chambers.map((c) => c.center[1]), [plan.entrance.point[1]]);
+  const ys = plan.tunnels.flatMap((tt) => tt.points.map((q) => q[1])).concat(plan.chambers.map((c) => c.center[1]), [plan.entrance.point[1]],
+    (plan.halls || []).map((h) => h.center[1]), (plan.ramps || []).map((r) => r.bottom));
   const ylo = Math.min(...ys), yhi = Math.max(...ys);
   const col = (y: number) => { const k = yhi - ylo > 0.1 ? (y - ylo) / (yhi - ylo) : 1; return `hsl(${210 - 170 * k} 45% ${38 + 18 * k}%)`; };
   const grid = useMemo(() => {
@@ -211,20 +286,26 @@ function PlanView({ plan, sel, tool, active, newR, fitKey, onPick, onChange, onM
   const [fx, fz] = mouthDir(plan);
   const [ex, ez] = toS(plan.entrance.point[0], plan.entrance.point[2]);
   const isSel = (s: Sel) => JSON.stringify(s) === JSON.stringify(sel);
-  const hint = { select: 'web.cave_hint_select', tunnel: 'web.cave_hint_tunnel', chamber: 'web.cave_hint_chamber', entrance: 'web.cave_hint_entrance' }[tool];
+  const hint = 'web.cave_hint_' + tool;
+  const off = (y: number) => (on(y) ? '' : ' cv-off');
 
   return (
     <div className="cv-plan">
       <svg ref={svg} className={'cv-svg tool-' + tool} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => setHover(null)}
         onWheel={wheel} onContextMenu={(e) => e.preventDefault()} onDoubleClick={() => setActive(null)}>
         {grid}
+        {(plan.halls || []).map((h, i) => { const [sx, sy] = toS(h.center[0], h.center[2]); const w = h.size[0] * view.s, d = h.size[1] * view.s; return (
+          <g key={'h' + i} className={'cv-hall' + (isSel({ k: 'hall', i }) ? ' sel' : '') + off(h.center[1])} transform={`translate(${sx} ${sy}) rotate(${h.yaw})`}>
+            {h.shape === 'round' ? <circle r={w / 2} style={{ fill: col(h.center[1]) }} /> : <rect x={-w / 2} y={-d / 2} width={w} height={d} rx={4} style={{ fill: col(h.center[1]) }} />}
+            <text y={4} textAnchor="middle" transform={`rotate(${-h.yaw})`}>▦ {r1(h.center[1])}</text>
+          </g>); })}
         {plan.chambers.map((c, i) => { const [sx, sy] = toS(c.center[0], c.center[2]); return (
-          <g key={'c' + i} className={'cv-ch' + (isSel({ k: 'ch', i }) ? ' sel' : '')}>
+          <g key={'c' + i} className={'cv-ch' + (isSel({ k: 'ch', i }) ? ' sel' : '') + off(c.center[1])}>
             <circle cx={sx} cy={sy} r={c.radius * view.s} style={{ fill: col(c.center[1]) }} />
             <text x={sx} y={sy + 4} textAnchor="middle">{r1(c.center[1])}</text>
           </g>); })}
         {plan.tunnels.map((tt, ti) => (
-          <g key={'t' + ti} className={'cv-tun' + (active === ti ? ' active' : '')}>
+          <g key={'t' + ti} className={'cv-tun' + (active === ti ? ' active' : '') + (tt.points.some((q) => on(q[1])) ? '' : ' cv-off')}>
             {tt.points.slice(1).map((q, i) => { const a = tt.points[i], [x1, y1] = toS(a[0], a[2]), [x2, y2] = toS(q[0], q[2]);
               return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={(tt.radius[i] + tt.radius[i + 1]) * view.s} style={{ stroke: col((a[1] + q[1]) / 2) }} className="cv-body" />; })}
             {tt.points.map((q, i) => { const [sx, sy] = toS(q[0], q[2]); return <circle key={'b' + i} cx={sx} cy={sy} r={tt.radius[i] * view.s} className="cv-body-dot" style={{ fill: col(q[1]) }} />; })}
@@ -233,6 +314,19 @@ function PlanView({ plan, sel, tool, active, newR, fitKey, onPick, onChange, onM
               return <g key={'p' + i} className={'cv-pt' + (s ? ' sel' : '')}><circle cx={sx} cy={sy} r={s ? 6 : 4.5} />
                 {view.s > 6 && <text x={sx + 8} y={sy - 6}>{r1(q[1])}</text>}</g>; })}
           </g>))}
+        {(plan.ramps || []).map((r, i) => { const { pts, R } = rampPoints(r); const [cx, cy] = toS(r.center[0], r.center[2]);
+          const top = toS(pts[0][0], pts[0][2]), bot = toS(pts[pts.length - 1][0], pts[pts.length - 1][2]); return (
+          <g key={'r' + i} className={'cv-ramp' + (isSel({ k: 'ramp', i }) ? ' sel' : '') + (on(r.center[1]) || on(r.bottom) ? '' : ' cv-off')}>
+            <circle cx={cx} cy={cy} r={(R + r.radius) * view.s} className="cv-ramp-disc" />
+            <polyline points={pts.map((q) => toS(q[0], q[2]).join(',')).join(' ')} className="cv-ramp-path" style={{ strokeWidth: Math.max(2, r.radius * 2 * view.s * 0.5) }} />
+            <circle cx={top[0]} cy={top[1]} r={6} className="cv-ramp-end" /><text x={top[0] + 8} y={top[1] - 6}>▲ {r1(r.center[1])}</text>
+            <circle cx={bot[0]} cy={bot[1]} r={6} className="cv-ramp-end" /><text x={bot[0] + 8} y={bot[1] + 14}>▼ {r1(r.bottom)}</text>
+          </g>); })}
+        {(plan.shafts || []).map((h, i) => { const [cx, cy] = toS(h.x, h.z); const rr = h.radius * view.s; return (
+          <g key={'s' + i} className={'cv-shaft' + (isSel({ k: 'shaft', i }) ? ' sel' : '') + (on(h.top) || on(h.bottom) ? '' : ' cv-off')}>
+            <circle cx={cx} cy={cy} r={rr} /><line x1={cx - rr} y1={cy - rr} x2={cx + rr} y2={cy + rr} /><line x1={cx - rr} y1={cy + rr} x2={cx + rr} y2={cy - rr} />
+            <text x={cx + rr + 4} y={cy + 4}>{r1(h.top)} → {r1(h.bottom)}</text>
+          </g>); })}
         {(plan.tunnels.length > 0) && <g className={'cv-en' + (isSel({ k: 'en' }) ? ' sel' : '')}>
           <line x1={ex} y1={ez} x2={ex + fx * 34} y2={ez + fz * 34} markerEnd="url(#cv-arrow)" />
           <circle cx={ex} cy={ez} r={8} />
@@ -266,6 +360,8 @@ export default function CaveScreen() {
   const [, redraw] = useState(0);
   const hist = useRef(new Snapshots<Plan>()).current;
   const [rand, setRand] = useLocalStorage<Rand | null>({ key: 'sf3d.cave.random', defaultValue: null });
+  const [city, setCity] = useLocalStorage<City | null>({ key: 'sf3d.cave.city', defaultValue: null });
+  const [lvIdx, setLvIdx] = useState(0);
 
   useEffect(() => { get<Opts>('/api/caves/options').then((x) => { setO(x); setShown((s) => s ? x.caves.find((c) => c.name === s.name) || s : x.caves[0] || null); }); }, [finished]);
   useEffect(() => onTaskFinished((tk) => {
@@ -289,6 +385,9 @@ export default function CaveScreen() {
     if (!sel) return;
     change((p) => {
       if (sel.k === 'ch') p.chambers.splice(sel.i, 1);
+      else if (sel.k === 'hall') p.halls!.splice(sel.i, 1);
+      else if (sel.k === 'ramp') p.ramps!.splice(sel.i, 1);
+      else if (sel.k === 'shaft') p.shafts!.splice(sel.i, 1);
       else if (sel.k === 'pt') {
         const tt = p.tunnels[sel.t]; tt.points.splice(sel.i, 1); tt.radius.splice(sel.i, 1);
         if (tt.points.length < 2) p.tunnels.splice(sel.t, 1);
@@ -305,7 +404,14 @@ export default function CaveScreen() {
     window.addEventListener('keydown', kd); return () => window.removeEventListener('keydown', kd);
   });
 
-  const load = (p: Plan) => { mark(); setPlan({ ...EMPTY, ...clone(p), dress: { ...DRESS, ...(p.dress || {}) } }); setSel(null); setActive(null); setView('plan'); setFitKey((k) => k + 1); };
+  const load = (p: Plan) => { mark(); setPlan({ ...EMPTY, ...clone(p), dress: { ...DRESS, ...(p.dress || {}) } }); setSel(null); setActive(null); setView('plan'); setFitKey((k) => k + 1); setLvIdx(0); };
+  const rollCity = async (c: City) => {
+    setCity(c);
+    try {
+      const x = await post<{ plan: Plan }>('/api/caves/random_city', c);
+      load({ ...x.plan, ground: plan.ground, dress: plan.dress, material: plan.material, roughness: plan.roughness });
+    } catch (e) { notifications.show({ color: 'rust', message: String(e) }); }
+  };
   // a plan made by chance from a few settings: into the editor (one undo step), to adjust or build as it is
   const roll = async (r: Rand) => {
     setRand(r);
@@ -320,7 +426,23 @@ export default function CaveScreen() {
   };
   if (!o) return null;
   const st = stats(plan);
-  const pics = shown ? [...(shown.preview ? [shown.preview] : []), ...shown.shots] : [];
+  const pics = shown ? [...(shown.preview ? [shown.preview] : []), ...(shown.preview_side ? [shown.preview_side] : []), ...shown.shots] : [];
+  const levels = levelsOf(plan);
+  const li = Math.min(lvIdx, levels.length - 1);
+  const level = levels[li].y;
+  const below = li + 1 < levels.length ? levels[li + 1].y : level - 10;
+  const gaps = levels.slice(1).map((x, i) => levels[i].y - x.y);
+  const band = levels.length > 1 ? Math.max(1.5, Math.min(...gaps) / 2 - 0.01) : 1e9;
+  const setLevels = (lv: Level[]) => setPlan({ ...plan, levels: [...lv].sort((a, b) => b.y - a.y) });
+  const selHall = sel?.k === 'hall' ? (plan.halls || [])[sel.i] : null;
+  const selRamp = sel?.k === 'ramp' ? (plan.ramps || [])[sel.i] : null;
+  const selShaft = sel?.k === 'shaft' ? (plan.shafts || [])[sel.i] : null;
+  const C: City = { ...o.city, ...(city || {}) };
+  const cnum = (k: keyof City, label: string, min: number, max: number, step: number, fmt = (v: number) => String(v)) => (<>
+    <Text size="xs">{label}: {fmt(C[k] as number)}</Text>
+    <Slider min={min} max={max} step={step} value={C[k] as number} label={fmt} onChange={(v) => setCity({ ...C, [k]: v })} />
+  </>);
+  const lvOpts = levels.map((x) => ({ value: String(x.y), label: t('web.cave_level_name', x.name || '', r1(x.y)) }));
   const selPt = sel?.k === 'pt' ? plan.tunnels[sel.t]?.points[sel.i] : null;
   const selCh = sel?.k === 'ch' ? plan.chambers[sel.i] : null;
   const mats = o.materials.map((m) => ({ value: m, label: o.rocky.includes(m) ? '⛰ ' + m : m }));
@@ -337,7 +459,7 @@ export default function CaveScreen() {
         <SegmentedControl className="cv-viewswitch" size="xs" value={view} onChange={(v) => setView(v as 'plan' | '3d')}
           data={[{ value: 'plan', label: t('web.cave_view_plan') }, { value: '3d', label: t('web.cave_view_3d') + (shown ? ' · ' + shown.name : '') }]} />
         {view === 'plan'
-          ? <PlanView plan={plan} sel={sel} tool={tool} active={active} newR={newR} fitKey={fitKey} onPick={setSel} onMark={mark}
+          ? <PlanView plan={plan} sel={sel} tool={tool} active={active} newR={newR} fitKey={fitKey} level={level} below={below} band={band} onPick={setSel} onMark={mark}
               onChange={setPlan} setActive={setActive} />
           : <Viewer3D url={shown?.glb ? fileUrl(shown.glb, shown.when) : null} empty={plain(t('web.about_caves'))} person />}
         {view === '3d' && pics.length > 0 && <Group className="stage-strip one-row" gap={6} wrap="nowrap">{pics.map((x) => <div key={x} className="thumb">
@@ -373,10 +495,46 @@ export default function CaveScreen() {
             <Text size="xs" c="dimmed">{t('web.cave_rand_note')}</Text>
           </Stack>
         </details>
+        <details className="cv-rand" open={!!city}>
+          <summary>{t('web.cave_city')}</summary>
+          <Stack gap={6} mt={6}>
+            <SegmentedControl fullWidth size="xs" value={C.kind} onChange={(v) => setCity({ ...C, kind: v })}
+              data={[{ value: 'slope', label: t('web.cave_kind_slope') }, { value: 'sinkhole', label: t('web.cave_kind_sinkhole') }]} />
+            {cnum('levels', t('web.cave_city_levels'), 1, 6, 1)}
+            {cnum('spacing', t('web.cave_city_spacing'), 7, 20, 0.5)}
+            {cnum('halls', t('web.cave_city_halls'), 1, 8, 1)}
+            {cnum('hall_size', t('web.cave_city_hsize'), 6, 40, 1)}
+            {cnum('street', t('web.cave_city_street'), 1.2, 3, 0.1, (v) => v.toFixed(1))}
+            {cnum('columns', t('web.cave_city_cols'), 0, 8, 0.5)}
+            {cnum('twist', t('web.cave_rand_twist'), 0, 1, 0.05, (v) => v.toFixed(2))}
+            <NumberInput size="xs" label={t('web.cave_seed')} value={C.seed} min={0} onChange={(v) => setCity({ ...C, seed: Number(v) || 0 })} />
+            <Group gap={6} grow>
+              <Button size="xs" onClick={() => rollCity(C)}>{t('web.cave_rand_make')}</Button>
+              <Button size="xs" variant="default" onClick={() => rollCity({ ...C, seed: C.seed + 1 })}>{t('web.cave_rand_next')}</Button>
+            </Group>
+            <Text size="xs" c="dimmed">{t('web.cave_city_note')}</Text>
+          </Stack>
+        </details>
         <TextInput label={t('web.cave_name')} value={plan.name} onChange={(e) => setPlan({ ...plan, name: e.currentTarget.value.replace(/[^\w-]/g, '_') })} />
-        <SegmentedControl fullWidth size="xs" value={tool} onChange={(v) => { setTool(v as Tool); setActive(null); setView('plan'); }}
-          data={(['select', 'tunnel', 'chamber', 'entrance'] as Tool[]).map((k) => ({ value: k, label: t('web.cave_tool_' + k) }))} />
-        {tool === 'tunnel' && <>
+        <div className="cv-levels">
+          <Text size="xs" fw={600}>{t('web.cave_levels')}</Text>
+          <Group gap={4}>
+            {levels.map((x, i) => <Button key={i} size="compact-xs" variant={i === li ? 'filled' : 'default'} onClick={() => { setLvIdx(i); setActive(null); }}>{x.name || i} · {r1(x.y)}</Button>)}
+            <Tooltip label={t('web.cave_level_add')}><Button size="compact-xs" variant="subtle"
+              onClick={() => { const y = levels[levels.length - 1].y - 10; setLevels([...levels, { name: String(levels.length), y }]); setLvIdx(levels.length); }}>＋</Button></Tooltip>
+          </Group>
+          <Group gap={6} wrap="nowrap" align="flex-end">
+            <NumberInput size="xs" style={{ flex: 1 }} label={t('web.cave_level_y')} value={level} step={0.5} decimalScale={2}
+              onChange={(v) => { const ny = Number(v); if (Number.isNaN(ny)) return; const lv = clone(levels); lv[li].y = ny; setPlan({ ...plan, levels: lv }); }} />
+            {levels.length > 1 && <Tooltip label={t('web.cave_level_del')}><ActionIcon size="md" variant="subtle" color="rust"
+              onClick={() => { setLevels(levels.filter((_, i) => i !== li)); setLvIdx(0); }}><IconTrash size={14} /></ActionIcon></Tooltip>}
+          </Group>
+        </div>
+        <SegmentedControl fullWidth size="xs" value={tool} onChange={(v) => { setTool(v as Tool); setActive(null); setView('plan'); }} className="cv-tools"
+          data={TOOLS.slice(0, 4).map((k) => ({ value: k, label: t('web.cave_tool_' + k) }))} />
+        <SegmentedControl fullWidth size="xs" value={TOOLS.slice(4).includes(tool) ? tool : ''} onChange={(v) => { setTool(v as Tool); setActive(null); setView('plan'); }}
+          data={TOOLS.slice(4).map((k) => ({ value: k, label: t('web.cave_tool_' + k) }))} />
+        {(tool === 'tunnel' || tool === 'ramp') && <>
           <Text size="xs">{t('web.cave_new_radius')}: {newR.toFixed(1)}</Text>
           <Slider min={0.9} max={3.5} step={0.1} value={newR} onChange={setNewR} label={(v) => v.toFixed(1)} />
           {active != null && <Button size="compact-xs" variant="default" onClick={() => setActive(null)}>{t('web.cave_finish')}</Button>}
@@ -419,10 +577,63 @@ export default function CaveScreen() {
             {plan.entrance.facing != null && <NumberInput size="xs" label={t('web.cave_facing')} value={plan.entrance.facing} step={5}
               onChange={(v) => change((p) => { p.entrance.facing = Number(v) || 0; })} />}
           </Stack>}
+          {selHall && sel?.k === 'hall' && <Stack gap={6}>
+            <Group justify="space-between"><Text size="sm" fw={600}>{t('web.cave_hall', sel.i + 1)}</Text>
+              <ActionIcon size="sm" variant="subtle" color="rust" onClick={remove}><IconTrash size={14} /></ActionIcon></Group>
+            <SegmentedControl size="xs" value={selHall.shape} onChange={(v) => change((p) => { p.halls![sel.i].shape = v as 'box' | 'round'; })}
+              data={[{ value: 'box', label: t('web.cave_hall_box') }, { value: 'round', label: t('web.cave_hall_round') }]} />
+            <Group grow>
+              <NumberInput size="xs" label={t(selHall.shape === 'round' ? 'web.cave_hall_diam' : 'web.cave_hall_w')} value={selHall.size[0]} min={3} step={0.5} onChange={(v) => change((p) => { p.halls![sel.i].size[0] = Number(v) || 3; })} />
+              {selHall.shape !== 'round' && <NumberInput size="xs" label={t('web.cave_hall_d')} value={selHall.size[1]} min={3} step={0.5} onChange={(v) => change((p) => { p.halls![sel.i].size[1] = Number(v) || 3; })} />}
+            </Group>
+            <Group grow>
+              <NumberInput size="xs" label={t('web.cave_hall_h')} value={selHall.height} min={2.6} step={0.5} onChange={(v) => change((p) => { p.halls![sel.i].height = Number(v) || 2.6; })} />
+              <NumberInput size="xs" label={t('web.cave_hall_yaw')} value={selHall.yaw} step={15} onChange={(v) => change((p) => { p.halls![sel.i].yaw = Number(v) || 0; })} />
+            </Group>
+            <Group grow>
+              <NumberInput size="xs" label={t('web.cave_hall_cols')} value={selHall.columns} min={0} step={0.5} onChange={(v) => change((p) => { p.halls![sel.i].columns = Number(v) || 0; })} />
+              <Select size="xs" label={t('web.cave_floor_y')} value={String(selHall.center[1])} data={lvOpts.some((x) => x.value === String(selHall.center[1])) ? lvOpts : [...lvOpts, { value: String(selHall.center[1]), label: String(selHall.center[1]) }]}
+                onChange={(v) => v && change((p) => { p.halls![sel.i].center[1] = Number(v); })} />
+            </Group>
+          </Stack>}
+          {selRamp && sel?.k === 'ramp' && <Stack gap={6}>
+            <Group justify="space-between"><Text size="sm" fw={600}>{t('web.cave_ramp', sel.i + 1)}</Text>
+              <ActionIcon size="sm" variant="subtle" color="rust" onClick={remove}><IconTrash size={14} /></ActionIcon></Group>
+            <Group grow>
+              <Select size="xs" label={t('web.cave_ramp_top')} value={String(selRamp.center[1])} data={lvOpts.some((x) => x.value === String(selRamp.center[1])) ? lvOpts : [...lvOpts, { value: String(selRamp.center[1]), label: String(selRamp.center[1]) }]}
+                onChange={(v) => v && change((p) => { p.ramps![sel.i].center[1] = Number(v); })} />
+              <Select size="xs" label={t('web.cave_ramp_bottom')} value={String(selRamp.bottom)} data={lvOpts.some((x) => x.value === String(selRamp.bottom)) ? lvOpts : [...lvOpts, { value: String(selRamp.bottom), label: String(selRamp.bottom) }]}
+                onChange={(v) => v && change((p) => { p.ramps![sel.i].bottom = Number(v); })} />
+            </Group>
+            <Group grow>
+              <NumberInput size="xs" label={t('web.cave_radius')} value={selRamp.radius} min={1} max={3} step={0.1} onChange={(v) => change((p) => { p.ramps![sel.i].radius = Number(v) || 1.6; })} />
+              <Tooltip label={t('web.cave_ramp_R_tip')} multiline w={240}><NumberInput size="xs" label={t('web.cave_ramp_R')} value={selRamp.R} min={0} step={0.5} onChange={(v) => change((p) => { p.ramps![sel.i].R = Number(v) || 0; })} /></Tooltip>
+            </Group>
+            <Group grow>
+              <NumberInput size="xs" label={t('web.cave_ramp_angle')} value={selRamp.angle} step={15} onChange={(v) => change((p) => { p.ramps![sel.i].angle = Number(v) || 0; })} />
+              <Select size="xs" label={t('web.cave_ramp_dir')} value={String(selRamp.dir)} data={[{ value: '1', label: '↻' }, { value: '-1', label: '↺' }]}
+                onChange={(v) => v && change((p) => { p.ramps![sel.i].dir = Number(v); })} />
+            </Group>
+            <Text size="xs" c="dimmed">{t('web.cave_ramp_note')}</Text>
+          </Stack>}
+          {selShaft && sel?.k === 'shaft' && <Stack gap={6}>
+            <Group justify="space-between"><Text size="sm" fw={600}>{t('web.cave_shaft', sel.i + 1)}</Text>
+              <ActionIcon size="sm" variant="subtle" color="rust" onClick={remove}><IconTrash size={14} /></ActionIcon></Group>
+            <Group grow>
+              <Select size="xs" label={t('web.cave_ramp_top')} value={String(selShaft.top)} data={lvOpts.some((x) => x.value === String(selShaft.top)) ? lvOpts : [...lvOpts, { value: String(selShaft.top), label: String(selShaft.top) }]}
+                onChange={(v) => v && change((p) => { p.shafts![sel.i].top = Number(v); })} />
+              <Select size="xs" label={t('web.cave_ramp_bottom')} value={String(selShaft.bottom)} data={lvOpts.some((x) => x.value === String(selShaft.bottom)) ? lvOpts : [...lvOpts, { value: String(selShaft.bottom), label: String(selShaft.bottom) }]}
+                onChange={(v) => v && change((p) => { p.shafts![sel.i].bottom = Number(v); })} />
+            </Group>
+            <NumberInput size="xs" label={t('web.cave_shaft_r')} value={selShaft.radius} min={0.6} step={0.1} onChange={(v) => change((p) => { p.shafts![sel.i].radius = Number(v) || 1.2; })} />
+            <Text size="xs" c="dimmed">{t('web.cave_shaft_note')}</Text>
+          </Stack>}
           {!sel && tool !== 'entrance' && <Text size="xs" c="dimmed">{t('web.cave_nothing')}</Text>}
         </div>
 
         <Text size="xs" c="dimmed">{t('web.cave_stats', plan.tunnels.length, st.pts, plan.chambers.length, st.len)}</Text>
+        {(levels.length > 1 || (plan.halls || []).length + (plan.ramps || []).length + (plan.shafts || []).length > 0) &&
+          <Text size="xs" c="dimmed">{t('web.cave_stats2', levels.length, (plan.halls || []).length, (plan.ramps || []).length, (plan.shafts || []).length)}</Text>}
         {st.steep > 40 && <Badge color="yellow" variant="light">{t('web.cave_steep', st.steep)}</Badge>}
         {plan.tunnels.length > 0 && !st.onEnd && <Badge color="yellow" variant="light" style={{ whiteSpace: 'normal', height: 'auto' }}>{t('web.cave_no_entrance')}</Badge>}
 

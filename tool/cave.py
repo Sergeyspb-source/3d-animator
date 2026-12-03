@@ -203,7 +203,7 @@ def normalize(plan):
     p.setdefault("name", "cave")
     p["name"] = "".join(c if c.isalnum() or c in "_-" else "_" for c in str(p["name"]))[:48] or "cave"
     for k, v in (("seed", 1), ("roughness", 0.5), ("size", 1.0), ("detail", 0.25), ("material", "home_rock"),
-                 ("skirt", 1.3), ("chunk", 16.0), ("scatter", 1.0), ("tris", 60000), ("ground", "mesh"), ("cell", 2.5)):
+                 ("skirt", 1.3), ("chunk", 16.0), ("scatter", 1.0), ("tris", 0), ("ground", "mesh"), ("cell", 2.5)):
         p.setdefault(k, v)
     p["detail"] = float(min(max(p["detail"], 0.15), 0.6))
     # dressing: glowing moss / mushrooms / bones, 0 (none) .. 2 (dense), their glow colours, a lair in the biggest chamber
@@ -220,6 +220,22 @@ def normalize(plan):
     p["tunnels"] = tunnels
     p["chambers"] = [{"center": list(map(float, c["center"])), "radius": max(1.5, float(c.get("radius", 4))),
                       "height": max(2.2, float(c.get("height", 3.5)))} for c in p.get("chambers") or []]
+    # floors of an underground town: carved halls, spiral ramps and shafts between the levels
+    p["halls"] = [{"center": list(map(float, h["center"])), "size": [max(3.0, float(x)) for x in (h.get("size") or [12, 8])][:2],
+                   "height": max(2.6, float(h.get("height", 5))), "yaw": float(h.get("yaw", 0)),
+                   "shape": "round" if h.get("shape") == "round" else "box", "columns": max(0.0, float(h.get("columns", 4))),
+                   "col_r": float(h.get("col_r", 0.45))} for h in p.get("halls") or []]
+    for h in p["halls"]:
+        if h["shape"] == "round":
+            h["size"] = [h["size"][0], h["size"][0]]
+    p["ramps"] = [{"center": list(map(float, r["center"])), "bottom": float(r["bottom"]), "radius": max(1.0, float(r.get("radius", 1.6))),
+                   "R": float(r.get("R", 0) or 0), "angle": float(r.get("angle", 0)), "dir": -1 if r.get("dir", 1) < 0 else 1}
+                  for r in p.get("ramps") or [] if float(r["center"][1]) - float(r["bottom"]) > 0.5]
+    p["shafts"] = [{"x": float(h["x"]), "z": float(h["z"]), "top": float(h["top"]), "bottom": float(h["bottom"]),
+                    "radius": max(0.6, float(h.get("radius", 1.2)))} for h in p.get("shafts") or [] if float(h["top"]) > float(h["bottom"])]
+    lv = p.get("levels") or []
+    p["levels"] = sorted([{"name": str(x.get("name", "")), "y": float(x["y"])} for x in lv], key=lambda x: -x["y"]) or \
+        [{"name": "0", "y": float((p.get("entrance") or {}).get("point", [0, 0, 0])[1])}]
     if not tunnels:
         raise ValueError(_t("web.cave_no_tunnel"))
     e = p.get("entrance") or {}
@@ -238,6 +254,20 @@ def normalize(plan):
             c["center"] = list(o + (np.array(c["center"]) - o) * s)
             c["radius"] *= s
             c["height"] *= s
+        for h in p["halls"]:
+            h["center"] = list(o + (np.array(h["center"]) - o) * s)
+            h["size"] = [x * s for x in h["size"]]
+            h["height"] *= s
+        for r in p["ramps"]:
+            r["center"] = list(o + (np.array(r["center"]) - o) * s)
+            r["bottom"] = o[1] + (r["bottom"] - o[1]) * s
+            r["radius"] *= s
+        for h in p["shafts"]:
+            h["x"], h["z"] = o[0] + (h["x"] - o[0]) * s, o[2] + (h["z"] - o[2]) * s
+            h["top"], h["bottom"] = o[1] + (h["top"] - o[1]) * s, o[1] + (h["bottom"] - o[1]) * s
+        for x in p["levels"]:
+            x["y"] = o[1] + (x["y"] - o[1]) * s
+        p["size"] = 1.0                   # (scaled once: a plan read back from its sidecar is not scaled again)
     return p
 
 
@@ -268,18 +298,29 @@ def _entrance(p):
 
 
 # ------------------------------------------------------------------ field
-def _noise(shape, vox, seed, cells=((7.0, 0.55), (3.2, 0.3), (1.4, 0.15), (0.6, 0.07))):
-    """fBm value noise on the grid, about -1..1: random lattices of a few cell sizes, cubic-upsampled"""
-    from scipy import ndimage
-    rng = np.random.default_rng(seed)
-    out = np.zeros(shape, np.float32)
-    for cell, w in cells:
-        k = max(cell / vox, 1.0)
-        small = tuple(int(math.ceil(n / k)) + 3 for n in shape)
-        lat = rng.uniform(-1, 1, small).astype(np.float32)
-        up = ndimage.zoom(lat, k, order=3, mode="nearest", prefilter=False)
-        out += w * up[:shape[0], :shape[1], :shape[2]]
-    return out / sum(w for _, w in ((c, w) for c, w in cells)) * 1.6
+def _hash(ix, iy, iz, seed):
+    h = (ix * 374761393 + iy * 668265263 + iz * 1274126177 + seed * 2147483647) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1103515245) & 0xFFFFFFFF
+    return ((h ^ (h >> 16)) & 0xFFFF).astype(np.float32) / 32767.5 - 1.0
+
+
+def wnoise(P, seed, cells=((7.0, 0.55), (3.2, 0.3), (1.4, 0.15), (0.6, 0.07))):
+    """fBm value noise at world points (N, 3), about -1..1: the same value at the same place whatever grid or piece
+    asks for it (a big plan is meshed in pieces that must meet)"""
+    out = np.zeros(len(P), np.float32)
+    for k, (cell, w) in enumerate(cells):
+        X = P / cell
+        i = np.floor(X).astype(np.int64)
+        f = (X - i).astype(np.float32)
+        u = f * f * (3 - 2 * f)
+        acc = np.zeros(len(P), np.float32)
+        for dx in (0, 1):
+            for dy in (0, 1):
+                for dz in (0, 1):
+                    wgt = (u[:, 0] if dx else 1 - u[:, 0]) * (u[:, 1] if dy else 1 - u[:, 1]) * (u[:, 2] if dz else 1 - u[:, 2])
+                    acc += wgt * _hash(i[:, 0] + dx, i[:, 1] + dy, i[:, 2] + dz, seed + 101 * k)
+        out += w * acc
+    return out / sum(w for _, w in cells) * 2.0
 
 
 def _smin(a, b, k):
@@ -294,65 +335,235 @@ def _seg(P, a, b):
     return d, t
 
 
+def ramp_points(r):
+    """a spiral ramp as a tunnel: floor points every 30° from the top (r["center"] = [x, top floor, z]) down to
+    r["bottom"]; the helix radius is grown until the turn above leaves rock over the passage (pitch >= its height +
+    0.9 m) at a 22° floor. Returns (points, radius per point, helix radius)."""
+    cx, top, cz = map(float, r["center"])
+    bottom = float(r["bottom"])
+    pr = float(r.get("radius", 1.6))
+    pitch_need = 1.55 * pr + 0.9
+    R = max(float(r.get("R", 0) or 0), pr + 1.3, pitch_need / (math.tau * math.tan(math.radians(22))))
+    pitch = math.tau * R * math.tan(math.radians(22))
+    drop = max(top - bottom, 0.5)
+    th_max = math.tau * drop / pitch
+    n = max(3, int(math.ceil(th_max / math.radians(30))) + 1)
+    a0 = math.radians(float(r.get("angle", 0)))
+    sgn = -1.0 if r.get("dir", 1) < 0 else 1.0
+    pts = []
+    for i in range(n):
+        th = th_max * i / (n - 1)
+        a = a0 + sgn * th
+        pts.append([cx + R * math.cos(a), top - drop * i / (n - 1), cz + R * math.sin(a)])
+    return pts, [pr] * n, R
+
+
+def routes(p):
+    """every passage a body walks: the tunnels and the ramps unrolled into tunnels"""
+    out = [{"points": t["points"], "radius": t["radius"]} for t in p["tunnels"]]
+    for r in p.get("ramps") or []:
+        pts, rad, _ = ramp_points(r)
+        out.append({"points": pts, "radius": rad, "ramp": True})
+    return out
+
+
+def _hall_frame(h):
+    a = math.radians(float(h.get("yaw", 0)))
+    return np.array(h["center"], float), math.cos(a), math.sin(a)
+
+
+def hall_columns(h, p):
+    """column centres of a carved hall (world x, z): a colonnade along the long walls (box) or a ring (round), none
+    within reach of a passage's axis (a way in stays open)"""
+    sp = float(h.get("columns", 0) or 0)
+    if sp <= 0:
+        return []
+    C, ca, sa = _hall_frame(h)
+    out = []
+    if h.get("shape") == "round":
+        R = float(h["size"][0]) / 2
+        rr = R * 0.72
+        n = max(4, int(math.tau * rr / sp))
+        loc = [(rr * math.cos(k * math.tau / n), rr * math.sin(k * math.tau / n)) for k in range(n)]
+    else:
+        w, d = float(h["size"][0]), float(h["size"][1])
+        long_x = w >= d
+        L, S = (w, d) if long_x else (d, w)
+        off = S / 2 - min(2.5, S / 4)
+        n = max(1, int((L - 2 * min(2.5, S / 4)) / sp) + 1)
+        xs = [(-(n - 1) / 2 + k) * sp for k in range(n)]
+        loc = [((x, sgn * off) if long_x else (sgn * off, x)) for x in xs for sgn in (-1, 1)]
+    for lx, lz in loc:
+        wx, wz = C[0] + lx * ca - lz * sa, C[2] + lx * sa + lz * ca
+        ok = True
+        for t in routes(p):
+            for q0, q1, r0 in zip(t["points"], t["points"][1:], t["radius"]):
+                a2, b2 = np.array([q0[0], q0[2]]), np.array([q1[0], q1[2]])
+                if abs(q0[1] - C[1]) > 3 and abs(q1[1] - C[1]) > 3:
+                    continue
+                dd, _ = _seg(np.array([[wx, wz]]), a2, b2)
+                if dd[0] < r0 + 1.0:
+                    ok = False
+        if ok:
+            out.append((wx, wz))
+    return out
+
+
 def primitives(p):
-    """capsule segments (a, b, ra, rb, floor_a, floor_b) and blobs (centre, semi-axes, floor) of the plan, incl. the
-    piece added past the mouth so the void pierces the ground plane"""
-    segs, blobs = [], []
-    for t in p["tunnels"]:
+    """everything the void is made of, each with its box (lo, hi) for picking the pieces it touches:
+    capsule segments, chamber blobs, carved halls (+ their columns), shafts; the piece past the mouth included"""
+    prims = []
+    for t in routes(p):
         pts, rs = t["points"], t["radius"]
         for i in range(len(pts) - 1):
             a, b = np.array(pts[i]), np.array(pts[i + 1])
-            segs.append((a + UP * 0.55 * rs[i], b + UP * 0.55 * rs[i + 1], rs[i], rs[i + 1], a[1], b[1]))
+            A, B = a + UP * 0.55 * rs[i], b + UP * 0.55 * rs[i + 1]
+            r = max(rs[i], rs[i + 1]) * 1.4 + 0.6
+            prims.append(("seg", (A, B, rs[i], rs[i + 1], a[1], b[1]), np.minimum(A, B) - r, np.maximum(A, B) + r))
     E, out, n, fh, r = _entrance(p)
     ext = E + out * (3.0 * r + 1.0)
-    segs.append((E + UP * 0.55 * r, ext + UP * 0.55 * r, r * 1.05, r * 1.15, E[1], ext[1]))
+    A, B = E + UP * 0.55 * r, ext + UP * 0.55 * r
+    prims.append(("seg", (A, B, r * 1.05, r * 1.15, E[1], ext[1]), np.minimum(A, B) - 2.5 * r, np.maximum(A, B) + 2.5 * r))
     rng = np.random.default_rng(p["seed"] + 11)
     for c in p["chambers"]:
         C = np.array(c["center"])
         R, H = c["radius"], c["height"]
-        blobs.append((C + UP * 0.4 * H, np.array([R, 0.62 * H, R]), C[1]))
+        parts = [(C + UP * 0.4 * H, np.array([R, 0.62 * H, R]), C[1])]
         for k in range(3):        # lumps: a chamber is never one smooth egg
-            a = rng.uniform(0, math.tau)
-            off = np.array([math.cos(a), 0, math.sin(a)]) * R * rng.uniform(0.45, 0.7)
-            s = R * rng.uniform(0.4, 0.6)
-            blobs.append((C + off + UP * 0.4 * H, np.array([s, 0.5 * H * rng.uniform(0.8, 1.05), s * rng.uniform(0.8, 1.2)]),
+            a_ = rng.uniform(0, math.tau)
+            off = np.array([math.cos(a_), 0, math.sin(a_)]) * R * rng.uniform(0.45, 0.7)
+            sz = R * rng.uniform(0.4, 0.6)
+            parts.append((C + off + UP * 0.4 * H, np.array([sz, 0.5 * H * rng.uniform(0.8, 1.05), sz * rng.uniform(0.8, 1.2)]),
                           C[1] + rng.uniform(-0.15, 0.1)))
-    return segs, blobs
+        for cc, sz, fl in parts:
+            prims.append(("blob", (cc, sz, fl), cc - sz * 1.4 - 1, cc + sz * 1.4 + 1))
+    for h in p.get("halls") or []:
+        C, ca, sa = _hall_frame(h)
+        ext_ = float(max(h["size"])) * 0.75 + 2
+        hh = float(h["height"])
+        prims.append(("hall", h, C - np.array([ext_, 1.5, ext_]), C + np.array([ext_, hh + 1.5, ext_])))
+    for sh in p.get("shafts") or []:
+        x, z = float(sh["x"]), float(sh["z"])
+        rr = float(sh.get("radius", 1.2))
+        prims.append(("shaft", sh, np.array([x - rr - 1, float(sh["bottom"]) - 1, z - rr - 1]),
+                      np.array([x + rr + 1, float(sh["top"]) + 2.5, z + rr + 1])))
+    for h in p.get("halls") or []:
+        cols = hall_columns(h, p)
+        if cols:
+            C = np.array(h["center"], float)
+            ext_ = float(max(h["size"])) * 0.75 + 2
+            prims.append(("cols", (h, cols), C - np.array([ext_, 1.0, ext_]), C + np.array([ext_, float(h["height"]) + 1, ext_])))
+    return prims
 
 
-def field(p):
-    """the void's signed distance on a grid (negative inside the cave): (values, origin, voxel)"""
-    vox = p["detail"]
-    segs, blobs = primitives(p)
-    lo = np.min([np.minimum(a, b) - max(ra, rb) for a, b, ra, rb, *_ in segs] +
-                [c - s for c, s, _ in blobs], axis=0) - 2.0
-    hi = np.max([np.maximum(a, b) + max(ra, rb) for a, b, ra, rb, *_ in segs] +
-                [c + s for c, s, _ in blobs], axis=0) + 2.0
-    shape = tuple(int(math.ceil(x)) + 1 for x in (hi - lo) / vox)
-    if np.prod(shape) > 60e6:
-        raise ValueError(_t("web.cave_too_big", vox))
-    g = [lo[i] + np.arange(shape[i], dtype=np.float32) * vox for i in range(3)]
-    P = np.stack(np.meshgrid(*g, indexing="ij"), -1).astype(np.float32)
-    Y = P[..., 1]
+def eval_void(p, P, prims):
+    """the void's signed distance at world points P (N, 3), negative inside: tunnels and chambers smoothly joined,
+    floors flat, walls roughened by world noise and rock beds; halls with straight walls and a flat ceiling; columns
+    left standing; shafts cut down through the floors"""
+    P = P.astype(np.float32)
+    lo, hi = P.min(0), P.max(0)
+    use = [q for q in prims if np.all(q[2] <= hi) and np.all(q[3] >= lo)]
+    void = np.full(len(P), 1e3, np.float32)
+    if not use:
+        return void
+    Y = P[:, 1]
     rough = float(p["roughness"])
-    nz = _noise(shape, vox, p["seed"])
-    nf = _noise(shape, vox, p["seed"] + 5, cells=((2.0, 0.6), (0.7, 0.4)))
-    # ledges: rock beds a few decimetres thick, bent by the noise (a cave wall breaks along its layers)
+    nz = wnoise(P, int(p["seed"]))
+    nf = wnoise(P, int(p["seed"]) + 5, cells=((2.0, 0.6), (0.7, 0.4)))
     ledges = np.abs(np.sin((Y + 0.6 * nz) * (math.tau / 0.9))) * 2 - 1
-    void = np.full(shape, 1e3, np.float32)
-    k = 1.2
-    for a, b, ra, rb, fa, fb in segs:
-        d, t = _seg(P, a.astype(np.float32), b.astype(np.float32))
-        r = ra + (rb - ra) * t
-        cap = d - r * (1 + 0.3 * rough * nz) - 0.22 * rough * nf - 0.12 * rough * ledges
-        flo = (fa + (fb - fa) * t) + 0.06 * rough * nf - Y            # < 0 above the floor
-        void = _smin(void, np.maximum(cap, flo), k)
-    for c, s, fl in blobs:
-        q = (P - c) / s
-        e = (np.linalg.norm(q, axis=-1) - 1) * s.min()
-        e = e - s.min() * 0.22 * rough * nz - 0.22 * rough * nf - 0.12 * rough * ledges
-        void = _smin(void, np.maximum(e, fl + 0.06 * rough * nf - Y), 1.8)
-    return void, lo, vox
+    for kind, d, *_ in use:
+        if kind == "cols":
+            continue
+        if kind == "seg":
+            a, b, ra, rb, fa, fb = d
+            dist, t = _seg(P, a.astype(np.float32), b.astype(np.float32))
+            r = ra + (rb - ra) * t
+            cap = dist - r * (1 + 0.3 * rough * nz) - 0.22 * rough * nf - 0.12 * rough * ledges
+            flo = (fa + (fb - fa) * t) + 0.06 * rough * nf - Y
+            void = _smin(void, np.maximum(cap, flo), 1.2)
+        elif kind == "blob":
+            c, sz, fl = d
+            q = (P - c) / sz
+            e = (np.linalg.norm(q, axis=-1) - 1) * sz.min()
+            e = e - sz.min() * 0.22 * rough * nz - 0.22 * rough * nf - 0.12 * rough * ledges
+            void = _smin(void, np.maximum(e, fl + 0.06 * rough * nf - Y), 1.8)
+        elif kind == "hall":
+            h = d
+            C, ca, sa = _hall_frame(h)
+            dx, dz = P[:, 0] - C[0], P[:, 2] - C[2]
+            lx, lz = dx * ca + dz * sa, -dx * sa + dz * ca
+            H = float(h["height"])
+            qy = np.abs(Y - (C[1] + H / 2 - 0.25)) - (H / 2 + 0.25)
+            if h.get("shape") == "round":
+                qx = np.hypot(lx, lz) - float(h["size"][0]) / 2
+                q = np.stack([qx, qy], 1)
+            else:
+                q = np.stack([np.abs(lx) - float(h["size"][0]) / 2, qy, np.abs(lz) - float(h["size"][1]) / 2], 1)
+            rr = 0.5
+            q = q + rr
+            e = np.linalg.norm(np.maximum(q, 0), axis=1) + np.minimum(q.max(1), 0) - rr
+            e = e - 0.05 * rough * nf - 0.03 * rough * ledges          # carved: straight, only worn a little
+            void = _smin(void, np.maximum(e, C[1] + 0.03 * rough * nf - Y), 0.5)
+        elif kind == "shaft":
+            sh = d
+            e = np.hypot(P[:, 0] - float(sh["x"]), P[:, 2] - float(sh["z"])) - float(sh.get("radius", 1.2)) - 0.1 * rough * nf
+            e = np.maximum.reduce([e, float(sh["bottom"]) - Y, Y - (float(sh["top"]) + 0.6)])
+            void = np.minimum(void, e)
+    for kind, d, *_ in use:
+        if kind != "cols":
+            continue
+        h, cols = d
+        C = np.array(h["center"], float)
+        rc = float(h.get("col_r", 0.45))
+        inside = (Y > C[1] - 0.5) & (Y < C[1] + float(h["height"]) + 0.5)
+        for cx, cz in cols:
+            dcol = np.hypot(P[:, 0] - cx, P[:, 2] - cz) - rc * (1 + 0.25 * np.clip((C[1] + 0.6 - Y) / 0.6, 0, 1))
+            void = np.where(inside, np.maximum(void, -dcol), void)
+    return void
+
+
+def bounds(p, prims):
+    lo = np.min([q[2] for q in prims], axis=0)
+    hi = np.max([q[3] for q in prims], axis=0)
+    return lo, hi
+
+
+def mesh_tiles(p, prims, log=None, tile=112):
+    """the void's surface, meshed in pieces of `tile` voxels across (x, z) on one world lattice; neighbouring pieces
+    share their border layer, so their edge vertices coincide (welded later). Pieces that touch no primitive or hold
+    no void are skipped."""
+    from skimage import measure
+    vox = float(p["detail"])
+    lo, hi = bounds(p, prims)
+    lo = np.floor(lo / vox) * vox
+    shape = [int(math.ceil(x)) + 1 for x in (hi - lo) / vox]
+    if shape[0] * shape[1] * shape[2] > 900e6:
+        raise ValueError(_t("web.cave_too_big", vox))
+    V, F, nv = [], [], 0
+    tiles = [(i, k) for i in range(0, shape[0] - 1, tile) for k in range(0, shape[2] - 1, tile)]
+    done = 0
+    for i0, k0 in tiles:
+        i1, k1 = min(i0 + tile, shape[0] - 1), min(k0 + tile, shape[2] - 1)
+        t_lo = lo + np.array([i0, 0, k0]) * vox
+        t_hi = lo + np.array([i1, shape[1] - 1, k1]) * vox
+        near = [q for q in prims if np.all(q[2] <= t_hi) and np.all(q[3] >= t_lo)]
+        if not near:
+            continue
+        g = [t_lo[0] + np.arange(i1 - i0 + 1) * vox, lo[1] + np.arange(shape[1]) * vox, t_lo[2] + np.arange(k1 - k0 + 1) * vox]
+        P = np.stack(np.meshgrid(*g, indexing="ij"), -1).reshape(-1, 3)
+        vals = eval_void(p, P, near).reshape(len(g[0]), len(g[1]), len(g[2]))
+        done += 1
+        if vals.min() >= 0 or vals.max() <= 0:
+            continue
+        v, f, *_ = measure.marching_cubes(vals, 0.0, spacing=(vox, vox, vox), gradient_direction="ascent")
+        V.append((v + t_lo).astype(np.float32))
+        F.append(f.astype(np.int64) + nv)
+        nv += len(v)
+        if log and len(tiles) > 4:
+            log(_t("web.cave_log_tile", done, len(tiles)))
+    if not V:
+        raise ValueError(_t("web.cave_no_tunnel"))
+    return np.vstack(V), np.vstack(F).astype(np.int32), shape
 
 
 def _mesh(vals, lo, vox, level=0.0):
@@ -371,10 +582,9 @@ def _plane_axes(n, fh):
     return u, w
 
 
-def outline(void, lo, vox, p):
+def outline(void_at, vox, p):
     """the opening: the void's zero line on the ground plane, as a closed loop of 3D points (counter-clockwise seen from
     outside, along n)"""
-    from scipy import ndimage
     from skimage import measure
     E, out, n, fh, r = _entrance(p)
     u, w = _plane_axes(n, fh)
@@ -383,8 +593,7 @@ def outline(void, lo, vox, p):
     a = np.arange(-R, R + st, st)
     U, W = np.meshgrid(a, a, indexing="ij")
     pts = E + U[..., None] * u + W[..., None] * w
-    idx = ((pts - lo) / vox).reshape(-1, 3).T
-    vals = ndimage.map_coordinates(void, idx, order=1, mode="nearest").reshape(U.shape)
+    vals = void_at(pts)
     cs = measure.find_contours(vals, 0.0)
     if not cs:
         raise ValueError(_t("web.cave_no_opening"))
@@ -445,7 +654,7 @@ def frame_field(void_fn, loop, plane, p):
     g = [lo[i] + np.arange(shape[i], dtype=np.float32) * vox for i in range(3)]
     P = np.stack(np.meshgrid(*g, indexing="ij"), -1).astype(np.float32)
     rough = float(p["roughness"])
-    nz = _noise(shape, vox, p["seed"] + 31, cells=((2.5, 0.5), (1.0, 0.35), (0.4, 0.15)))
+    nz = wnoise(P.reshape(-1, 3), int(p["seed"]) + 31, cells=((2.5, 0.5), (1.0, 0.35), (0.4, 0.15))).reshape(shape)
     # distance to the loop, split into the part along the plane and across it
     dn = (P - E) @ n.astype(np.float32)
     flat = P - dn[..., None] * n.astype(np.float32)
@@ -481,6 +690,10 @@ def frame_field(void_fn, loop, plane, p):
     # (the threshold keeps its top low but reaches 0.3 m down: a 20 cm slab meshed into slivers a capsule fell into)
     sink_ = 0.15 * (1 - wz)
     Rn = Rn + sink_
+    if p.get("ground") != "heightmap":
+        # on a mesh ground the skirt's outer half dips under it (lying flush, rock and ground fought for one level:
+        # a dark flickering halo); the inner half still covers the ragged hole
+        sink_ = sink_ + 0.14 * np.clip((d_in / Rp - 0.55) / 0.45, 0, 1)
     ring = (np.sqrt((d_in / Rp) ** 2 + ((dn + sink_) / Rn) ** 2) - 1) * Rn - (0.03 + 0.1 * wz) * nz
     # boulders along the loop, pushed out a little; bigger over the top of a slope opening; none on the way in
     perim = np.sum(np.linalg.norm(np.diff(np.vstack([loop, loop[:1]]), axis=0), axis=1))
@@ -528,7 +741,11 @@ def light_spots(p):
         C = np.array(c["center"])
         out.append({"pos": [round(float(x), 3) for x in C + UP * c["height"] * 0.55], "kind": "chamber",
                     "range": round(c["radius"] * 1.6, 2)})
-    for t in p["tunnels"]:
+    for h in p.get("halls") or []:
+        C = np.array(h["center"])
+        out.append({"pos": [round(float(x), 3) for x in C + UP * h["height"] * 0.75], "kind": "hall",
+                    "range": round(max(h["size"]) * 0.8, 2)})
+    for t in routes(p):
         pts = [np.array(q) for q in t["points"]]
         L, acc = 0.0, 6.0
         for i in range(len(pts) - 1):
@@ -544,18 +761,21 @@ def light_spots(p):
     return out
 
 
-def fields(p, work):
+def fields(p, work, log=None):
     """numpy part: cave + frame meshes, the outline, light spots -> work/<name>_mesh.npz + a dict for the sidecar"""
-    from scipy import ndimage
     t0 = time.time()
-    void, lo, vox = field(p)
-    cv, cf = _mesh(void, lo, vox)
+    prims = primitives(p)
+    cv, cf, shape = mesh_tiles(p, prims, log)
 
     def void_at(P):
-        idx = ((P.reshape(-1, 3) - lo) / vox).T
-        return ndimage.map_coordinates(void, idx, order=1, mode="nearest", cval=1e3).reshape(P.shape[:-1])
+        flat = P.reshape(-1, 3)
+        out = np.empty(len(flat), np.float32)
+        for i in range(0, len(flat), 2_000_000):
+            out[i:i + 2_000_000] = eval_void(p, flat[i:i + 2_000_000], prims)
+        return out.reshape(P.shape[:-1])
 
-    loop, uv, plane, perim = outline(void, lo, vox, p)
+    vox = float(p["detail"])
+    loop, uv, plane, perim = outline(void_at, vox, p)
     fr, flo, fvox = frame_field(void_at, loop, plane, p)
     fv, ff = _mesh(fr, flo, fvox)
     E, n, u, w = plane
@@ -568,7 +788,7 @@ def fields(p, work):
             "outline_2d": [[round(float(x), 4) for x in q] for q in uv],
             "perimeter": round(perim, 2), "facing": [round(float(x), 4) for x in fh],
             "inward": [round(float(-x), 4) for x in out],
-            "grid": list(void.shape), "field_s": round(time.time() - t0, 1),
+            "grid": list(shape), "field_s": round(time.time() - t0, 1),
             "raw_tris": {"cave": int(len(cf)), "frame": int(len(ff))}}
     return info
 
@@ -576,12 +796,230 @@ def fields(p, work):
 # ------------------------------------------------------------------ the whole build
 def floor_slopes(p):
     worst = 0.0
-    for t in p["tunnels"]:
+    for t in routes(p):
         for a, b in zip(t["points"], t["points"][1:]):
             a, b = np.array(a), np.array(b)
             h = math.hypot(*(b - a)[[0, 2]])
             worst = max(worst, math.degrees(math.atan2(abs(b[1] - a[1]), max(h, 1e-6))))
     return round(worst, 1)
+
+
+def walk_way(p):
+    """the way from the mouth to the deepest place (the farthest one among the deepest): passages joined where their
+    points meet, halls and chambers crossed between the points that open into them. Floor points, Godot axes."""
+    import heapq
+    from scipy.spatial import cKDTree
+    pts, edges = [], []
+    for t in routes(p):
+        base = len(pts)
+        pts += [list(map(float, q)) for q in t["points"]]
+        edges += [(base + i, base + i + 1) for i in range(len(t["points"]) - 1)]
+    P = np.array(pts)
+    for i, j in cKDTree(P).query_pairs(0.8):
+        edges.append((i, j))
+    rooms = []
+    for c in p["chambers"]:
+        C = np.array(c["center"])
+        rooms.append(np.where((np.hypot(P[:, 0] - C[0], P[:, 2] - C[2]) < c["radius"] + 1.5) & (np.abs(P[:, 1] - C[1]) < 1.6))[0])
+    for h in p.get("halls") or []:
+        C, ca, sa = _hall_frame(h)
+        dx, dz = P[:, 0] - C[0], P[:, 2] - C[2]
+        lx, lz = dx * ca + dz * sa, -dx * sa + dz * ca
+        if h["shape"] == "round":
+            inside = np.hypot(lx, lz) < h["size"][0] / 2 + 1.5
+        else:
+            inside = (np.abs(lx) < h["size"][0] / 2 + 1.5) & (np.abs(lz) < h["size"][1] / 2 + 1.5)
+        rooms.append(np.where(inside & (np.abs(P[:, 1] - C[1]) < 1.6))[0])
+    for ids in rooms:
+        edges += [(a, b) for k, a in enumerate(ids) for b in ids[k + 1:]]
+    adj = {}
+    for a, b in edges:
+        w = float(np.linalg.norm(P[a] - P[b]))
+        adj.setdefault(a, []).append((b, w))
+        adj.setdefault(b, []).append((a, w))
+    E = np.array(p["entrance"]["point"])
+    s0 = int(np.argmin(np.linalg.norm(P - E, axis=1)))
+    dist, prev, heap = {s0: 0.0}, {}, [(0.0, s0)]
+    while heap:
+        d, a = heapq.heappop(heap)
+        if d > dist.get(a, 1e18):
+            continue
+        for b, w in adj.get(a, []):
+            if d + w < dist.get(b, 1e18):
+                dist[b], prev[b] = d + w, a
+                heapq.heappush(heap, (d + w, b))
+    lowest = min(P[k][1] for k in dist)
+    goal = max((k for k in dist if P[k][1] < lowest + 0.5), key=lambda k: dist[k])
+    way = [goal]
+    while way[-1] in prev:
+        way.append(prev[way[-1]])
+    way = way[::-1]
+    out = [P[way[0]]]
+    for k in way[1:]:                       # (drop points closer than 0.8 m: the walker steps on to the next)
+        if np.linalg.norm(P[k] - out[-1]) > 0.8:
+            out.append(P[k])
+    return [[round(float(x), 3) for x in q] for q in out], round(float(dist[goal]), 1)
+
+
+def probe_boxes(p):
+    """boxes (centre, size, horizontal direction) the Godot scene darkens with interior reflection probes: every
+    passage segment, chamber, hall and shaft (the scene keeps them under the ground plane)"""
+    out = []
+    # (few and big: Godot's reflection atlas holds 64 probes; a town of short boxes passed that and Forward+ stopped)
+    for t in routes(p):
+        pts, rs = [np.array(q) for q in t["points"]], t["radius"]
+        if t.get("ramp"):                     # a spiral ramp: one box round the whole helix
+            lo_, hi_ = np.min(pts, 0), np.max(pts, 0)
+            r = max(rs) + 0.6
+            out.append({"center": [round(float(x), 3) for x in (lo_ + hi_) / 2 + UP * r * 0.6],
+                        "size": [round(float(hi_[0] - lo_[0]) + 2 * r, 2), round(float(hi_[1] - lo_[1]) + 2.5 * r, 2),
+                                 round(float(hi_[2] - lo_[2]) + 2 * r, 2)], "dir": [0, 0, 1]})
+            continue
+        i = 0
+        while i < len(pts) - 1:               # spans of up to ~14 m, each one box along its chord
+            j, L = i + 1, float(np.linalg.norm(pts[i + 1] - pts[i]))
+            while j < len(pts) - 1 and L + np.linalg.norm(pts[j + 1] - pts[j]) < 14.0:
+                L += float(np.linalg.norm(pts[j + 1] - pts[j]))
+                j += 1
+            a, b = pts[i], pts[j]
+            chord = b - a
+            hd = np.array([chord[0], 0.0, chord[2]])
+            hd = hd / np.linalg.norm(hd) if np.linalg.norm(hd) > 1e-3 else np.array([0, 0, 1.0])
+            side = np.array([-hd[2], 0, hd[0]])
+            dev = max(abs(float((q - a) @ side)) for q in pts[i:j + 1])
+            r = max(rs[i:j + 1])
+            hor = float(np.hypot(chord[0], chord[2]))
+            out.append({"center": [round(float(x), 3) for x in (a + b) / 2 + UP * r * 0.5],
+                        "size": [round(r * 2.4 + 2 * dev, 2), round(abs(float(chord[1])) + r * 2.4, 2), round(hor + r * 1.2, 2)],
+                        "dir": [round(float(hd[0]), 3), 0.0, round(float(hd[2]), 3)]})
+            i = j
+    for c in p["chambers"]:
+        C = np.array(c["center"])
+        out.append({"center": [round(float(x), 3) for x in C + UP * c["height"] * 0.45],
+                    "size": [round(c["radius"] * 2.6, 2), round(c["height"] * 1.4, 2), round(c["radius"] * 2.6, 2)], "dir": [0, 0, 1]})
+    for h in p.get("halls") or []:
+        C = np.array(h["center"])
+        a = math.radians(h["yaw"])
+        out.append({"center": [round(float(x), 3) for x in C + UP * h["height"] * 0.5],
+                    "size": [round(h["size"][0] + 1.2, 2), round(h["height"] + 1.2, 2), round(h["size"][1] + 1.2, 2)],
+                    "dir": [round(-math.sin(a), 4), 0.0, round(math.cos(a), 4)]})
+    for sh in p.get("shafts") or []:
+        out.append({"center": [sh["x"], (sh["top"] + sh["bottom"]) / 2, sh["z"]],
+                    "size": [sh["radius"] * 2.4, sh["top"] - sh["bottom"] + 1.0, sh["radius"] * 2.4], "dir": [0, 0, 1]})
+    return out
+
+
+CITY = {"kind": "slope", "levels": 3, "spacing": 10.0, "halls": 3, "hall_size": 14.0, "street": 1.8, "columns": 4.0,
+        "twist": 0.3, "seed": 1, "slope": 45.0}
+
+
+def random_city(o=None):
+    """An underground town made by chance: «levels» floors «spacing» metres apart, on each «halls» carved halls
+    (box or round, a colonnade) joined by streets (a spanning tree and one more), a spiral ramp from each floor to the
+    next, a shaft where a hall stands over a hall below, and the way in on the top floor (from a hillside, or a
+    stair down from flat ground for a sinkhole)."""
+    o = {**CITY, **(o or {})}
+    rng = np.random.default_rng(int(o["seed"]))
+    n_lv = int(min(max(o["levels"], 1), 6))
+    sp = float(min(max(o["spacing"], 7.0), 20.0))
+    hs = float(min(max(o["hall_size"], 6.0), 40.0))
+    sw = float(min(max(o["street"], 1.2), 3.0))
+    hall_h = min(max(4.0, hs * 0.45), sp - 2.8)
+    ys = [-k * sp for k in range(n_lv)]
+    sink = o["kind"] == "sinkhole"
+    area = hs * (1.6 + 0.9 * math.sqrt(max(1, int(o["halls"]))))
+    halls, tunnels, ramps, shafts = [], [], [], []
+    per = []
+    for li, y in enumerate(ys):
+        mine = []
+        for k in range(int(min(max(o["halls"], 1), 8))):
+            for attempt in range(60):
+                c = np.array([rng.uniform(-area, area), y, rng.uniform(-area * 2, -6)])
+                round_ = rng.uniform() < 0.3
+                w = hs * rng.uniform(0.75, 1.25)
+                d = w if round_ else hs * rng.uniform(0.55, 0.9)
+                if all(np.hypot(*(c - m["center"])[[0, 2]]) > (max(w, d) + max(m["size"])) * 0.6 + 4 for m in mine):
+                    h = {"center": [round(float(x), 2) for x in c], "size": [round(w, 1), round(d, 1)], "height": round(hall_h, 1),
+                         "yaw": float(rng.choice([0, 0, 90, 30, -30])) if not round_ else 0.0,
+                         "shape": "round" if round_ else "box", "columns": float(o["columns"])}
+                    mine.append({**h, "center": np.array(h["center"])})
+                    halls.append(h)
+                    break
+        per.append(mine)
+
+    def street(a, b, y):
+        """a street between two floor points: two legs with a bend, gently wandering"""
+        a, b = np.array([a[0], y, a[2]]), np.array([b[0], y, b[2]])
+        mid = (a + b) / 2 + np.array([rng.normal(0, 1), 0, rng.normal(0, 1)]) * float(o["twist"]) * np.linalg.norm(b - a) * 0.25
+        pts = [a, mid, b]
+        r = sw * rng.uniform(0.9, 1.1)
+        tunnels.append({"points": [[round(float(v), 2) for v in q] for q in pts], "radius": [round(r, 2)] * 3})
+
+    for li, mine in enumerate(per):
+        if len(mine) < 2:
+            continue
+        C = [m["center"] for m in mine]
+        # spanning tree by distance, then one more link
+        inside, todo = {0}, set(range(1, len(C)))
+        pairs = []
+        while todo:
+            i, j = min(((i, j) for i in inside for j in todo), key=lambda ij: np.linalg.norm(C[ij[0]] - C[ij[1]]))
+            pairs.append((i, j))
+            inside.add(j)
+            todo.discard(j)
+        extra = [(i, j) for i in range(len(C)) for j in range(i + 1, len(C)) if (i, j) not in pairs and (j, i) not in pairs]
+        if extra:
+            pairs.append(extra[int(rng.integers(0, len(extra)))])
+        for i, j in pairs:
+            street(C[i], C[j], ys[li])
+    # ramps from each floor to the next: beside a hall above, down to the nearest hall below
+    for li in range(n_lv - 1):
+        if not per[li] or not per[li + 1]:
+            continue
+        up = per[li][int(rng.integers(0, len(per[li])))]
+        for attempt in range(30):
+            a = rng.uniform(0, math.tau)
+            R = max(sw + 1.3, (1.55 * sw + 0.9) / (math.tau * math.tan(math.radians(22)))) + 0.5
+            dist_ = max(up["size"]) / 2 + R + sw + 2.5
+            c = up["center"] + np.array([math.cos(a), 0, math.sin(a)]) * dist_
+            if all(np.hypot(*(c - m["center"])[[0, 2]]) > max(m["size"]) / 2 + R + sw + 1.5 for lvl in per for m in lvl):
+                break
+        ramp = {"center": [round(float(c[0]), 2), ys[li], round(float(c[2]), 2)], "bottom": ys[li + 1], "radius": round(sw, 2),
+                "R": round(R, 2), "angle": round(math.degrees(a) + 180, 1), "dir": 1}
+        rp, _, _ = ramp_points(ramp)
+        ramps.append(ramp)
+        street(up["center"], rp[0], ys[li])
+        down = min(per[li + 1], key=lambda m: np.hypot(*(m["center"] - np.array(rp[-1]))[[0, 2]]))
+        street(rp[-1], down["center"], ys[li + 1])
+        # a shaft where a hall on this floor stands over one below (a ladder or a lift for the game)
+        for m in per[li]:
+            for q in per[li + 1]:
+                if np.hypot(*(m["center"] - q["center"])[[0, 2]]) < min(min(m["size"]), min(q["size"])) / 2 - 2:
+                    shafts.append({"x": round(float(m["center"][0]), 2), "z": round(float(m["center"][2]), 2),
+                                   "top": ys[li], "bottom": ys[li + 1], "radius": 1.2})
+                    break
+    # the way in, on the top floor: from the hall nearest the front out to the mouth
+    front = max(per[0], key=lambda m: m["center"][2])
+    fc = front["center"]
+    if sink:
+        depth = hall_h + 3.0
+        L = depth / math.tan(math.radians(22))
+        E = np.array([fc[0], depth, fc[2] + max(front["size"]) / 2 + L + 3])
+        tunnels.insert(0, {"points": [[round(float(v), 2) for v in q] for q in (E, E + np.array([0, -depth, -L]), np.array([fc[0], 0, fc[2]]))],
+                           "radius": [round(sw * 1.05, 2)] * 3})
+    else:
+        E = np.array([fc[0], 0.0, fc[2] + max(front["size"]) / 2 + 8])
+        tunnels.insert(0, {"points": [[round(float(v), 2) for v in q] for q in (E, np.array([fc[0], 0, fc[2]]))],
+                           "radius": [round(sw * 1.1, 2)] * 2})
+    for t in tunnels:
+        for q in t["points"]:
+            q[1] = round(float(q[1]), 2)
+    return {"name": f"town_{'sink' if sink else 'slope'}_{int(o['seed'])}", "seed": int(o["seed"]), "roughness": 0.5,
+            "size": 1.0, "material": "home_rock", "scatter": 0.8, "skirt": 1.3, "detail": 0.3,
+            "levels": [{"name": str(k), "y": y} for k, y in enumerate(ys)],
+            "tunnels": tunnels, "chambers": [], "halls": halls, "ramps": ramps, "shafts": shafts,
+            "entrance": {"point": [round(float(x), 2) for x in E], "slope": 0.0 if sink else float(o["slope"]), "facing": None}}
+
 
 
 def blender_cmd(cfg, args):
@@ -613,9 +1051,12 @@ def build(plan, cfg, log=print, shots=True):
     mat = export / "materials" / p["material"]
     if not (mat / f"{p['material']}_albedo.png").exists():
         raise ValueError(_t("web.cave_no_material", p["material"]))
-    log(_t("web.cave_log_field", len(p["tunnels"]), len(p["chambers"]), p["detail"]))
-    info = fields(p, work)
+    log(_t("web.cave_log_field", len(p["tunnels"]) + len(p.get("ramps") or []), len(p["chambers"]) + len(p.get("halls") or []), p["detail"]))
+    info = fields(p, work, log)
     log(_t("web.cave_log_mesh", info["field_s"], info["raw_tris"]["cave"], info["raw_tris"]["frame"], info["perimeter"]))
+    if not p.get("tris"):                 # (auto: a cave keeps its marching-cubes mesh, a town is thinned to half)
+        raw = info["raw_tris"]["cave"]
+        p = {**p, "tris": int(min(max(raw * 0.5, 60000), 500000)) if raw > 120000 else max(raw, 60000)}
     job = {"npz": str(work / f"{p['name']}_mesh.npz"), "out": str(out / f"{p['name']}.glb"), "mat_dir": str(mat),
            "mat": p["material"], "plan": p, "lights": light_spots(p), "preview": str(out / "preview.png"),
            "report": str(work / "blender_report.json")}
@@ -641,6 +1082,10 @@ def build(plan, cfg, log=print, shots=True):
                                      "normal overlaps the outline polygon and that lies within cut_depth of the plane; "
                                      "the frame covers the ragged edge up to «skirt» metres out"},
             "ground": p["ground"], "heightmap": heightmap_block(p, info), "dressing": br.get("dressing"),
+            "way": walk_way(p)[0], "probes": probe_boxes(p),
+            "shafts": [{"top": [s_["x"], s_["top"], s_["z"]], "bottom": [s_["x"], s_["bottom"], s_["z"]], "radius": s_["radius"]}
+                       for s_ in p.get("shafts") or []],
+            "ramps": [{"points": ramp_points(r)[0]} for r in p.get("ramps") or []],
             "lights": job["lights"], "aabb": br["aabb"], "chunks": br["chunk_names"], "tris": br["tris"],
             "col_tris": br["col_tris"], "max_floor_slope_deg": floor_slopes(p),
             "material": p["material"], "made": time.strftime("%Y-%m-%d %H:%M")}
