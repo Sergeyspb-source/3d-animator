@@ -1498,7 +1498,7 @@ static func _apply_clearance(skel: Node) -> void:
 				if d != null:
 					verts[i] += d
 			arrays[Mesh.ARRAY_VERTEX] = verts
-			am.add_surface_from_arrays(base.surface_get_primitive_type(s), arrays, base.surface_get_blend_shape_arrays(s))
+			am.add_surface_from_arrays(base.surface_get_primitive_type(s), arrays, _shapes_after(base, s, arrays[Mesh.ARRAY_VERTEX]))
 			am.surface_set_material(s, base.surface_get_material(s))
 			at += verts.size()
 		mi.set_meta("sf3d_clearance_base", base)
@@ -1597,7 +1597,7 @@ static func _follow(full: Mesh, press: Dictionary, xf: Transform3D, reach: float
 			if d != null:
 				verts[i] += back * (d as Vector3)
 		arrays[Mesh.ARRAY_VERTEX] = verts
-		am.add_surface_from_arrays(full.surface_get_primitive_type(s), arrays, full.surface_get_blend_shape_arrays(s))
+		am.add_surface_from_arrays(full.surface_get_primitive_type(s), arrays, _shapes_after(full, s, arrays[Mesh.ARRAY_VERTEX]))
 		am.surface_set_material(s, full.surface_get_material(s))
 	return am
 
@@ -1882,7 +1882,7 @@ static func _hide_body(character: Node) -> void:
 					continue
 				keep.append(idx[t]); keep.append(idx[t + 1]); keep.append(idx[t + 2])
 			arrays[Mesh.ARRAY_INDEX] = keep
-			am.add_surface_from_arrays(full.surface_get_primitive_type(s), arrays, full.surface_get_blend_shape_arrays(s))
+			am.add_surface_from_arrays(full.surface_get_primitive_type(s), arrays, _shapes_after(full, s, arrays[Mesh.ARRAY_VERTEX]))
 			am.surface_set_material(s, full.surface_get_material(s))
 		mi.mesh = am if taken > 0 else full
 	_hide_pieces(skel)
@@ -2336,7 +2336,7 @@ static func _items_over(skel: Skeleton3D, items: Array, ax: Dictionary, ctx := {
 				if nb > 0:
 					arrays[Mesh.ARRAY_BONES] = bones
 					arrays[Mesh.ARRAY_WEIGHTS] = wgt
-				am.add_surface_from_arrays(base.surface_get_primitive_type(sfc), arrays, base.surface_get_blend_shape_arrays(sfc))
+				am.add_surface_from_arrays(base.surface_get_primitive_type(sfc), arrays, _shapes_after(base, sfc, arrays[Mesh.ARRAY_VERTEX]))
 				am.surface_set_material(sfc, base.surface_get_material(sfc))
 			if moved:
 				_set_mesh(it, am)
@@ -3128,7 +3128,7 @@ static func _cinch_mesh(skel: Skeleton3D, mi: MeshInstance3D, base: Mesh, ctx: D
 		if _blend_weights(skel, mi, arrays, held[q][1], bw[q], held[q][2]):
 			reweighted = true
 	for sfc in base.get_surface_count():
-		am.add_surface_from_arrays(base.surface_get_primitive_type(sfc), arrs[sfc], base.surface_get_blend_shape_arrays(sfc))
+		am.add_surface_from_arrays(base.surface_get_primitive_type(sfc), arrs[sfc], _shapes_after(base, sfc, arrs[sfc][Mesh.ARRAY_VERTEX]))
 		am.surface_set_material(sfc, base.surface_get_material(sfc))
 	return am if pressed or reweighted else base
 
@@ -3994,3 +3994,29 @@ static func _grip(skel: Skeleton3D) -> Grip:
 	g.name = "SF3DGrip"
 	skel.add_child(g)
 	return g
+
+
+## A surface's blend shapes for its vertices moved (pressed skin, cloth following it, a cinch, a clearance): Godot's glTF
+## import makes NORMALIZED meshes whose shapes are absolute places, drawn as (1 - sum w) * base + sum w * shape - kept as
+## they were, a shape at weight 1 put the vertex back where it was before the move (the pressed chest came out as the mouth
+## opened, as the «muscle» morph grew). The same move added to every shape keeps each shape's own delta (2026-12-03, the
+## body morph pilot). A RELATIVE mesh's shapes are deltas already: returned as they are.
+static func _shapes_after(m: Mesh, s: int, now: PackedVector3Array) -> Array:
+	var bs := m.surface_get_blend_shape_arrays(s)
+	if bs.is_empty() or not (m is ArrayMesh) or (m as ArrayMesh).blend_shape_mode != Mesh.BLEND_SHAPE_MODE_NORMALIZED:
+		return bs
+	var was: PackedVector3Array = m.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
+	if was.size() != now.size():
+		return bs
+	var moved := PackedInt32Array()
+	for i in was.size():
+		if was[i] != now[i]:
+			moved.append(i)
+	if moved.is_empty():
+		return bs
+	for b in bs.size():
+		var v: PackedVector3Array = bs[b][Mesh.ARRAY_VERTEX]
+		for i in moved:
+			v[i] += now[i] - was[i]
+		bs[b][Mesh.ARRAY_VERTEX] = v
+	return bs
