@@ -648,6 +648,83 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
             np.save(opt["round_debug"], np.array(dbg, float).reshape(-1, 6))
         rnd = {"fingers": len(fr), "pieces_seen": len(devs), "off_round": devs, "edge_cuts": cuts if near else 0, "moved_vertices": moved,
                "turned_over": flipped, "still_turned": left, "faces": len(reg)}
+    # ---- the knuckles (the tubes' own nodes - model_improve.tube_cutter's kn_*): a finger evened out by its tube is a
+    # sausage; a person's swells at each joint on its back and sides, and on the palm side has a crease at the joint and
+    # a soft pad between two. Each finger's points moved out from its axis (or in), by its own radius there, fading in
+    # from its base (the web and the palm stay as they are)
+    kn = None
+    if "kn_P" in z.files and len(z["kn_P"]) and opt.get("knuckles", "1") != "0":
+        Mk = np.array(mw)
+        Mki = np.linalg.inv(Mk)
+        bm.verts.ensure_lookup_table()
+        Lc = np.array([vv.co[:] for vv in bm.verts], float)
+        Wc = Lc @ Mk[:3, :3].T + Mk[:3, 3]
+        G = np.stack([Wc[:, 0], Wc[:, 2], -Wc[:, 1]], 1)   # (glTF)
+        KP, KR, KF, KK, KU = z["kn_P"], z["kn_R"], z["kn_f"], z["kn_k"], z["kn_up"]
+        H_KN = float(opt.get("knuckle", 0.15))   # (the first joint's swelling, of the finger's radius; the next one's 0.7 of it)
+        best = np.full(len(G), np.inf)
+        disp = np.zeros(len(G))
+        rad = np.zeros((len(G), 3))
+        for f_ in range(len(KU)):
+            P, R, K = KP[KF == f_], KR[KF == f_], KK[KF == f_]
+            if len(P) < 2:
+                continue
+            seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
+            cum = np.r_[0, np.cumsum(seg)]
+            Lf = float(cum[-1]) or 1e-9
+            box = (G > P.min(0) - 2 * R.max()).all(1) & (G < P.max(0) + 2 * R.max()).all(1)
+            ids = np.nonzero(box)[0]
+            if not len(ids):
+                continue
+            Q = G[ids]
+            dmin = np.full(len(ids), np.inf)
+            sv, ax_pt, axd = np.zeros(len(ids)), np.zeros((len(ids), 3)), np.zeros((len(ids), 3))
+            behind = np.zeros(len(ids), bool)
+            for j in range(len(P) - 1):
+                ab = P[j + 1] - P[j]
+                L2 = float(ab @ ab) or 1e-12
+                tr = (Q - P[j]) @ ab / L2
+                tt = np.clip(tr, 0, 1)
+                C = P[j] + tt[:, None] * ab
+                dd = np.linalg.norm(Q - C, axis=1)
+                m = dd < dmin
+                dmin[m], sv[m], ax_pt[m] = dd[m], cum[j] + tt[m] * seg[j], C[m]
+                axd[m] = ab / np.sqrt(L2)
+                behind[m] = (tr[m] < 0) if j == 0 else False
+            Rs = np.interp(sv, cum, R)
+            ratio = dmin / np.maximum(Rs, 1e-9)
+            ok = (ratio < 1.8) & ~behind & (ratio < best[ids])
+            if not ok.any():
+                continue
+            u = Q - ax_pt
+            u -= (u * axd).sum(1, keepdims=True) * axd
+            u /= np.maximum(np.linalg.norm(u, axis=1, keepdims=True), 1e-12)
+            up = KU[f_] - (axd @ KU[f_])[:, None] * axd
+            up /= np.maximum(np.linalg.norm(up, axis=1, keepdims=True), 1e-12)
+            c = (u * up).sum(1)
+            dors, side, palm = np.clip(c, 0, 1), 1 - np.abs(c), np.clip(-c, 0, 1)
+            js = [i for i in range(len(P)) if K[i] == 1]
+            dd_ = np.zeros(len(ids))
+            for n_, i in enumerate(js):   # (the joints: swollen on the back and sides, a crease on the palm side)
+                h = H_KN * (0.7 ** n_)
+                dd_ += R[i] * np.exp(-((sv - cum[i]) / (0.55 * R[i])) ** 2) * (h * (dors + 0.6 * side) - 0.35 * h * palm)
+            for i in range(len(P) - 1):   # (the pads between two of them, on the palm side)
+                mid, ln = (cum[i] + cum[i + 1]) / 2, max(seg[i], 1e-9)
+                dd_ += 0.06 * (R[i] + R[i + 1]) / 2 * np.exp(-((sv - mid) / (0.3 * ln)) ** 2) * palm
+            q_ = np.clip(sv / (0.12 * Lf), 0, 1)
+            dd_ *= q_ * q_ * (3 - 2 * q_)
+            w_ = ids[ok]
+            best[w_] = ratio[ok]
+            disp[w_] = dd_[ok]
+            rad[w_] = u[ok]
+        on = np.nonzero(np.isfinite(best) & (np.abs(disp) > 0))[0]
+        if len(on):
+            Gn = G[on] + rad[on] * disp[on, None]
+            Wn = np.stack([Gn[:, 0], -Gn[:, 2], Gn[:, 1]], 1)
+            Ln = Wn @ Mki[:3, :3].T + Mki[:3, 3]
+            for i, co in zip(on.tolist(), Ln):
+                bm.verts[i].co = co
+        kn = {"moved": int(len(on)), "max": round(float(np.abs(disp).max()) if len(on) else 0.0, 5), "fingers": int(len(KU))}
     walls = [f for f in bm.faces if slot is not None and f.material_index == slot]
     for f in walls:
         f.material_index = keep_mat
@@ -666,7 +743,7 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
     for p_ in me.polygons:
         p_.use_smooth = True
     info["fingers"] = {"wall_faces": len(walls), "islands": placed, "of": len(pieces), "shrunk": shrunk, "lost_loops": lost,
-                       "px_per_unit": round(D, 1), "open_edges": open_edges, "junk_walls": junk, "grazing_walls": grazed, "pieces_left_out": bad_pieces, "pieces_turned": turned_pieces, "pieces_open": open_pieces, "cuts_undone": undone, "round": rnd, "seconds": round(time.time() - t, 1)}
+                       "px_per_unit": round(D, 1), "open_edges": open_edges, "junk_walls": junk, "grazing_walls": grazed, "pieces_left_out": bad_pieces, "pieces_turned": turned_pieces, "pieces_open": open_pieces, "cuts_undone": undone, "round": rnd, "knuckles": kn, "seconds": round(time.time() - t, 1)}
 
 if "bake" in opt:   # ---- D
     t = time.time()

@@ -2188,13 +2188,6 @@ def cut_volume(pieces, voxel):
         d = np.full(len(G), -np.inf, np.float32)
         for row in E:   # (n.x + d for each plane, the largest: <= 0 inside)
             np.maximum(d, G @ row[:3] + row[3], out=d)
-        for q, nq, ramp in ahead:   # (nothing behind a finger's base: it is where the finger starts)
-            extra = 0.0
-            if ramp is not None:   # (the web: toward the palm the slot ends further from the base, smoothly)
-                vv, top, span, w = ramp
-                t = np.clip((top - G @ vv) / span, 0, 1)
-                extra = w * t * t
-            np.maximum(d, (q @ nq + extra - G @ nq).astype(np.float32), out=d)
         T = np.full(len(G), np.inf, np.float32)
         for p0, p1, r0, r1 in segs:
             ab = p1 - p0
@@ -2202,6 +2195,15 @@ def cut_volume(pieces, voxel):
             t = np.clip((G - p0) @ ab / L2, 0, 1)
             dd = np.linalg.norm(G - (p0 + t[:, None] * ab), axis=1) - (r0 + (r1 - r0) * t)
             np.minimum(T, dd.astype(np.float32), out=T)
+        for q, nq, ramp in ahead:   # (nothing behind a finger's base: it is where the finger starts)
+            extra = 0.0
+            if ramp is not None:   # (the web: a saddle - the slot reaches the base only at the fingers' backs, the
+                # web rising fast from there into the hand, furthest out by the palm; along each finger's side a little
+                # further still, so its edge is a U between the two fingers, not a straight cut across)
+                vv, top, thick, wp, wf, sf = ramp
+                t = np.clip((top - G @ vv) / thick, 0, 1)
+                extra = wp * (1 - (1 - t) ** 2) + wf * np.exp(-np.maximum(T, 0) / sf)
+            np.maximum(d, (q @ nq + extra - G @ nq).astype(np.float32), out=d)
         c = np.maximum(d, -T)
         sub = U[a0[0]:a1[0], a0[1]:a1[1], a0[2]:a1[2]]
         np.minimum(sub, c.reshape(sub.shape), out=sub)
@@ -2243,6 +2245,7 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
         off += len(V)
         k += 1
 
+    knP, knR, knF, knK, knUp = [], [], [], [], []
     for hi, hand in enumerate(hands):
         chains = [[list(x) for x in tube_chain(tb)] for tb in hand]
         if len(chains) < 2:
@@ -2250,6 +2253,13 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
         allp = np.array([p_ for ch in chains for p_, _ in ch])
         w_, U = np.linalg.eigh(np.cov((allp - allp.mean(0)).T))
         v = U[:, 0] * (1 if U[1, 0] >= 0 else -1)   # (up is the back of the hand: a T-pose's palms face down)
+        for ch in chains:   # (for the knuckles - blender_improve: each finger's nodes, base 0, joint 1, tip 2)
+            for j, (p_, r_) in enumerate(ch):
+                knP.append(np.asarray(p_, float))
+                knR.append(float(r_))
+                knF.append(len(knUp))
+                knK.append(0 if j == 0 else 2 if j == len(ch) - 1 else 1)
+            knUp.append(v)
         pieces = []
         def at(ch, fs):
             """a chain resampled at fractions of its length along it (the points and radii between nodes)"""
@@ -2265,6 +2275,7 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
             return cum / max(cum[-1], 1e-12)
 
         for pi, (A0, B0) in enumerate(zip(chains, chains[1:])):
+            L1 = float(np.mean([np.linalg.norm(np.asarray(ch[1][0]) - np.asarray(ch[0][0])) for ch in (A0, B0)]))   # (the first phalanx)
             if len(A0) != len(B0):   # (a thumb's chain beside an index's: both at the places of either's nodes)
                 fs = np.unique(np.round(np.r_[fracs(A0), fracs(B0)], 4))
                 A0, B0 = at(A0, fs), at(B0, fs)
@@ -2282,10 +2293,11 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
                 A[j][1] = max(A[j][1], min(half, 1.5 * A[j][1]))
                 B[j][1] = max(B[j][1], min(half, 1.5 * B[j][1]))
             r = max(x[1] for x in A + B)
-            # the web: the slot's end at the bases on the back of the hand, toward the palm a little further out, smoothly
+            # the web (by the first phalanx's length: a person's reaches about half of it on the back of the hand,
+            # nearly all of it by the palm): its saddle from the fingers' backs at the bases, its U along their sides
             top = max(float(A[0][0] @ v) + A[0][1], float(B[0][0] @ v) + B[0][1])
             rb = (A[0][1] + B[0][1]) / 2
-            ramp = (v, top, 2.2 * rb, 0.9 * rb)
+            ramp = (v, top, 2.0 * rb, 0.8 * L1, 0.3 * L1, 0.3 * rb)
             # (its tubes: the pair's two with these radii, every other finger of the hand as marked - a piece never cuts
             # into a third finger it reaches)
             others = [ch for k_, ch in enumerate(chains) if k_ not in (pi, pi + 1)]
@@ -2335,7 +2347,9 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
         return {}
     return {"piece_V": np.concatenate(Vs), "piece_F": np.concatenate(Fs), "piece_of": np.asarray(of, np.int64),
             "piece_role": np.asarray(role, np.int64), "piece_gap": np.asarray(gapi, np.int64),
-            "piece_finger": np.asarray(fing, np.int64), "cuts": cuts}
+            "piece_finger": np.asarray(fing, np.int64), "cuts": cuts,
+            "kn_P": np.asarray(knP, float).reshape(-1, 3), "kn_R": np.asarray(knR, float), "kn_f": np.asarray(knF, np.int64),
+            "kn_k": np.asarray(knK, np.int64), "kn_up": np.asarray(knUp, float).reshape(-1, 3)}
 
 
 def mirror_fit(V, pts, height, rounds=40):
@@ -2569,6 +2583,8 @@ def cut_fingers(cat: str, stem: str, cfg: dict, draft_dir: Path, log=None) -> di
     t = time.time()
     V, F, frames, mids = finger_cutter(cuts, gap, centre)
     rounds = finger_rounds(cuts, gap, centre, M0["V"]) if (st.get("fingers") or {}).get("round", True) else {}
+    if not rounds:   # (the knuckles are part of evening the fingers out)
+        tubes = {k: x for k, x in tubes.items() if not k.startswith("kn_")}
     npz = d / "fingers_cutter.npz"
     np.savez(npz, V=V, F=F, frames=frames, mids=mids, **rounds, **tubes)
     say("fingers")
