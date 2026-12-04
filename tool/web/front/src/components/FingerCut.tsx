@@ -111,7 +111,31 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
     const tick = () => { controls.update(); renderer.render(scene, cam); raf = requestAnimationFrame(tick); };
     tick();
     ctx.current = { renderer, scene, cam, controls, marks, model: null as THREE.Object3D | null, meshes: [] as THREE.Mesh[], ray: new THREE.Raycaster() };
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); renderer.dispose(); pmrem.dispose(); el.removeChild(renderer.domElement); };
+    // the turn, the pan and the wheel go about what is under the cursor: the pivot is put at that point's depth on the
+    // view's axis (the view does not jump). It stayed on the first hand: by the other hand the pivot was beside the
+    // camera, and the wheel and the pan, which go by the distance to it, moved millimetres a step
+    controls.zoomToCursor = true;
+    const ray = new THREE.Raycaster();
+    const pivot = (e: PointerEvent | WheelEvent) => {
+      const c = ctx.current;
+      if (!c?.meshes.length) return;
+      const r = renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam);
+      const hit = ray.intersectObjects(c.meshes, false)[0];
+      if (!hit) return;
+      const fwd = cam.getWorldDirection(new THREE.Vector3());
+      const depth = hit.point.clone().sub(cam.position).dot(fwd);
+      if (depth > cam.near * 2) controls.target.copy(cam.position).addScaledVector(fwd, depth);
+    };
+    const onDown = (e: PointerEvent) => { if (e.button === 1 || e.button === 2) pivot(e); };
+    renderer.domElement.addEventListener('pointerdown', onDown, { capture: true });
+    renderer.domElement.addEventListener('wheel', pivot, { capture: true, passive: true });
+    return () => {
+      cancelAnimationFrame(raf); ro.disconnect();
+      renderer.domElement.removeEventListener('pointerdown', onDown, { capture: true });
+      renderer.domElement.removeEventListener('wheel', pivot, { capture: true });
+      controls.dispose(); renderer.dispose(); pmrem.dispose(); el.removeChild(renderer.domElement);
+    };
   }, []);
 
   // the model (again after each cut: the url changes); the camera on the character's right hand the first time
@@ -304,7 +328,8 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
     <div className="pin-editor">
       <div className="pin-bar">
         <Button size="compact-sm" variant="default" leftSection={<IconArrowLeft size={14} />} onClick={back}>{t('web.imp_fg_back')}</Button>
-        <Group gap={4} wrap="nowrap">
+        {/* (the cuts on a row of their own under the tools, wrapping: a ninth cut ran off the screen with «+» and the bin) */}
+        <Group gap={4} wrap="wrap" style={{ flex: '1 1 100%', minWidth: 0, order: 99 }}>
           {cuts.map((gp, i) => (
             <Button key={i} size="compact-xs" variant={i === active ? 'filled' : 'default'} onClick={() => setActive(i)}>
               {t('web.imp_fg_chip', i + 1, gp.top.length, gp.bottom.length)}</Button>))}
