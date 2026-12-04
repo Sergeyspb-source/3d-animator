@@ -21,7 +21,11 @@ import { useT } from '../i18n';
 
 type P = number[];   // ([x, y, z, nx, ny, nz]: a point and its surface's normal, the model's own units)
 export interface FingerGap { top: P[]; bottom: P[] }
-export interface FingerTube { tip: P | null; base: P | null; rt: number; rb: number; fit?: boolean }   // (the axis's ends inside the finger; fit: radii set by the app, not by hand)
+// (the axis's ends inside the finger; fit: radii set by the app, not by hand; joints, rj: the two knuckles' spheres -
+// jfit: still where the app puts them, on the axis at JOINTS and a little thicker, following the ends)
+export interface FingerTube { tip: P | null; base: P | null; rt: number; rb: number; fit?: boolean; joints?: P[]; rj?: number[]; jfit?: boolean }
+type NodeKey = 'base' | 'j0' | 'j1' | 'tip';
+const JOINTS = [0.45, 0.75];   // (as model_improve.JOINTS)
 export interface Fingers { cuts: FingerGap[]; tubes?: FingerTube[]; gap: number; sym: boolean; round?: boolean }
 const COLLISION = /-(conv)?colonly$/;
 const FINGER = ['web.imp_ft_thumb', 'web.imp_ft_index', 'web.imp_ft_middle', 'web.imp_ft_ring', 'web.imp_ft_little'];
@@ -30,6 +34,30 @@ const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 const v3 = (p: P) => new THREE.Vector3(p[0], p[1], p[2]);
 const done = (tb: FingerTube) => !!(tb.tip && tb.base);
 const len3 = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+// a finger's nodes from its base to its tip: the base, the two joints, the tip (a finger half marked: its tip only)
+const nodesOf = (tb: FingerTube): { key: NodeKey; p: P; r: number }[] => {
+  const out: { key: NodeKey; p: P; r: number }[] = [];
+  if (tb.base) out.push({ key: 'base', p: tb.base, r: tb.rb });
+  if (tb.tip && tb.base) JOINTS.forEach((f, k) => {
+    const own = tb.jfit === false && tb.joints?.[k];
+    const p = own ? tb.joints![k] : [0, 1, 2].map((j) => tb.base![j] + (tb.tip![j] - tb.base![j]) * f);
+    const r = own && tb.rj?.[k] ? tb.rj[k] : (tb.rb + (tb.rt - tb.rb) * f) * 1.08;
+    out.push({ key: k ? 'j1' : 'j0', p, r });
+  });
+  if (tb.tip) out.push({ key: 'tip', p: tb.tip, r: tb.rt });
+  return out;
+};
+// one node moved or made thicker: an end - its point / radius (a radius by hand then); a joint - both joints taken as
+// they are now and kept so (jfit off: they no longer follow the ends)
+const setNode = (tb: FingerTube, key: NodeKey, p?: P, r?: number): FingerTube => {
+  if (key === 'tip') return { ...tb, tip: p ?? tb.tip, rt: r ?? tb.rt, fit: r !== undefined ? false : tb.fit };
+  if (key === 'base') return { ...tb, base: p ?? tb.base, rb: r ?? tb.rb, fit: r !== undefined ? false : tb.fit };
+  const ns = nodesOf(tb), k = key === 'j0' ? 0 : 1;
+  const joints = [ns[1].p, ns[2].p], rj = [ns[1].r, ns[2].r];
+  if (p) joints[k] = p;
+  if (r !== undefined) rj[k] = r;
+  return { ...tb, joints, rj, jfit: false };
+};
 
 export default function FingerCut({ url, init, cut, busy, improved, onSave, onCut, onRestore, onClose, pending }: {
   url: string; init?: Partial<Fingers>; cut: boolean; busy: boolean; improved: boolean;
@@ -51,7 +79,8 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
   const height = useRef(1), centre = useRef<P>([0, 0, 0]), framed = useRef(false);
   const tubesRef = useRef(tubes);
   tubesRef.current = tubes;
-  const fingers = (): Fingers => ({ cuts: init?.cuts || [], tubes: tubes.filter(done), gap: init?.gap ?? 0.0012, sym, round });
+  const fingers = (): Fingers => ({ cuts: init?.cuts || [], gap: init?.gap ?? 0.0012, sym, round,
+    tubes: tubes.filter(done).map((tb) => { const ns = nodesOf(tb); return { ...tb, joints: [ns[1].p, ns[2].p], rj: [ns[1].r, ns[2].r] }; }) });
   const change = (next: FingerTube[]) => { hist.current.push(tubesRef.current); setTubes(next); setDirty(true); };
   // which finger of its hand a tube is (the hands told apart by the body's middle): thumb, index ...
   const sideOf = (tb: FingerTube) => { const p = tb.tip || tb.base; return p ? p[0] > centre.current[0] : false; };
@@ -197,7 +226,7 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
   };
   const mirrorT = (tb: FingerTube): FingerTube => {
     const mp = (p: P | null) => (p ? [-p[0], p[1], p[2], -(p[3] ?? 0), p[4] ?? 0, p[5] ?? 0] : null);
-    return { ...tb, tip: mp(tb.tip), base: mp(tb.base) };
+    return { ...tb, tip: mp(tb.tip), base: mp(tb.base), joints: tb.joints?.map((j) => mp(j)!) };
   };
 
   // the tubes (the chosen one brighter), the slot between fingers next to each other (red), the mirrored hand (grey)
@@ -209,31 +238,34 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
       const col = ghost ? 0x868e96 : COLOUR[nth(i) % 5];
       const on = i === active && !ghost;
       const mat = (op: number) => new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthTest: false, depthWrite: false });
-      (['tip', 'base'] as const).forEach((end) => {
-        const p = tb[end];
-        if (!p) return;
-        const r = end === 'tip' ? tb.rt : tb.rb;
-        const s = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), mat(on ? 0.5 : 0.3));
-        s.position.copy(v3(p)); s.renderOrder = 22;
-        if (!ghost) s.userData = { ti: i, end };
+      const ns = nodesOf(tb);
+      for (const nd of ns) {   // (the ends and the joints: each a sphere, grabbed and scaled the same way)
+        const joint = nd.key === 'j0' || nd.key === 'j1';
+        const s = new THREE.Mesh(new THREE.SphereGeometry(nd.r, 20, 14), mat(on ? (joint ? 0.42 : 0.5) : (joint ? 0.22 : 0.3)));
+        s.position.copy(v3(nd.p)); s.renderOrder = 22;
+        if (!ghost) s.userData = { ti: i, end: nd.key };
         g.add(s);
-      });
-      if (tb.tip && tb.base) {
-        const a = v3(tb.base), b = v3(tb.tip), L = a.distanceTo(b);
-        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(tb.rt, tb.rb, L, 28, 1, true), mat(on ? 0.4 : 0.24));
+      }
+      for (let k = 0; k + 1 < ns.length; k++) {   // (the tube from node to node: it bends with the finger)
+        const a = v3(ns[k].p), b = v3(ns[k + 1].p), L = a.distanceTo(b);
+        if (L < 1e-6) continue;
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(ns[k + 1].r, ns[k].r, L, 28, 1, true), mat(on ? 0.4 : 0.24));
         cyl.position.copy(a.clone().add(b).multiplyScalar(0.5));
         cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
         cyl.renderOrder = 21; g.add(cyl);
-        const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]),
+      }
+      if (ns.length > 1) {
+        const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(ns.map((nd) => v3(nd.p))),
           new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.9 }));
         ln.renderOrder = 23; g.add(ln);
       }
     };
-    const strip = (A: FingerTube, B: FingerTube, ghost: boolean) => {
-      const pts = [A.tip!, B.tip!, B.base!, A.base!].map(v3);
-      const geo = new THREE.BufferGeometry().setFromPoints([pts[0], pts[1], pts[2], pts[0], pts[2], pts[3]]);
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: ghost ? 0xadb5bd : 0xff6b6b, transparent: true,
-        opacity: ghost ? 0.2 : 0.3, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
+    const strip = (A: FingerTube, B: FingerTube, ghost: boolean) => {   // (segment by segment, as it is cut)
+      const a = nodesOf(A).map((nd) => v3(nd.p)), b = nodesOf(B).map((nd) => v3(nd.p));
+      const pts: THREE.Vector3[] = [];
+      for (let k = 0; k + 1 < Math.min(a.length, b.length); k++) pts.push(a[k], a[k + 1], b[k + 1], a[k], b[k + 1], b[k]);
+      const m = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(pts), new THREE.MeshBasicMaterial({ color: ghost ? 0xadb5bd : 0xff6b6b,
+        transparent: true, opacity: ghost ? 0.2 : 0.3, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
       m.renderOrder = 20; g.add(m);
     };
     tubes.forEach((tb, i) => draw(tb, i, false));
@@ -250,7 +282,7 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
 
   // ---- marking: a click - the tip, then the base, then the next finger's tip; an end dragged; Shift+wheel - its radius
   const press = useRef<{ x: number; y: number } | null>(null);
-  const drag = useRef<{ ti: number; end: 'tip' | 'base' } | null>(null);
+  const drag = useRef<{ ti: number; end: NodeKey } | null>(null);
   const rayAt = (e: { clientX: number; clientY: number }) => {
     const c = ctx.current;
     const rect = (host.current as HTMLDivElement).getBoundingClientRect();
@@ -261,14 +293,13 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
   const nearEnd = (e: { clientX: number; clientY: number }, px: number) => {
     const c = ctx.current;
     const rect = (host.current as HTMLDivElement).getBoundingClientRect();
-    let best: { ti: number; end: 'tip' | 'base'; d: number } | null = null;
-    tubesRef.current.forEach((tb, ti) => (['tip', 'base'] as const).forEach((end) => {
-      const p = tb[end]; if (!p) return;
-      const v = v3(p).project(c.cam);
+    let best: { ti: number; end: NodeKey; d: number } | null = null;
+    tubesRef.current.forEach((tb, ti) => nodesOf(tb).forEach((nd) => {
+      const v = v3(nd.p).project(c.cam);
       const d = Math.hypot((v.x + 1) / 2 * rect.width - (e.clientX - rect.left), (1 - v.y) / 2 * rect.height - (e.clientY - rect.top)) - (ti === active ? 6 : 0);
-      if (d < px && (!best || d < best.d)) best = { ti, end, d };
+      if (d < px && (!best || d < best.d)) best = { ti, end: nd.key, d };
     }));
-    return best as { ti: number; end: 'tip' | 'base'; d: number } | null;
+    return best as { ti: number; end: NodeKey; d: number } | null;
   };
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0 || !ready) return;
@@ -284,7 +315,7 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
       return d < Math.max(5, R * 0.5);
     });
     if (hit && !e.altKey) {   // (an end grabbed: dragged over the skin)
-      drag.current = hit.object.userData as { ti: number; end: 'tip' | 'base' };
+      drag.current = hit.object.userData as { ti: number; end: NodeKey };
       hist.current.push(tubesRef.current);
       setActive(drag.current.ti);
       (e.target as Element).setPointerCapture?.(e.pointerId);
@@ -299,7 +330,7 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
     if (!hit || !hit.face) return;
     const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
     const { p } = axisAt(hit.point, n);
-    setTubes((ts) => ts.map((tb, i) => (i === dg.ti ? { ...tb, [dg.end]: p } : tb)));
+    setTubes((ts) => ts.map((tb, i) => (i === dg.ti ? setNode(tb, dg.end, p) : tb)));
     setDirty(true);
   };
   const up = (e: React.PointerEvent) => {
@@ -331,8 +362,11 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
       e.preventDefault(); e.stopPropagation();
       const k = (e.deltaY || e.deltaX) < 0 ? 1.06 : 1 / 1.06;
       const h = height.current;
-      setTubes((ts) => ts.map((tb, i) => (i !== best.ti ? tb : best.end === 'tip'
-        ? { ...tb, fit: false, rt: Math.min(0.04 * h, Math.max(0.001 * h, tb.rt * k)) } : { ...tb, fit: false, rb: Math.min(0.04 * h, Math.max(0.001 * h, tb.rb * k)) })));
+      setTubes((ts) => ts.map((tb, i) => {
+        if (i !== best.ti) return tb;
+        const nd = nodesOf(tb).find((x) => x.key === best.end);
+        return nd ? setNode(tb, best.end, undefined, Math.min(0.04 * h, Math.max(0.001 * h, nd.r * k))) : tb;
+      }));
       setActive(best.ti); setDirty(true);
     };
     el.addEventListener('wheel', wheel, { capture: true, passive: false });

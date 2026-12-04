@@ -2108,14 +2108,33 @@ def _hull_mesh(P):
     return V, F
 
 
+JOINTS = (0.45, 0.75)   # (a finger's two knuckles from its base: where the joints' spheres go unless moved)
+
+
 def tube_axis(tb):
     b, t = np.asarray(tb["base"][:3], float), np.asarray(tb["tip"][:3], float)
     d = t - b
     return b, t, d / max(float(np.linalg.norm(d)), 1e-9), float(tb["rb"]), float(tb["rt"])
 
 
-def tube_points(tb, dirs, half_base=False):
+def tube_chain(tb) -> list:
+    """a finger's tube as its nodes from the base to the tip - [(point, radius)]: the base, the two joints (the screen's
+    spheres on the knuckles: where the user put them, else on the axis at JOINTS, a little thicker) and the tip"""
+    b, t, _, rb, rt = tube_axis(tb)
+    js = tb.get("joints") or []
+    rj = tb.get("rj") or []
+    nodes = [(b, rb)]
+    for k, f in enumerate(JOINTS):
+        p_ = np.asarray(js[k][:3], float) if k < len(js) and js[k] else b + (t - b) * f
+        r_ = float(rj[k]) if k < len(rj) and rj[k] else (rb + (rt - rb) * f) * 1.08
+        nodes.append((p_, r_))
+    nodes.append((t, rt))
+    return nodes
+
+
+def tube_points(tb, dirs, half_base=False, k=1.0):
     b, t, d, rb, rt = tube_axis(tb)
+    rb, rt = rb * k, rt * k
     base = b + rb * dirs
     if half_base:   # (the base's half towards the tip and its ring: nothing behind the base is cut)
         base = np.vstack([base[(dirs @ d) >= 0], b + rb * (dirs - np.outer(dirs @ d, d))[np.abs(dirs @ d) < 0.25]])
@@ -2151,6 +2170,50 @@ def tube_mesh(tb, nseg=32, ncap=6, nbody=10):
     return np.asarray(V, float), np.asarray(F, np.int64)
 
 
+def chain_mesh(nodes, nseg=32, ncap=6, nper=5):
+    """a finger's whole tube as one closed mesh - rings along its nodes (base, joints, tip: the radius from node to node,
+    so a joint thicker than the rest stands out), a half sphere at the base and at the tip -> V, F. One mesh, not a
+    tube per segment: the segments' end spheres lay on each other and the exact Boolean failed on such surfaces"""
+    P = [np.asarray(p_, float) for p_, _ in nodes]
+    R = [float(r_) for _, r_ in nodes]
+    m = len(P)
+    seg = [P[i + 1] - P[i] for i in range(m - 1)]
+    seg = [x / max(np.linalg.norm(x), 1e-12) for x in seg]
+    nd = [seg[0]] + [(seg[i - 1] + seg[i]) / max(np.linalg.norm(seg[i - 1] + seg[i]), 1e-12) for i in range(1, m - 1)] + [seg[-1]]
+    centres, radii, dirs = [], [], []
+    for th in np.linspace(0, np.pi / 2, ncap + 1)[1:]:   # (the base's half sphere)
+        centres.append(P[0] - nd[0] * R[0] * np.cos(th)); radii.append(R[0] * np.sin(th)); dirs.append(nd[0])
+    for i in range(m - 1):
+        for t in np.arange(nper) / nper:
+            dd = nd[i] * (1 - t) + nd[i + 1] * t
+            centres.append(P[i] * (1 - t) + P[i + 1] * t); radii.append(R[i] * (1 - t) + R[i + 1] * t)
+            dirs.append(dd / max(np.linalg.norm(dd), 1e-12))
+    for th in np.linspace(np.pi / 2, 0, ncap + 1)[:-1]:   # (the tip's)
+        centres.append(P[-1] + nd[-1] * R[-1] * np.cos(th)); radii.append(R[-1] * np.sin(th)); dirs.append(nd[-1])
+    u = np.cross(dirs[0], [0.0, 1.0, 0.0] if abs(dirs[0][1]) < 0.9 else [1.0, 0.0, 0.0])
+    u /= np.linalg.norm(u)
+    ang = np.linspace(0, 2 * np.pi, nseg, endpoint=False)
+    V = [P[0] - nd[0] * R[0]]
+    for c_, r_, d_ in zip(centres, radii, dirs):
+        u = u - u.dot(d_) * d_   # (carried along the chain: the rings do not twist)
+        u /= max(np.linalg.norm(u), 1e-12)
+        w = np.cross(d_, u)
+        V += [c_ + r_ * (np.cos(a_) * u + np.sin(a_) * w) for a_ in ang]
+    V.append(P[-1] + nd[-1] * R[-1])
+    F, n_r, last = [], len(centres), len(V) - 1
+    for j in range(nseg):
+        F.append([0, 1 + (j + 1) % nseg, 1 + j])
+    for i in range(n_r - 1):
+        o0, o1 = 1 + i * nseg, 1 + (i + 1) * nseg
+        for j in range(nseg):
+            j2 = (j + 1) % nseg
+            F += [[o0 + j, o0 + j2, o1 + j2], [o0 + j, o1 + j2, o1 + j]]
+    o = 1 + (n_r - 1) * nseg
+    for j in range(nseg):
+        F.append([o + j, o + (j + 1) % nseg, last])
+    return np.asarray(V, float), np.asarray(F, np.int64)
+
+
 def tubes_of(st: dict, M) -> tuple:
     """the tubes as the state keeps them (with «mirrored» their mates on the other hand: the marks mirrored across
     x = 0 and fitted to that hand - mirror_fit - where the user marked none there), grouped by hand in the order they
@@ -2160,7 +2223,8 @@ def tubes_of(st: dict, M) -> tuple:
     height = float(np.ptp(V[:, 1])) or 1.0
     centre = (V.min(0) + V.max(0)) / 2
     tubes = [{"base": [float(x) for x in tb["base"][:3]], "tip": [float(x) for x in tb["tip"][:3]],
-              "rb": float(tb.get("rb") or 0.006 * height), "rt": float(tb.get("rt") or 0.005 * height)}
+              "rb": float(tb.get("rb") or 0.006 * height), "rt": float(tb.get("rt") or 0.005 * height),
+              "joints": [[float(x) for x in j[:3]] for j in tb.get("joints") or [] if j], "rj": [float(x) for x in tb.get("rj") or []]}
              for tb in fg.get("tubes") or [] if tb.get("base") and tb.get("tip")]
     side = lambda tb: (np.asarray(tb["base"]) + np.asarray(tb["tip"]))[0] / 2 > centre[0]  # noqa: E731
     hands = {}
@@ -2173,59 +2237,80 @@ def tubes_of(st: dict, M) -> tuple:
             pts = [p for tb in hands[sd] for p in (tb["base"], tb["tip"])]
             R, t = mirror_fit(V, pts, height)
             mir = lambda p: list(np.asarray([-p[0], p[1], p[2]]) @ R.T + t)  # noqa: E731
-            hands[not sd] = [{**tb, "base": mir(tb["base"]), "tip": mir(tb["tip"])} for tb in hands[sd]]
+            hands[not sd] = [{**tb, "base": mir(tb["base"]), "tip": mir(tb["tip"]), "joints": [mir(j) for j in tb["joints"]]}
+                             for tb in hands[sd]]
     return [hands[k] for k in sorted(hands)], height, centre
 
 
 def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
-    """the pieces the exact Boolean takes out, and the gaps' middle lines as marked gaps would give them: per pair of
-    fingers next to each other its hull (role 0) and its two tubes (roles 1, 2: taken away from the hull first) ->
-    {piece_V, piece_F, piece_of (per face), piece_role, piece_gap, cuts: [{top, bottom}] (glTF)}"""
+    """what the exact Boolean takes out, per hand one piece: the slots' pieces (role 0: per pair of fingers next to each
+    other, per segment of their tubes - base, joint, joint, tip - the hull of the two segments' facing halves and of the
+    room between them through the hand) joined, less each finger's whole tube (role 1: chain_mesh) - so no cut runs over
+    walls an earlier one made (two pieces taking away the same tube: the second one's faces lay on the first one's
+    walls, and the exact Boolean threw the whole body away). -> {piece_V, piece_F, piece_of (per face), piece_role,
+    piece_gap (the hand), cuts: [{top, bottom}] (glTF)}. Through the hand: the normal of the hand's plane (all its
+    nodes) - a pair's own one tilted with a thumb 36 degrees off the index"""
     dirs = _fib_dirs()
     Vs, Fs, of, role, gapi, cuts = [], [], [], [], [], []
     off, k = 0, 0
     gap_min = 0.0012 * height if gap_min is None else gap_min
-    for hand in hands:
-        for A, B in zip(hand, hand[1:]):
-            # (two tubes that overlap - a finger's radius over half the room to the next - leave nothing to cut between
-            # them: for this slot both are made thinner at that end, so it is gap_min wide at least)
-            A, B = dict(A), dict(B)
-            for ka, kb, ka_r, kb_r in (("tip", "tip", "rt", "rt"), ("base", "base", "rb", "rb")):
-                room = float(np.linalg.norm(np.asarray(A[ka][:3]) - np.asarray(B[kb][:3]))) - gap_min
-                if A[ka_r] + B[kb_r] > room > 0:
-                    f = room / (A[ka_r] + B[kb_r])
-                    A[ka_r], B[kb_r] = A[ka_r] * f, B[kb_r] * f
-            bA, tA, dA, rbA, rtA = tube_axis(A)
-            bB, tB, dB, rbB, rtB = tube_axis(B)
-            d = dA + dB
-            d /= max(np.linalg.norm(d), 1e-9)
-            a = ((bB + tB) - (bA + tA)) / 2
-            a -= a.dot(d) * d
-            a /= max(np.linalg.norm(a), 1e-9)
-            v = np.cross(d, a)
-            if v[1] < 0:   # (up is the back of the hand: a T-pose's palms face down)
-                v = -v
-            r = max(rbA, rtA, rbB, rtB)
-            # (the two tubes' hull - between them the slot, rounded to their radii - and, through the hand's thickness,
-            # only the room between their facing sides: what joins the fingers over and under the slot goes, a finger's
-            # own back and palm stay - a tube a little thinner than its finger does not pare it all round)
-            P = np.vstack([tube_points(A, dirs, True), tube_points(B, dirs, True)])
-            inner = np.array([bA + a * rbA, tA + a * rtA, bB - a * rbB, tB - a * rtB])
-            P = np.vstack([P, inner + v * 2.5 * r, inner - v * 2.5 * r,
-                           np.vstack([tA + rtA * dirs, tB + rtB * dirs]) + d * 0.6 * max(rtA, rtB)])   # (past the tips too)
-            pieces = [_hull_mesh(P), tube_mesh(A), tube_mesh(B)]
-            g = len(cuts)
-            for ro, (V, F) in enumerate(pieces):
-                Vs.append(V)
-                Fs.append(F + off)
-                of += [k] * len(F)
-                role.append(ro)
-                gapi.append(g)
-                off += len(V)
-                k += 1
-            mid = np.linspace((tA + tB) / 2, (bA + bB) / 2, n)   # (from the tips in)
-            h = (rbA + rtA + rbB + rtB) / 4
+
+    def add(V, F, ro, g):
+        nonlocal off, k
+        Vs.append(V)
+        Fs.append(F + off)
+        of.extend([k] * len(F))
+        role.append(ro)
+        gapi.append(g)
+        off += len(V)
+        k += 1
+
+    for hi, hand in enumerate(hands):
+        chains = [[list(x) for x in tube_chain(tb)] for tb in hand]
+        if len(chains) < 2:
+            continue
+        allp = np.array([p_ for ch in chains for p_, _ in ch])
+        w_, U = np.linalg.eigh(np.cov((allp - allp.mean(0)).T))
+        v = U[:, 0] * (1 if U[1, 0] >= 0 else -1)   # (up is the back of the hand: a T-pose's palms face down)
+        # (two nodes that overlap - a finger's radius over half the room to the next - leave nothing to cut there: both
+        # made thinner, so the slot is gap_min wide at least)
+        for A, B in zip(chains, chains[1:]):
+            for j in range(len(A)):
+                room = float(np.linalg.norm(A[j][0] - B[j][0])) - gap_min
+                if A[j][1] + B[j][1] > room > 0:
+                    f = room / (A[j][1] + B[j][1])
+                    A[j][1], B[j][1] = A[j][1] * f, B[j][1] * f
+        for pi, (A, B) in enumerate(zip(chains, chains[1:])):
+            r = max(x[1] for x in A + B)
+            last = len(A) - 2
+            for j in range(len(A) - 1):
+                sa = {"base": A[j][0], "tip": A[j + 1][0], "rb": A[j][1], "rt": A[j + 1][1]}
+                sb = {"base": B[j][0], "tip": B[j + 1][0], "rb": B[j][1], "rt": B[j + 1][1]}
+                bA, tA, dA, rbA, rtA = tube_axis(sa)
+                bB, tB, dB, rbB, rtB = tube_axis(sb)
+                d = dA + dB
+                d /= max(np.linalg.norm(d), 1e-9)
+                a = ((bB + tB) - (bA + tA)) / 2
+                a -= a.dot(d) * d
+                a /= max(np.linalg.norm(a), 1e-9)
+                # (the two segments' facing halves, a little inside the tubes - each piece by its own few hundredths, so
+                # no two pieces' faces lie on each other - and, through the hand's thickness, only the room between
+                # their facing sides: what joins the fingers over and under the slot goes, a finger's back and palm stay)
+                kk = 0.97 - 0.004 * pi - 0.0013 * j
+                PA, PB = tube_points(sa, dirs, j == 0, kk), tube_points(sb, dirs, j == 0, kk)
+                PA = PA[((PA - (bA + tA) / 2) @ a) > -0.3 * max(rbA, rtA)]
+                PB = PB[((PB - (bB + tB) / 2) @ a) < 0.3 * max(rbB, rtB)]
+                inner = np.array([bA + a * rbA * kk, tA + a * rtA * kk, bB - a * rbB * kk, tB - a * rtB * kk])
+                P = np.vstack([PA, PB, inner + v * 1.6 * r, inner - v * 1.6 * r])
+                if j == last:   # (past the tips too)
+                    P = np.vstack([P, np.vstack([tA + rtA * dirs, tB + rtB * dirs]) + d * 0.6 * max(rtA, rtB)])
+                add(*_hull_mesh(P), 0, hi)
+            mids = np.array([(pa + pb) / 2 for (pa, _), (pb, _) in zip(A, B)])[::-1]   # (from the tips in)
+            mid = _resample(mids, n)
+            h = float(np.mean([x[1] for x in A + B]))
             cuts.append({"top": (mid + v * h).tolist(), "bottom": (mid - v * h).tolist()})
+        for ch in chains:   # (each finger's tube once, as thinned for its slots)
+            add(*chain_mesh([(np.asarray(p_), r_) for p_, r_ in ch]), 1, hi)
     if not Vs:
         return {}
     return {"piece_V": np.concatenate(Vs), "piece_F": np.concatenate(Fs), "piece_of": np.asarray(of, np.int64),
@@ -2513,7 +2598,9 @@ def save_fingers(cat: str, stem: str, cfg: dict, fingers: dict) -> dict:
     clean = [{"top": [[float(x) for x in p[:6]] for p in c.get("top") or []],
               "bottom": [[float(x) for x in p[:6]] for p in c.get("bottom") or []]} for c in fingers.get("cuts") or []]
     tubes = [{"base": [float(x) for x in tb["base"][:6]], "tip": [float(x) for x in tb["tip"][:6]],
-              "rb": float(tb.get("rb") or 0), "rt": float(tb.get("rt") or 0), "fit": bool(tb.get("fit", True))}
+              "rb": float(tb.get("rb") or 0), "rt": float(tb.get("rt") or 0), "fit": bool(tb.get("fit", True)),
+              "joints": [[float(x) for x in j[:6]] for j in tb.get("joints") or [] if j], "rj": [float(x) for x in tb.get("rj") or []],
+              "jfit": bool(tb.get("jfit", True))}
              for tb in fingers.get("tubes") or [] if tb.get("base") and tb.get("tip")]   # (the fingers as tubes; fit: radii by the app)
     st["fingers"] = {**old, "cuts": clean, "tubes": tubes, "gap": float(fingers.get("gap", old.get("gap", 0.0012))),
                      "sym": bool(fingers.get("sym", old.get("sym", True))), "round": bool(fingers.get("round", old.get("round", True)))}

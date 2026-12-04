@@ -178,7 +178,11 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
         sc.collection.objects.link(o_)
         return o_
 
-    def boolean(target, tool, op="DIFFERENCE", hole=False):
+    def boolean(target, tool, op="DIFFERENCE", hole=False, guard=False):
+        """the Boolean applied; with guard (the model itself) a cut that throws most of it away (the exact solver
+        misled) is undone -> whether it held"""
+        before = len(target.data.polygons)
+        keep = target.data.copy() if guard else None
         md = target.modifiers.new("b", "BOOLEAN")
         md.operation, md.object, md.solver, md.material_mode = op, tool, "EXACT", "TRANSFER"
         if hole:
@@ -187,8 +191,16 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
         bpy.context.view_layer.objects.active = target
         target.select_set(True)
         bpy.ops.object.modifier_apply(modifier=md.name)
+        if keep is not None:
+            if len(target.data.polygons) < 0.6 * before:
+                broken = target.data
+                target.data = keep
+                bpy.data.meshes.remove(broken)
+                return False
+            bpy.data.meshes.remove(keep)
+        return True
 
-    cutters = []
+    cutters, bad_pieces, turned_pieces = [], [], []
     if "piece_V" in z.files and len(z["piece_role"]):   # (the fingers as tubes: per gap its hull less its two tubes)
         PV, PF, Pof = z["piece_V"], z["piece_F"], z["piece_of"]
         objs = {}
@@ -197,14 +209,34 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
             used = np.unique(fk)
             remap = {int(u): i for i, u in enumerate(used)}
             objs[k] = closed(f"finger_piece_{k}", PV[used], [[remap[int(i)] for i in f] for f in fk])
-        for g in sorted(set(int(x) for x in z["piece_gap"])):
+        for g in sorted(set(int(x) for x in z["piece_gap"])):   # (a hand: its slots' pieces joined, its fingers' tubes taken out)
             ks = [k for k in objs if int(z["piece_gap"][k]) == g]
-            hull = next(objs[k] for k in ks if int(z["piece_role"][k]) == 0)
+            hulls = [objs[k] for k in ks if int(z["piece_role"][k]) == 0]
+            if not hulls:
+                continue
+            cut = hulls[0]
+            for h in hulls[1:]:
+                boolean(cut, h, "UNION")
+                bpy.data.objects.remove(h)
             for k in ks:
                 if int(z["piece_role"][k]):
-                    boolean(hull, objs[k])
+                    boolean(cut, objs[k])
                     bpy.data.objects.remove(objs[k])
-            cutters.append(hull)
+            # (a piece the Boolean made inside out takes the hand away, or leaves its wedge standing: turned right; one
+            # not closed is left out - a slot uncut is better than a model spoiled)
+            cb = bmesh.new()
+            cb.from_mesh(cut.data)
+            if not cb.faces or any(not e.is_manifold for e in cb.edges):
+                cb.free()
+                bad_pieces.append(g)
+                bpy.data.objects.remove(cut)
+                continue
+            if cb.calc_volume(signed=True) < 0:
+                bmesh.ops.reverse_faces(cb, faces=cb.faces)
+                cb.to_mesh(cut.data)
+                turned_pieces.append(g)
+            cb.free()
+            cutters.append(cut)
     else:
         cutters.append(closed("finger_cutter", z["V"], z["F"]))
     mw = ob.matrix_world
@@ -214,12 +246,41 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6 * sz / max(mw.to_scale()))
     open_edges = sum(1 for e in bm.edges if not e.is_manifold)
     bm.to_mesh(me)
+    from mathutils.bvhtree import BVHTree
+    bm.normal_update()
+    orig = BVHTree.FromBMesh(bm)   # (the surface before the cut: a wall the cut made out of it is junk - below)
     bm.free()
     keep_mat = collections.Counter(p.material_index for p in me.polygons).most_common(1)[0][0] if me.polygons else 0
-    for co in cutters:   # (one at a time: two gaps' pieces may overlap over the finger between them)
-        boolean(ob, co, hole=bool(open_edges))   # (a mesh with holes: the exact solver told to take it as closed)
+    undone = []
+    for i_, co in enumerate(cutters):   # (one at a time: a hand's piece, or the gaps' slabs)
+        if not boolean(ob, co, hole=bool(open_edges), guard=True):   # (a mesh with holes: the exact solver told to take it as closed)
+            undone.append(i_)
         bpy.data.objects.remove(co)
     slot = next((i for i, s in enumerate(ob.material_slots) if s.material == wall_mat), None)
+    junk = 0
+    if slot is not None:
+        # a cutter's faces OUT of the body that stayed as walls (a piece the Boolean took inside out; a mesh with holes
+        # cut «hole tolerant») - a wedge stood on hero_goblin's fingers where the slot's piece reached over them. A wall
+        # the cut really makes lies inside the old surface: the ones over it (past a millimetre or so) go
+        tol = 6e-4 * sz / max(mw.to_scale())
+        jb = bmesh.new()
+        jb.from_mesh(me)
+        out_f = []
+        for f in jb.faces:
+            if f.material_index != slot:
+                continue
+            c = f.calc_center_median()
+            loc, nrm, _, dist = orig.find_nearest(c)
+            if loc is not None and (c - loc).dot(nrm) > tol:
+                out_f.append(f)
+        if out_f:
+            bmesh.ops.delete(jb, geom=out_f, context="FACES")
+            loose = [v for v in jb.verts if not v.link_faces]
+            if loose:
+                bmesh.ops.delete(jb, geom=loose, context="VERTS")
+            jb.to_mesh(me)
+        junk = len(out_f)
+        jb.free()
     if slot is not None and "piece_V" in z.files:   # (the tubes' walls are curved: shaded smooth, not in facets)
         for pg in me.polygons:
             if pg.material_index == slot:
@@ -555,7 +616,7 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
     for p_ in me.polygons:
         p_.use_smooth = True
     info["fingers"] = {"wall_faces": len(walls), "islands": placed, "of": len(pieces), "shrunk": shrunk, "lost_loops": lost,
-                       "px_per_unit": round(D, 1), "open_edges": open_edges, "round": rnd, "seconds": round(time.time() - t, 1)}
+                       "px_per_unit": round(D, 1), "open_edges": open_edges, "junk_walls": junk, "pieces_left_out": bad_pieces, "pieces_turned": turned_pieces, "cuts_undone": undone, "round": rnd, "seconds": round(time.time() - t, 1)}
 
 if "bake" in opt:   # ---- D
     t = time.time()
