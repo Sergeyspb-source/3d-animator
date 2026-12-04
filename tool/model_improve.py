@@ -2095,6 +2095,7 @@ def _fib_dirs(n=96):
 
 
 JOINTS = (0.45, 0.75)   # (a finger's two knuckles from its base: where the joints' spheres go unless moved)
+JOINTS_THUMB = (0.5,)   # (a thumb: a phalanx fewer - its one joint between its two; its third bone is in the palm)
 
 
 def tube_axis(tb):
@@ -2104,13 +2105,17 @@ def tube_axis(tb):
 
 
 def tube_chain(tb) -> list:
-    """a finger's tube as its nodes from the base to the tip - [(point, radius)]: the base, the two joints (the screen's
-    spheres on the knuckles: where the user put them, else on the axis at JOINTS, a little thicker) and the tip"""
+    """a finger's tube as its nodes from the base to the tip - [(point, radius)]: the base, the joints (the screen's
+    spheres on the knuckles: two, a thumb's one - where the user put them, else on the axis at JOINTS / JOINTS_THUMB, a
+    little thicker) and the tip"""
     b, t, _, rb, rt = tube_axis(tb)
+    fr = JOINTS_THUMB if tb.get("thumb") else JOINTS
     js = tb.get("joints") or []
     rj = tb.get("rj") or []
+    if len(js) != len(fr):   # (joints of another count - the finger was another before: on the axis again)
+        js, rj = [], []
     nodes = [(b, rb)]
-    for k, f in enumerate(JOINTS):
+    for k, f in enumerate(fr):
         p_ = np.asarray(js[k][:3], float) if k < len(js) and js[k] else b + (t - b) * f
         r_ = float(rj[k]) if k < len(rj) and rj[k] else (rb + (rt - rb) * f) * 1.08
         nodes.append((p_, r_))
@@ -2137,12 +2142,16 @@ def tubes_of(st: dict, M) -> tuple:
     centre = (V.min(0) + V.max(0)) / 2
     tubes = [{"base": [float(x) for x in tb["base"][:3]], "tip": [float(x) for x in tb["tip"][:3]],
               "rb": float(tb.get("rb") or 0.006 * height), "rt": float(tb.get("rt") or 0.005 * height),
-              "joints": [[float(x) for x in j[:3]] for j in tb.get("joints") or [] if j], "rj": [float(x) for x in tb.get("rj") or []]}
+              "joints": [[float(x) for x in j[:3]] for j in tb.get("joints") or [] if j], "rj": [float(x) for x in tb.get("rj") or []],
+              "thumb": bool(tb.get("thumb"))}
              for tb in fg.get("tubes") or [] if tb.get("base") and tb.get("tip")]
     side = lambda tb: (np.asarray(tb["base"]) + np.asarray(tb["tip"]))[0] / 2 > centre[0]  # noqa: E731
     hands = {}
     for tb in tubes:
         hands.setdefault(side(tb), []).append(tb)
+    for hd in hands.values():   # (a hand's first finger is its thumb - marked so, or so taken for marks made before)
+        if not any(tb.get("thumb") for tb in hd):
+            hd[0]["thumb"] = True
     if fg.get("sym", True):
         for sd in list(hands):
             if (not sd) in hands:
@@ -2242,7 +2251,23 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
         w_, U = np.linalg.eigh(np.cov((allp - allp.mean(0)).T))
         v = U[:, 0] * (1 if U[1, 0] >= 0 else -1)   # (up is the back of the hand: a T-pose's palms face down)
         pieces = []
+        def at(ch, fs):
+            """a chain resampled at fractions of its length along it (the points and radii between nodes)"""
+            P_ = np.array([p_ for p_, _ in ch], float)
+            R_ = np.array([r_ for _, r_ in ch], float)
+            cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P_, axis=0), axis=1))]
+            u = cum / max(cum[-1], 1e-12)
+            return [[np.array([np.interp(f, u, P_[:, k]) for k in range(3)]), float(np.interp(f, u, R_))] for f in fs]
+
+        def fracs(ch):
+            P_ = np.array([p_ for p_, _ in ch], float)
+            cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P_, axis=0), axis=1))]
+            return cum / max(cum[-1], 1e-12)
+
         for pi, (A0, B0) in enumerate(zip(chains, chains[1:])):
+            if len(A0) != len(B0):   # (a thumb's chain beside an index's: both at the places of either's nodes)
+                fs = np.unique(np.round(np.r_[fracs(A0), fracs(B0)], 4))
+                A0, B0 = at(A0, fs), at(B0, fs)
             # this pair's own radii, node by node: two tubes that overlap made thinner (the slot gap_min wide at
             # least); a tube thinner than half the room to its neighbour made wider up to it (1.5 times at most) - a
             # finger's tube short of its edge let the slot run over the finger's own back and cut a strip off it
@@ -2302,7 +2327,8 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
             mid = _resample(mids, n)
             h = float(np.mean([x[1] for x in A + B]))
             cuts.append({"top": (mid + v * h).tolist(), "bottom": (mid - v * h).tolist()})
-        vm = cut_volume(pieces, max(0.0006 * height, 1e-5)) if pieces else None   # (0.6 mm a voxel on a figure a metre tall)
+        # (0.4 mm a voxel on a figure a metre tall: at 0.6 the slot's rim came out in teeth)
+        vm = cut_volume(pieces, max(0.0004 * height, 1e-5)) if pieces else None
         if vm is not None:
             add(*vm, 0, hi)
     if not Vs:
@@ -2348,7 +2374,7 @@ def mirror_fit(V, pts, height, rounds=40):
     return (R, t) if err(R, t) < e0 else eye
 
 
-def finger_walls_fill(glb: Path, walls_npy: Path, out: Path, cutter_npz: Path = None) -> dict:
+def finger_walls_fill(glb: Path, walls_npy: Path, out: Path, cutter_npz: Path = None, shade: float = 1.0) -> dict:
     """the cut's new walls painted with the skin round them: per texel the colour of the surface nearest it (its 48
     nearest texels off the walls, weighted by distance - the back's and the palm's edges meeting in the middle), with
     the skin's own pattern laid in - the fine part of a square of the atlas piece next to the wall (its jumps pressed),
@@ -2463,7 +2489,13 @@ def finger_walls_fill(glb: Path, walls_npy: Path, out: Path, cutter_npz: Path = 
                 pieces += 1
     nw = pieces
     out_img = tex.copy()
-    out_img[wy, wx] = col
+    # (shade < 1: the walls a little darker than the skin round them - a slot between fingers is in their shadow; at the
+    # skin's own brightness the slot's narrow upper wall read as a pale strip along each finger); the darkening comes in
+    # over the first few millimetres off the skin, so the wall's ragged edge on it does not show as a line of teeth
+    ramp = 0.004 * float(np.ptp(V[:, 1]))
+    x_ = np.clip(dd[:, 0] / max(ramp, 1e-9), 0, 1)
+    sh = 1 - (1 - shade) * x_ * x_ * (3 - 2 * x_)
+    out_img[wy, wx] = col * sh[:, None]
     # (round the walls: the same colours a few pixels out, where nothing else lies)
     ring = binary_dilation(wmask, iterations=2) & ~covered.reshape(H, W) & ~wmask
     _, (iy, ix) = distance_transform_edt(~wmask, return_indices=True)
@@ -2542,7 +2574,7 @@ def cut_fingers(cat: str, stem: str, cfg: dict, draft_dir: Path, log=None) -> di
     say("fingers")
     res = blender(cfg, [uncut, d / "fingers_raw.glb", f"fingers={npz}", f"walls={d / 'fingers_walls.npy'}"])
     say("fingers fill")
-    fill = finger_walls_fill(d / "fingers_raw.glb", d / "fingers_walls.npy", d / "fingers.glb", npz)
+    fill = finger_walls_fill(d / "fingers_raw.glb", d / "fingers_walls.npy", d / "fingers.glb", npz, shade=0.82 if tubes else 1.0)
     shutil.copy2(d / "fingers.glb", base)
     info_p = Path(draft_dir) / f"{stem}.json"
     info = json.loads(info_p.read_text(encoding="utf-8")) if info_p.exists() else {}
@@ -2595,7 +2627,7 @@ def save_fingers(cat: str, stem: str, cfg: dict, fingers: dict) -> dict:
     tubes = [{"base": [float(x) for x in tb["base"][:6]], "tip": [float(x) for x in tb["tip"][:6]],
               "rb": float(tb.get("rb") or 0), "rt": float(tb.get("rt") or 0), "fit": bool(tb.get("fit", True)),
               "joints": [[float(x) for x in j[:6]] for j in tb.get("joints") or [] if j], "rj": [float(x) for x in tb.get("rj") or []],
-              "jfit": bool(tb.get("jfit", True))}
+              "jfit": bool(tb.get("jfit", True)), "thumb": bool(tb.get("thumb"))}
              for tb in fingers.get("tubes") or [] if tb.get("base") and tb.get("tip")]   # (the fingers as tubes; fit: radii by the app)
     st["fingers"] = {**old, "cuts": clean, "tubes": tubes, "gap": float(fingers.get("gap", old.get("gap", 0.0012))),
                      "sym": bool(fingers.get("sym", old.get("sym", True))), "round": bool(fingers.get("round", old.get("round", True)))}

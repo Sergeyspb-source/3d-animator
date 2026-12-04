@@ -216,9 +216,9 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
                 continue
             cut = hulls[0]
             nf = len(cut.data.polygons)
-            if nf > 80000:   # (the hand's volume from its grid: dense - thinned, its shape kept, before the cut)
+            if nf > 160000:   # (the hand's volume from its grid: dense - thinned, its shape kept, before the cut)
                 dm = cut.modifiers.new("d", "DECIMATE")
-                dm.ratio = 80000 / nf
+                dm.ratio = 160000 / nf
                 bpy.ops.object.select_all(action="DESELECT")
                 bpy.context.view_layer.objects.active = cut
                 cut.select_set(True)
@@ -267,7 +267,8 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
     from mathutils.bvhtree import BVHTree
     bm.normal_update()
     orig = BVHTree.FromBMesh(bm)   # (the surface before the cut: a wall the cut made out of it is junk - below)
-    bm.free()
+    src_bm = bm   # (kept: its faces' UVs for the walls that only graze the skin - below)
+    src_bm.faces.ensure_lookup_table()
     keep_mat = collections.Counter(p.material_index for p in me.polygons).most_common(1)[0][0] if me.polygons else 0
     undone = []
     for i_, co in enumerate(cutters):   # (one at a time: a hand's piece, or the gaps' slabs)
@@ -275,7 +276,7 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
             undone.append(i_)
         bpy.data.objects.remove(co)
     slot = next((i for i, s in enumerate(ob.material_slots) if s.material == wall_mat), None)
-    junk = 0
+    junk = grazed = 0
     if slot is not None:
         # a cutter's faces OUT of the body that stayed as walls (a piece the Boolean took inside out; a mesh with holes
         # cut «hole tolerant») - a wedge stood on hero_goblin's fingers where the slot's piece reached over them. A wall
@@ -299,6 +300,37 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
             jb.to_mesh(me)
         junk = len(out_f)
         jb.free()
+        # a wall that only grazes the skin (the cut's surface all but on the old one, facing as it does: the thin
+        # ragged strips along a slot's rim on the back of the fingers) is the skin again - its material and its UVs
+        # the uncut surface's under it (from the face nearest its middle, so a strip never spans an atlas seam)
+        from mathutils.geometry import barycentric_transform
+        tol_s = 4e-4 * sz / max(mw.to_scale())
+        sb = bmesh.new()
+        sb.from_mesh(me)
+        sb.normal_update()
+        suv = sb.loops.layers.uv.active
+        ouv = src_bm.loops.layers.uv.active
+        for f in sb.faces:
+            if f.material_index != slot or suv is None or ouv is None:
+                continue
+            loc, nrm, fi, _ = orig.find_nearest(f.calc_center_median())
+            if loc is None or f.normal.dot(nrm) < 0.6:
+                continue
+            if any(orig.find_nearest(v.co)[3] > tol_s for v in f.verts):
+                continue
+            of = src_bm.faces[fi]
+            if len(of.verts) != 3:
+                continue
+            a, b, c = (x.vert.co for x in of.loops)
+            ua, ub, uc = (Vector((*x[ouv].uv, 0.0)) for x in of.loops)
+            for l in f.loops:
+                l[suv].uv = barycentric_transform(l.vert.co, a, b, c, ua, ub, uc).to_2d()
+            f.material_index = of.material_index
+            grazed += 1
+        if grazed:
+            sb.to_mesh(me)
+        sb.free()
+    src_bm.free()
     if slot is not None and "piece_V" in z.files:   # (the tubes' walls are curved: shaded smooth, not in facets)
         for pg in me.polygons:
             if pg.material_index == slot:
@@ -634,7 +666,7 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
     for p_ in me.polygons:
         p_.use_smooth = True
     info["fingers"] = {"wall_faces": len(walls), "islands": placed, "of": len(pieces), "shrunk": shrunk, "lost_loops": lost,
-                       "px_per_unit": round(D, 1), "open_edges": open_edges, "junk_walls": junk, "pieces_left_out": bad_pieces, "pieces_turned": turned_pieces, "pieces_open": open_pieces, "cuts_undone": undone, "round": rnd, "seconds": round(time.time() - t, 1)}
+                       "px_per_unit": round(D, 1), "open_edges": open_edges, "junk_walls": junk, "grazing_walls": grazed, "pieces_left_out": bad_pieces, "pieces_turned": turned_pieces, "pieces_open": open_pieces, "cuts_undone": undone, "round": rnd, "seconds": round(time.time() - t, 1)}
 
 if "bake" in opt:   # ---- D
     t = time.time()
