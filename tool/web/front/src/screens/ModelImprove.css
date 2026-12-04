@@ -43,3 +43,4 @@
 .brush-ring circle.src { stroke: #ffa94d; stroke-dasharray: 4 3; }
 .brush-src circle, .brush-src line { fill: none; stroke: #ffa94d; stroke-width: 1.6; pointer-events: none; }
 .tone-swatch { display: inline-block; width: 16px; height: 16px; border-radius: 3px; border: 1px solid var(--seam); }
+.ft-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }

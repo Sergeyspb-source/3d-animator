@@ -388,6 +388,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
               <div className="imp-head">{t('web.imp_fg')}</div>
               <div className="field-note">{t('web.imp_fg_note')}</div>
               <Text size="xs" c="dimmed">{st.fingers?.cut ? t('web.imp_fg_state_cut', st.fingers.applied?.cuts ?? '', st.fingers.applied?.when ?? '')
+                : (st.fingers?.tubes || []).length ? t('web.imp_ft_state', (st.fingers?.tubes || []).length)
                 : (st.fingers?.cuts || []).length ? t('web.imp_fg_state', (st.fingers?.cuts || []).filter((g) => g.top.length >= 2 && g.bottom.length >= 2).length)
                 : t('web.imp_fg_none')}</Text>
               {st.fingers?.cut && st.improved && <Text size="xs" c="yellow.5">{t('web.imp_fg_improved_note')}</Text>}

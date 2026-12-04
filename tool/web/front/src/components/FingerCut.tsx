@@ -1,59 +1,35 @@
 // «Split the fingers» (Improve, step 1; model_improve.cut_fingers): a local generator's T-posed hand is a mitten - the
-// fingers one lump. Here each gap between two fingers is marked twice: a few points on the back of the hand and a few
-// on the palm, from the fingertips to the web. A point goes to the side its surface faces: the side of the gap's
-// points there so far (the first one: up is the back, a T-pose's palms face down). The right button turns, the middle
-// pans, the wheel zooms; Alt+click takes the nearest point away, Ctrl+Z the last one. Between a gap's two lines the strip
-// that will be cut out is shown; «mirrored»: each gap's mate on the other hand, grey. «Cut» sends the marks - the model
-// is cut anew from the uncut one each time, so a cut is fixed by moving its points and cutting again.
+// fingers one lump. Here each finger is marked as a tube: a click on its tip, a click at its base (where it leaves the
+// palm) - the tube's axis is put inside the finger (the click's ray through the finger: its middle), its radius the
+// finger's half thickness there; Shift+wheel over an end makes that end thicker or thinner (as the eyes' spheres), an
+// end is dragged to move it, the sliders set the chosen finger's two radii. Fingers next to each other on a hand are
+// marked one after the other (thumb, index ... little): between two such tubes everything is cut out from the tips to
+// the line of the bases, the tubes themselves kept - so each finger comes out rounded to its tube. The right button
+// turns, the middle pans, the wheel zooms (about what is under the cursor); Alt+click takes the nearest finger away,
+// Ctrl+Z the last change. «Mirrored»: the other hand gets the same tubes (grey here; fitted to that hand when cut).
+// The model is cut anew from the uncut one each time, so a cut is fixed by moving the tubes and cutting again.
+// (The earlier marking - each gap's lines on the back and the palm, «cuts» - is kept in the state and still cut while
+// no tube is marked.)
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Button, Checkbox, Group, Slider, Text, Tooltip } from '@mantine/core';
-import { IconArrowLeft, IconPlus, IconScissors, IconTrash } from '@tabler/icons-react';
+import { IconArrowLeft, IconScissors, IconTrash } from '@tabler/icons-react';
 import { useT } from '../i18n';
 
-type P = number[];   // ([x, y, z, nx, ny, nz]: the point and its surface's normal, the model's own units)
+type P = number[];   // ([x, y, z, nx, ny, nz]: a point and its surface's normal, the model's own units)
 export interface FingerGap { top: P[]; bottom: P[] }
-export interface Fingers { cuts: FingerGap[]; gap: number; sym: boolean; round?: boolean }
-type Side = 'top' | 'bottom';
+export interface FingerTube { tip: P | null; base: P | null; rt: number; rb: number; fit?: boolean }   // (the axis's ends inside the finger; fit: radii set by the app, not by hand)
+export interface Fingers { cuts: FingerGap[]; tubes?: FingerTube[]; gap: number; sym: boolean; round?: boolean }
 const COLLISION = /-(conv)?colonly$/;
-const sub = (a: P, b: P) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const len = (a: P) => Math.hypot(a[0], a[1], a[2]);
-const dotN = (a: P, b: P) => a[3] * b[0] + a[4] * b[1] + a[5] * b[2];
-
-// a gap's line from the fingertips in (the farthest from the body's middle first), and evened into n points
-const order = (pts: P[], c: P) => [...pts].sort((a, b) => len(sub(b, c)) - len(sub(a, c)));
-const resample = (pts: P[], n: number): P[] => {
-  if (pts.length < 2) return pts;
-  const s = [0];
-  for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + len(sub(pts[i], pts[i - 1])));
-  const out: P[] = [];
-  for (let k = 0; k < n; k++) {
-    const t = (s[s.length - 1] * k) / (n - 1);
-    let i = 1; while (i < s.length - 1 && s[i] < t) i++;
-    const f = (t - s[i - 1]) / Math.max(1e-9, s[i] - s[i - 1]);
-    out.push([0, 1, 2].map((j) => pts[i - 1][j] + f * (pts[i][j] - pts[i - 1][j])));
-  }
-  return out;
-};
-const mirror = (g: FingerGap): FingerGap => ({ top: g.top.map((p) => [-p[0], p[1], p[2], -(p[3] ?? 0), p[4] ?? 0, p[5] ?? 0]),
-  bottom: g.bottom.map((p) => [-p[0], p[1], p[2], -(p[3] ?? 0), p[4] ?? 0, p[5] ?? 0]) });
-// how far a point is from a line through points: the nearest of its segments, the first and the last carried on past
-// the ends (a point further along the same gap is on it; the next gap runs beside it)
-const offLine = (p: P, line: P[]) => {
-  let best = Infinity;
-  for (let i = 0; i + 1 < line.length; i++) {
-    const a = line[i], ab = sub(line[i + 1], a), ap = sub(p, a);
-    const L2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
-    const u0 = L2 ? (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / L2 : 0;
-    const u = Math.max(i === 0 ? -Infinity : 0, Math.min(i + 2 === line.length ? Infinity : 1, u0));
-    best = Math.min(best, len([ap[0] - u * ab[0], ap[1] - u * ab[1], ap[2] - u * ab[2]]));
-  }
-  return best;
-};
-const middle = (g: FingerGap) => { const all = [...g.top, ...g.bottom]; return [0, 1, 2].map((j) => all.reduce((a, p) => a + p[j], 0) / Math.max(1, all.length)); };
+const FINGER = ['web.imp_ft_thumb', 'web.imp_ft_index', 'web.imp_ft_middle', 'web.imp_ft_ring', 'web.imp_ft_little'];
+const COLOUR = [0xf08c00, 0x37b24d, 0x1c7ed6, 0xae3ec9, 0xe03131];
+const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+const v3 = (p: P) => new THREE.Vector3(p[0], p[1], p[2]);
+const done = (tb: FingerTube) => !!(tb.tip && tb.base);
+const len3 = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 export default function FingerCut({ url, init, cut, busy, improved, onSave, onCut, onRestore, onClose, pending }: {
   url: string; init?: Partial<Fingers>; cut: boolean; busy: boolean; improved: boolean;
@@ -64,19 +40,23 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const ctx = useRef<any>(null);
-  const [cuts, setCuts] = useState<FingerGap[]>(() => (init?.cuts?.length ? init.cuts : [{ top: [], bottom: [] }]));
-  const [active, setActive] = useState(() => Math.max(0, (init?.cuts?.length || 1) - 1));
-  const [gap, setGap] = useState(() => (init?.gap ?? 0.0012) * 1000);   // (‰ of the model's height)
+  const [tubes, setTubes] = useState<FingerTube[]>(() => (init?.tubes?.length ? init.tubes : []));
+  const [active, setActive] = useState(() => Math.max(0, (init?.tubes?.length || 1) - 1));
   const [sym, setSym] = useState(init?.sym ?? true);
-  const [round, setRound] = useState(init?.round ?? true);   // (the fingers rounded into phalanges after the cut)
+  const [round, setRound] = useState(init?.round ?? true);   // (the fingers evened out after the cut)
   const [dirty, setDirty] = useState(false);
   const [ready, setReady] = useState(false);
-  const [lit, setLit] = useState(false);   // (the hand unlit by default: the texture's own colours, the gaps' shading not in the way)
-  const hist = useRef<{ cut: number; side: Side }[]>([]);
+  const [lit, setLit] = useState(false);   // (the hand unlit by default: the texture's own colours)
+  const hist = useRef<FingerTube[][]>([]);
   const height = useRef(1), centre = useRef<P>([0, 0, 0]), framed = useRef(false);
-  const fingers = (): Fingers => ({ cuts, gap: gap / 1000, sym, round });
+  const tubesRef = useRef(tubes);
+  tubesRef.current = tubes;
+  const fingers = (): Fingers => ({ cuts: init?.cuts || [], tubes: tubes.filter(done), gap: init?.gap ?? 0.0012, sym, round });
+  const change = (next: FingerTube[]) => { hist.current.push(tubesRef.current); setTubes(next); setDirty(true); };
+  // which finger of its hand a tube is (the hands told apart by the body's middle): thumb, index ...
+  const sideOf = (tb: FingerTube) => { const p = tb.tip || tb.base; return p ? p[0] > centre.current[0] : false; };
+  const nth = (i: number) => tubes.slice(0, i).filter((x) => sideOf(x) === sideOf(tubes[i])).length;
 
-  // the scene, once
   useEffect(() => {
     const el = host.current!;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -188,132 +168,198 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
     for (const m of c.meshes as any[]) if (m.userData.lit) m.material = lit ? m.userData.lit : m.userData.flat;
   }, [lit, ready]);
 
-  // the marks: points, each side's line, the strip to be cut; the mirrored gaps grey
+  // a click's point on the skin -> the tube's axis point inside the finger: the ray from there inwards to the finger's
+  // other side, its middle; the radius half that thickness (a little under: the tube lies within the skin)
+  const axisAt = (pt: THREE.Vector3, n: THREE.Vector3): { p: P; r: number } => {
+    const c = ctx.current, h = height.current;
+    const ray = new THREE.Raycaster(pt.clone().addScaledVector(n, -h * 1e-4), n.clone().negate(), 0, 0.06 * h);
+    const q = ray.intersectObjects(c.meshes, false).find((x) => x.distance > h * 0.0015);
+    const d = q ? q.distance : 0.012 * h;
+    const r = Math.min(0.03 * h, Math.max(0.0015 * h, (d / 2) * 0.92));
+    const m = pt.clone().addScaledVector(n, -d / 2);
+    return { p: [m.x, m.y, m.z, n.x, n.y, n.z], r };
+  };
+  // a finger just marked next to another on its hand: both tubes as wide as half the room between their axes, at the
+  // tips and at the bases (a mitten's finger is far wider than it is thick: a radius by its thickness pared it to a
+  // stick), no more than 1.8 times the thickness there (the thumb's wide room to the index); a radius set by hand stays
+  const fitRadii = (ts: FingerTube[], i: number): FingerTube[] => {
+    const me = ts[i];
+    if (!done(me)) return ts;
+    const prev = [...ts.slice(0, i)].reverse().find((x) => done(x) && sideOf(x) === sideOf(me));
+    if (!prev) return ts.map((x, k) => (k === i ? { ...x, fit: x.fit ?? true } : x));
+    const half = (a: P, b: P) => len3(a, b) / 2 * 0.94;
+    const ht = half(me.tip!, prev.tip!), hb = half(me.base!, prev.base!);
+    return ts.map((x, k) => {
+      if (k === i && (x.fit ?? true)) return { ...x, rt: Math.min(ht, x.rt * 1.8), rb: Math.min(hb, x.rb * 1.8), fit: true };
+      if (x === prev && (x.fit ?? true)) return { ...x, rt: Math.min(ht, x.rt * 1.8), rb: Math.min(hb, x.rb * 1.8) };
+      return x;
+    });
+  };
+  const mirrorT = (tb: FingerTube): FingerTube => {
+    const mp = (p: P | null) => (p ? [-p[0], p[1], p[2], -(p[3] ?? 0), p[4] ?? 0, p[5] ?? 0] : null);
+    return { ...tb, tip: mp(tb.tip), base: mp(tb.base) };
+  };
+
+  // the tubes (the chosen one brighter), the slot between fingers next to each other (red), the mirrored hand (grey)
   useEffect(() => {
     const c = ctx.current; if (!c || !ready) return;
     const g: THREE.Group = c.marks;
     for (const o of [...g.children]) { g.remove(o); (o as any).geometry?.dispose?.(); }
-    const r = height.current * 0.0022;
-    const ball = new THREE.SphereGeometry(r, 12, 8);
-    const draw = (gp: FingerGap, on: boolean, ghost: boolean) => {
-      const col: Record<Side, number> = { top: ghost ? 0x868e96 : 0xf08c00, bottom: ghost ? 0x868e96 : 0x4dabf7 };
-      const lines: Record<Side, P[]> = { top: order(gp.top, centre.current), bottom: order(gp.bottom, centre.current) };
-      (['top', 'bottom'] as Side[]).forEach((s) => {
-        if (!ghost) for (const p of gp[s]) {
-          const m = new THREE.Mesh(ball, new THREE.MeshBasicMaterial({ color: col[s], depthTest: false, transparent: true, opacity: on ? 1 : 0.55 }));
-          m.position.set(p[0], p[1], p[2]); m.renderOrder = 22; g.add(m);
-        }
-        if (lines[s].length >= 2) {
-          const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(lines[s].map((p) => new THREE.Vector3(p[0], p[1], p[2]))),
-            new THREE.LineBasicMaterial({ color: col[s], depthTest: false, transparent: true, opacity: on ? 1 : 0.6 }));
-          ln.renderOrder = 21; g.add(ln);
-        }
+    const draw = (tb: FingerTube, i: number, ghost: boolean) => {
+      const col = ghost ? 0x868e96 : COLOUR[nth(i) % 5];
+      const on = i === active && !ghost;
+      const mat = (op: number) => new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, depthTest: false, depthWrite: false });
+      (['tip', 'base'] as const).forEach((end) => {
+        const p = tb[end];
+        if (!p) return;
+        const r = end === 'tip' ? tb.rt : tb.rb;
+        const s = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), mat(on ? 0.5 : 0.3));
+        s.position.copy(v3(p)); s.renderOrder = 22;
+        if (!ghost) s.userData = { ti: i, end };
+        g.add(s);
       });
-      if (lines.top.length >= 2 && lines.bottom.length >= 2) {
-        const T = resample(lines.top, 12), B = resample(lines.bottom, 12);
-        const pos: number[] = [];
-        for (let i = 0; i < 11; i++) pos.push(...T[i], ...B[i], ...T[i + 1], ...B[i], ...B[i + 1], ...T[i + 1]);
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        const strip = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: ghost ? 0xadb5bd : on ? 0xff6b6b : 0xffa8a8,
-          transparent: true, opacity: ghost ? 0.25 : 0.35, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
-        strip.renderOrder = 20; g.add(strip);
+      if (tb.tip && tb.base) {
+        const a = v3(tb.base), b = v3(tb.tip), L = a.distanceTo(b);
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(tb.rt, tb.rb, L, 28, 1, true), mat(on ? 0.4 : 0.24));
+        cyl.position.copy(a.clone().add(b).multiplyScalar(0.5));
+        cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+        cyl.renderOrder = 21; g.add(cyl);
+        const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]),
+          new THREE.LineBasicMaterial({ color: col, depthTest: false, transparent: true, opacity: 0.9 }));
+        ln.renderOrder = 23; g.add(ln);
       }
     };
-    cuts.forEach((gp, i) => draw(gp, i === active, false));
-    if (sym) {
-      const have = cuts.filter((x) => x.top.length + x.bottom.length).map(middle);
-      for (const gp of cuts) {
-        if (gp.top.length < 2 || gp.bottom.length < 2) continue;
-        const mg = mirror(gp), mm = middle(mg);
-        if (have.every((h) => len(sub(mm, h)) > 0.02 * height.current)) draw(mg, false, true);
+    const strip = (A: FingerTube, B: FingerTube, ghost: boolean) => {
+      const pts = [A.tip!, B.tip!, B.base!, A.base!].map(v3);
+      const geo = new THREE.BufferGeometry().setFromPoints([pts[0], pts[1], pts[2], pts[0], pts[2], pts[3]]);
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: ghost ? 0xadb5bd : 0xff6b6b, transparent: true,
+        opacity: ghost ? 0.2 : 0.3, side: THREE.DoubleSide, depthTest: false, depthWrite: false }));
+      m.renderOrder = 20; g.add(m);
+    };
+    tubes.forEach((tb, i) => draw(tb, i, false));
+    for (const sd of [false, true]) {
+      const hand = tubes.filter((tb) => done(tb) && sideOf(tb) === sd);
+      hand.forEach((A, k) => { if (hand[k + 1]) strip(A, hand[k + 1], false); });
+      if (sym && hand.length && !tubes.some((tb) => sideOf(tb) === !sd)) {   // (the other hand: the same, mirrored)
+        const m = hand.map(mirrorT);
+        m.forEach((tb) => draw(tb, -1, true));
+        m.forEach((A, k) => { if (m[k + 1]) strip(A, m[k + 1], true); });
       }
     }
-  }, [cuts, active, sym, ready]);
+  }, [tubes, active, sym, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- marking
+  // ---- marking: a click - the tip, then the base, then the next finger's tip; an end dragged; Shift+wheel - its radius
   const press = useRef<{ x: number; y: number } | null>(null);
-  const down = (e: React.PointerEvent) => { if (e.button === 0) press.current = { x: e.clientX, y: e.clientY }; };
+  const drag = useRef<{ ti: number; end: 'tip' | 'base' } | null>(null);
+  const rayAt = (e: { clientX: number; clientY: number }) => {
+    const c = ctx.current;
+    const rect = (host.current as HTMLDivElement).getBoundingClientRect();
+    c.ray.setFromCamera(new THREE.Vector2((e.clientX - rect.left) / rect.width * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), c.cam);
+    return c.ray as THREE.Raycaster;
+  };
+  // the end of a tube nearest the cursor on the screen (within px), the chosen finger's first
+  const nearEnd = (e: { clientX: number; clientY: number }, px: number) => {
+    const c = ctx.current;
+    const rect = (host.current as HTMLDivElement).getBoundingClientRect();
+    let best: { ti: number; end: 'tip' | 'base'; d: number } | null = null;
+    tubesRef.current.forEach((tb, ti) => (['tip', 'base'] as const).forEach((end) => {
+      const p = tb[end]; if (!p) return;
+      const v = v3(p).project(c.cam);
+      const d = Math.hypot((v.x + 1) / 2 * rect.width - (e.clientX - rect.left), (1 - v.y) / 2 * rect.height - (e.clientY - rect.top)) - (ti === active ? 6 : 0);
+      if (d < px && (!best || d < best.d)) best = { ti, end, d };
+    }));
+    return best as { ti: number; end: 'tip' | 'base'; d: number } | null;
+  };
+  const down = (e: React.PointerEvent) => {
+    if (e.button !== 0 || !ready) return;
+    const c = ctx.current;
+    const rect = (host.current as HTMLDivElement).getBoundingClientRect();
+    // (an end grabbed by its middle only - within half its radius on the screen: at the knuckles the ends lie close
+    // together, and a click for the next finger's base by the rim of another's sphere places a point)
+    const hit = rayAt(e).intersectObjects(c.marks.children.filter((o: any) => o.userData?.ti !== undefined), false).find((h) => {
+      const o = h.object as THREE.Mesh, ctr = o.position.clone().project(c.cam);
+      const rim = o.position.clone().addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(c.cam.quaternion), (o.geometry as any).parameters.radius).project(c.cam);
+      const R = Math.hypot((rim.x - ctr.x) * rect.width / 2, (rim.y - ctr.y) * rect.height / 2);
+      const d = Math.hypot((ctr.x + 1) / 2 * rect.width - (e.clientX - rect.left), (1 - ctr.y) / 2 * rect.height - (e.clientY - rect.top));
+      return d < Math.max(5, R * 0.5);
+    });
+    if (hit && !e.altKey) {   // (an end grabbed: dragged over the skin)
+      drag.current = hit.object.userData as { ti: number; end: 'tip' | 'base' };
+      hist.current.push(tubesRef.current);
+      setActive(drag.current.ti);
+      (e.target as Element).setPointerCapture?.(e.pointerId);
+      return;
+    }
+    press.current = { x: e.clientX, y: e.clientY };
+  };
+  const move = (e: React.PointerEvent) => {
+    const dg = drag.current; if (!dg) return;
+    const c = ctx.current;
+    const hit = rayAt(e).intersectObjects(c.meshes, false)[0];
+    if (!hit || !hit.face) return;
+    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+    const { p } = axisAt(hit.point, n);
+    setTubes((ts) => ts.map((tb, i) => (i === dg.ti ? { ...tb, [dg.end]: p } : tb)));
+    setDirty(true);
+  };
   const up = (e: React.PointerEvent) => {
+    if (drag.current) { drag.current = null; return; }
     const p0 = press.current; press.current = null;
     if (e.button !== 0 || !p0 || Math.hypot(e.clientX - p0.x, e.clientY - p0.y) > 5) return;
     const c = ctx.current; if (!c || !ready) return;
-    const rect = (host.current as HTMLDivElement).getBoundingClientRect();
-    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
-    if (e.altKey) {   // (the nearest point on the screen taken away)
-      let best: [number, number, Side, number] | null = null;
-      const v = new THREE.Vector3();
-      cuts.forEach((gp, ci) => (['top', 'bottom'] as Side[]).forEach((s) => gp[s].forEach((p, pi) => {
-        v.set(p[0], p[1], p[2]).project(c.cam);
-        const d = Math.hypot((v.x + 1) / 2 * rect.width - sx, (1 - v.y) / 2 * rect.height - sy);
-        if (d < 14 && (!best || d < best[3])) best = [ci, pi, s, d];
-      })));
-      if (best) {
-        const [ci, pi, s] = best as [number, number, Side, number];
-        setCuts((cs) => cs.map((gp, i) => (i === ci ? { ...gp, [s]: gp[s].filter((_, j) => j !== pi) } : gp)));
-        setActive(ci); setDirty(true);
-      }
+    if (e.altKey) {   // (the finger whose end is nearest taken away)
+      const best = nearEnd(e, 24);
+      if (best) { change(tubes.filter((_, i) => i !== best.ti)); setActive((a) => Math.max(0, Math.min(a, tubes.length - 2))); }
       return;
     }
-    c.ray.setFromCamera(new THREE.Vector2(sx / rect.width * 2 - 1, -(sy / rect.height) * 2 + 1), c.cam);
-    const hit = c.ray.intersectObjects(c.meshes, false)[0];
+    const hit = rayAt(e).intersectObjects(c.meshes, false)[0];
     if (!hit || !hit.face) return;
     const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
-    const pt: P = [hit.point.x, hit.point.y, hit.point.z, n.x, n.y, n.z];
-    const mean = (ps: P[]) => [3, 4, 5].map((j) => ps.reduce((a, p) => a + (p[j] ?? 0), 0));
-    const sideIn = (g: FingerGap): Side => (g.top.length && g.bottom.length ? (dotN(pt, mean(g.top)) >= dotN(pt, mean(g.bottom)) ? 'top' : 'bottom')
-      : g.top.length ? (dotN(pt, mean(g.top)) > 0 ? 'top' : 'bottom') : g.bottom.length ? (dotN(pt, mean(g.bottom)) > 0 ? 'bottom' : 'top')
-        : n.y >= 0 ? 'top' : 'bottom');
-    // which gap the point is for: the one whose line (2+ points, either side) it lies on; a point well off the chosen gap's
-    // line on its own side is another gap - the next cut starts by itself (no «+» needed); else the gap chosen
-    const thr = 0.007 * height.current;
-    let ci = cuts[active] ? active : 0;
-    let gp = cuts[ci] || { top: [], bottom: [] };
-    let near = -1, nd = thr;
-    cuts.forEach((g2, i) => (['top', 'bottom'] as Side[]).forEach((s) => {
-      if (g2[s].length < 2) return;
-      const d = offLine(pt, order(g2[s], centre.current));
-      if (d <= nd) { nd = d; near = i; }
-    }));
-    let side = sideIn(gp);
-    if (near >= 0 && near !== ci) { ci = near; gp = cuts[near]; side = sideIn(gp); setActive(near); }
-    else if (near < 0 && gp[side].length >= 2) {
-      const empty = cuts.findIndex((x) => !x.top.length && !x.bottom.length);
-      ci = empty >= 0 ? empty : cuts.length;
-      gp = { top: [], bottom: [] };
-      side = sideIn(gp);
-      if (empty < 0) setCuts((cs) => [...cs, { top: [], bottom: [] }]);
-      setActive(ci);
-    }
-    setCuts((cs) => (cs.length ? cs : [{ top: [], bottom: [] }]).map((g2, i) => (i === ci ? { ...g2, [side]: [...g2[side], pt] } : g2)));
-    hist.current.push({ cut: ci, side });
-    setDirty(true);
+    const { p, r } = axisAt(hit.point, n);
+    const cur = tubes[active];
+    if (!cur || done(cur)) { change([...tubes, { tip: p, rt: r, base: null, rb: r * 1.1 }]); setActive(tubes.length); }
+    else if (!cur.tip) change(tubes.map((tb, i) => (i === active ? { ...tb, tip: p, rt: r } : tb)));
+    // (at the base the ray goes through the palm, far thicker than the finger: the base's radius the tip's, a little more)
+    else change(fitRadii(tubes.map((tb, i) => (i === active ? { ...tb, base: p, rb: Math.min(r, tb.rt * 1.2) } : tb)), active));
   };
-  useEffect(() => {   // (Ctrl+Z: the last point taken away)
+  useEffect(() => {   // (Shift+wheel over an end: that end thicker / thinner; the camera does not zoom then)
+    const el = host.current; if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (!e.shiftKey) return;
+      const best = nearEnd(e, 70);
+      if (!best) return;
+      e.preventDefault(); e.stopPropagation();
+      const k = (e.deltaY || e.deltaX) < 0 ? 1.06 : 1 / 1.06;
+      const h = height.current;
+      setTubes((ts) => ts.map((tb, i) => (i !== best.ti ? tb : best.end === 'tip'
+        ? { ...tb, fit: false, rt: Math.min(0.04 * h, Math.max(0.001 * h, tb.rt * k)) } : { ...tb, fit: false, rb: Math.min(0.04 * h, Math.max(0.001 * h, tb.rb * k)) })));
+      setActive(best.ti); setDirty(true);
+    };
+    el.addEventListener('wheel', wheel, { capture: true, passive: false });
+    return () => el.removeEventListener('wheel', wheel, { capture: true });
+  }); // (every render: it reads the tubes and the chosen one as they are)
+  useEffect(() => {   // (Ctrl+Z: the last change undone)
     const key = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.code !== 'KeyZ' || e.shiftKey) return;   // (by the key's place: any layout)
-      const h = hist.current.pop(); if (!h) return;
+      const prev = hist.current.pop(); if (!prev) return;
       e.preventDefault();
-      setCuts((cs) => cs.map((gp, i) => (i === h.cut ? { ...gp, [h.side]: gp[h.side].slice(0, -1) } : gp)));
-      setDirty(true);
+      setTubes(prev); setDirty(true);
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, []);
 
-  const addCut = () => { setCuts((cs) => [...cs, { top: [], bottom: [] }]); setActive(cuts.length); };
-  const delCut = () => {
-    setCuts((cs) => { const r = cs.filter((_, i) => i !== active); return r.length ? r : [{ top: [], bottom: [] }]; });
-    hist.current = hist.current.filter((h) => h.cut !== active).map((h) => ({ ...h, cut: h.cut > active ? h.cut - 1 : h.cut }));
-    setActive((a) => Math.max(0, a - 1)); setDirty(true);
-  };
-  const complete = cuts.filter((g) => g.top.length >= 2 && g.bottom.length >= 2).length;
-  // what to do now on the gap chosen: the back first, then the palm, then the next gap
-  const cur = cuts[active] || { top: [], bottom: [] };
-  const nextHint = cur.top.length < 2 && !cur.bottom.length ? t('web.imp_fg_next_back', active + 1, cur.top.length)
-    : cur.top.length < 2 ? t('web.imp_fg_next_back_more', active + 1, cur.top.length)
-      : cur.bottom.length < 2 ? t('web.imp_fg_next_palm', active + 1, cur.bottom.length)
-        : t('web.imp_fg_next_done', active + 1);
+  const delTube = () => { change(tubes.filter((_, i) => i !== active)); setActive((a) => Math.max(0, a - 1)); };
+  // the slots to cut: fingers next to each other on a hand; «mirrored» doubles a hand the other has no tubes of
+  const sides = [false, true].map((sd) => tubes.filter((tb) => done(tb) && sideOf(tb) === sd).length);
+  const slots = sides.reduce((a, n, k) => a + Math.max(0, n - 1) * (sym && n && !sides[1 - k] ? 2 : 1), 0);
+  const cur = tubes[active];
+  const name = (i: number) => t(FINGER[nth(i) % 5]);
+  const nextHint = !cur || done(cur)
+    ? (cur ? t('web.imp_ft_next_done', active + 1, name(active)) + ' ' : '') + t('web.imp_ft_next_tip', tubes.length + 1)
+    : !cur.tip ? t('web.imp_ft_next_tip', active + 1) : t('web.imp_ft_next_base', active + 1, name(active));
+  const mm = (r: number) => r * 1000;   // (the model in metres: the radius in millimetres)
+  const setR = (key: 'rt' | 'rb', x: number) => { setTubes((ts) => ts.map((tb, i) => (i === active ? { ...tb, [key]: x / 1000, fit: false } : tb))); setDirty(true); };
   const save = async () => { await onSave(fingers()); setDirty(false); };
   const latest = useRef(fingers);
   latest.current = fingers;
@@ -323,38 +369,44 @@ export default function FingerCut({ url, init, cut, busy, improved, onSave, onCu
   useEffect(() => () => { if (pending) pending.current = null; }, [pending]);
   const back = async () => { if (dirty) await onSave(fingers()); onClose(); };
   const doCut = async () => { await onCut(fingers()); setDirty(false); };
+  const maxR = 0.03 * height.current * 1000;
 
   return (
     <div className="pin-editor">
       <div className="pin-bar">
         <Button size="compact-sm" variant="default" leftSection={<IconArrowLeft size={14} />} onClick={back}>{t('web.imp_fg_back')}</Button>
-        {/* (the cuts on a row of their own under the tools, wrapping: a ninth cut ran off the screen with «+» and the bin) */}
-        <Group gap={4} wrap="wrap" style={{ flex: '1 1 100%', minWidth: 0, order: 99 }}>
-          {cuts.map((gp, i) => (
-            <Button key={i} size="compact-xs" variant={i === active ? 'filled' : 'default'} onClick={() => setActive(i)}>
-              {t('web.imp_fg_chip', i + 1, gp.top.length, gp.bottom.length)}</Button>))}
-          <Tooltip label={t('web.imp_fg_new')}><Button size="compact-xs" variant="default" onClick={addCut}><IconPlus size={14} /></Button></Tooltip>
-          <Tooltip label={t('web.imp_fg_del')}><Button size="compact-xs" variant="default" onClick={delCut}><IconTrash size={14} /></Button></Tooltip>
-        </Group>
         <Checkbox size="xs" label={t('web.imp_fg_sym')} checked={sym} onChange={(e) => { setSym(e.currentTarget.checked); setDirty(true); }} />
         <Tooltip label={t('web.imp_fg_round_tip')} multiline w={320}>
           <Checkbox size="xs" label={t('web.imp_fg_round')} checked={round} onChange={(e) => { setRound(e.currentTarget.checked); setDirty(true); }} /></Tooltip>
         <Checkbox size="xs" label={t('web.imp_fg_light')} checked={lit} onChange={(e) => setLit(e.currentTarget.checked)} />
-        <Tooltip label={t('web.imp_fg_gap_tip')} multiline w={300}><Text size="xs" c="dimmed">{t('web.imp_fg_gap')}</Text></Tooltip>
-        <div style={{ width: 100 }}><Slider size="xs" min={0.5} max={3} step={0.1} value={gap} onChange={(x) => { setGap(x); setDirty(true); }}
-          label={(x) => `${(x * height.current).toFixed(1)} ${t('web.imp_fg_mm')}`} /></div>
+        {/* (always there, idle without a finger: the canvas does not jump down when the first one is marked) */}
+        <Text size="xs" c="dimmed">{t('web.imp_ft_r_tip')}</Text>
+        <div style={{ width: 90 }}><Slider size="xs" min={1} max={maxR} step={0.25} value={cur ? mm(cur.rt) : 1} disabled={!cur?.tip}
+          onChange={(x) => setR('rt', x)} label={(x) => `${x.toFixed(1)} ${t('web.imp_fg_mm')}`} /></div>
+        <Text size="xs" c="dimmed">{t('web.imp_ft_r_base')}</Text>
+        <div style={{ width: 90 }}><Slider size="xs" min={1} max={maxR} step={0.25} value={cur ? mm(cur.rb) : 1} disabled={!cur?.base}
+          onChange={(x) => setR('rb', x)} label={(x) => `${x.toFixed(1)} ${t('web.imp_fg_mm')}`} /></div>
         <div style={{ flex: 1 }} />
         {cut && <Tooltip label={t('web.imp_fg_restore_tip')} multiline w={300}>
           <Button size="compact-sm" variant="default" disabled={busy} onClick={() => onRestore()}>{t('web.imp_fg_restore')}</Button></Tooltip>}
         <Button size="compact-sm" variant="default" disabled={!dirty} onClick={save}>{t('web.imp_fg_save')}</Button>
-        <Tooltip label={complete ? (improved ? t('web.imp_fg_improved_note') : t('web.imp_fg_cut_tip')) : t('web.imp_fg_need')} multiline w={300}>
-          <Button size="compact-sm" leftSection={<IconScissors size={14} />} loading={busy} disabled={!complete} onClick={doCut}>
-            {t('web.imp_fg_cut', complete * (sym ? 2 : 1))}</Button></Tooltip>
+        <Tooltip label={slots ? (improved ? t('web.imp_fg_improved_note') : t('web.imp_ft_cut_tip')) : t('web.imp_ft_need')} multiline w={300}>
+          <Button size="compact-sm" leftSection={<IconScissors size={14} />} loading={busy} disabled={!slots} onClick={doCut}>
+            {t('web.imp_fg_cut', slots)}</Button></Tooltip>
+        {/* (the fingers on a row of their own under the tools, wrapping) */}
+        <Group gap={4} wrap="wrap" style={{ flex: '1 1 100%', minWidth: 0, order: 99, minHeight: 22 }}>
+          {tubes.map((tb, i) => (
+            <Button key={i} size="compact-xs" variant={i === active ? 'filled' : 'default'} onClick={() => setActive(i)}
+              leftSection={<span className="ft-dot" style={{ background: css(COLOUR[nth(i) % 5]) }} />}>
+              {`${i + 1} · ${name(i)}${done(tb) ? '' : ' …'}`}</Button>))}
+          {tubes.length > 0 && <Tooltip label={t('web.imp_ft_del')}><Button size="compact-xs" variant="default" onClick={delTube}><IconTrash size={14} /></Button></Tooltip>}
+          {(init?.cuts || []).length > 0 && !tubes.length && <Text size="xs" c="yellow.5">{t('web.imp_ft_old', (init?.cuts || []).length)}</Text>}
+        </Group>
       </div>
-      <div className="pin-canvas" ref={host} onPointerDown={down} onPointerUp={up} onContextMenu={(e) => e.preventDefault()}>
+      <div className="pin-canvas" ref={host} onPointerDown={down} onPointerMove={move} onPointerUp={up} onContextMenu={(e) => e.preventDefault()}>
         {!ready && <div className="stage-wait"><Text c="dimmed" size="sm">{t('web.imp_fitting')}</Text></div>}
       </div>
-      <div className="pin-help">{ready && <div className="fg-next">{nextHint}</div>}{t('web.imp_fg_help')}</div>
+      <div className="pin-help">{ready && <div className="fg-next">{nextHint}</div>}{t('web.imp_ft_help')}</div>
     </div>
   );
 }

@@ -162,18 +162,51 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
 
     def gl(p):   # (glTF: y up -> Blender: z up)
         return Vector((float(p[0]), -float(p[2]), float(p[1])))
-    cm = bpy.data.meshes.new("finger_cutter")
-    cm.from_pydata([tuple(gl(p)) for p in z["V"]], [], [tuple(int(i) for i in f) for f in z["F"]])
-    cm.update()
-    cb = bmesh.new()
-    cb.from_mesh(cm)
-    bmesh.ops.recalc_face_normals(cb, faces=cb.faces)
-    cb.to_mesh(cm)
-    cb.free()
     wall_mat = bpy.data.materials.new("finger_wall")
-    cm.materials.append(wall_mat)
-    co = bpy.data.objects.new("finger_cutter", cm)
-    sc.collection.objects.link(co)
+
+    def closed(name, V, F):
+        m_ = bpy.data.meshes.new(name)
+        m_.from_pydata([tuple(gl(p)) for p in V], [], [tuple(int(i) for i in f) for f in F])
+        m_.update()
+        b_ = bmesh.new()
+        b_.from_mesh(m_)
+        bmesh.ops.recalc_face_normals(b_, faces=b_.faces)
+        b_.to_mesh(m_)
+        b_.free()
+        m_.materials.append(wall_mat)
+        o_ = bpy.data.objects.new(name, m_)
+        sc.collection.objects.link(o_)
+        return o_
+
+    def boolean(target, tool, op="DIFFERENCE", hole=False):
+        md = target.modifiers.new("b", "BOOLEAN")
+        md.operation, md.object, md.solver, md.material_mode = op, tool, "EXACT", "TRANSFER"
+        if hole:
+            md.use_hole_tolerant = True
+        bpy.ops.object.select_all(action="DESELECT")
+        bpy.context.view_layer.objects.active = target
+        target.select_set(True)
+        bpy.ops.object.modifier_apply(modifier=md.name)
+
+    cutters = []
+    if "piece_V" in z.files and len(z["piece_role"]):   # (the fingers as tubes: per gap its hull less its two tubes)
+        PV, PF, Pof = z["piece_V"], z["piece_F"], z["piece_of"]
+        objs = {}
+        for k in range(len(z["piece_role"])):
+            fk = PF[Pof == k]
+            used = np.unique(fk)
+            remap = {int(u): i for i, u in enumerate(used)}
+            objs[k] = closed(f"finger_piece_{k}", PV[used], [[remap[int(i)] for i in f] for f in fk])
+        for g in sorted(set(int(x) for x in z["piece_gap"])):
+            ks = [k for k in objs if int(z["piece_gap"][k]) == g]
+            hull = next(objs[k] for k in ks if int(z["piece_role"][k]) == 0)
+            for k in ks:
+                if int(z["piece_role"][k]):
+                    boolean(hull, objs[k])
+                    bpy.data.objects.remove(objs[k])
+            cutters.append(hull)
+    else:
+        cutters.append(closed("finger_cutter", z["V"], z["F"]))
     mw = ob.matrix_world
     sz = max((mw @ Vector(a) - mw @ Vector(b)).length for a in ob.bound_box for b in ob.bound_box)
     bm = bmesh.new()   # (one surface where the glTF split its vertices along the UV seams: the cut closes)
@@ -183,19 +216,14 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
     bm.to_mesh(me)
     bm.free()
     keep_mat = collections.Counter(p.material_index for p in me.polygons).most_common(1)[0][0] if me.polygons else 0
-    mod = ob.modifiers.new("fingers", "BOOLEAN")
-    mod.operation = "DIFFERENCE"
-    mod.object = co
-    mod.solver = "EXACT"
-    mod.material_mode = "TRANSFER"
-    if open_edges:   # (a mesh with holes: the exact solver told to take it as closed)
-        mod.use_hole_tolerant = True
-    bpy.ops.object.select_all(action="DESELECT")
-    bpy.context.view_layer.objects.active = ob
-    ob.select_set(True)
-    bpy.ops.object.modifier_apply(modifier=mod.name)
-    bpy.data.objects.remove(co)
+    for co in cutters:   # (one at a time: two gaps' pieces may overlap over the finger between them)
+        boolean(ob, co, hole=bool(open_edges))   # (a mesh with holes: the exact solver told to take it as closed)
+        bpy.data.objects.remove(co)
     slot = next((i for i, s in enumerate(ob.material_slots) if s.material == wall_mat), None)
+    if slot is not None and "piece_V" in z.files:   # (the tubes' walls are curved: shaded smooth, not in facets)
+        for pg in me.polygons:
+            if pg.material_index == slot:
+                pg.use_smooth = True
     # the walls' unwrap: each gap's side flat on the gap's own plane (along it x through the hand), at the texture's
     # own density, laid where the atlas is empty (a grid of 4-pixel cells: the old pieces' triangles marked, 2 cells
     # round them kept free)

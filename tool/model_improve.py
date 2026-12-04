@@ -2078,6 +2078,160 @@ def finger_cuts_of(st: dict, M) -> tuple:
     return cuts, float(fg.get("gap", 0.0012)) * height, centre
 
 
+# ---- the fingers as tubes (the screen's FingerCut, state["fingers"]["tubes"]): each finger a tube from its tip to its
+# base, a radius at each end (the sphere scaled as the eyes' are). Between two fingers next to each other (marked one
+# after the other on a hand: thumb, index... little) everything round and between their tubes is cut out - from the
+# tips to the line of the bases, through the hand's thickness between them - but the tubes themselves: the slot ends at
+# the web, each finger is rounded to its own tube on the side facing its neighbour by the cut itself. Made of convex
+# pieces the exact Boolean takes well (blender_improve.py): per gap the hull of its two tubes (the bases' halves towards
+# the tips only) and of the room between their facing sides through the hand's thickness, less each tube. The rest of the cut (the walls' unwrap and paint, the evening out) reads the same middle
+# lines and frames as the marked gaps gave: they are made from the tubes.
+
+def _fib_dirs(n=96):
+    i = np.arange(n) + 0.5
+    phi = np.arccos(1 - 2 * i / n)
+    th = np.pi * (1 + 5 ** 0.5) * i
+    return np.stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)], 1)
+
+
+def _hull_mesh(P):
+    """a convex hull as a closed triangle mesh, its faces turned outwards -> V (k,3), F (m,3)"""
+    from scipy.spatial import ConvexHull
+    h = ConvexHull(P)
+    V = P[h.vertices]
+    remap = {int(v): i for i, v in enumerate(h.vertices)}
+    F = np.array([[remap[int(a)] for a in tri] for tri in h.simplices], np.int64)
+    c = V.mean(0)
+    n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    flip = ((V[F].mean(1) - c) * n).sum(1) < 0
+    F[flip] = F[flip][:, ::-1]
+    return V, F
+
+
+def tube_axis(tb):
+    b, t = np.asarray(tb["base"][:3], float), np.asarray(tb["tip"][:3], float)
+    d = t - b
+    return b, t, d / max(float(np.linalg.norm(d)), 1e-9), float(tb["rb"]), float(tb["rt"])
+
+
+def tube_points(tb, dirs, half_base=False):
+    b, t, d, rb, rt = tube_axis(tb)
+    base = b + rb * dirs
+    if half_base:   # (the base's half towards the tip and its ring: nothing behind the base is cut)
+        base = np.vstack([base[(dirs @ d) >= 0], b + rb * (dirs - np.outer(dirs @ d, d))[np.abs(dirs @ d) < 0.25]])
+    return np.vstack([base, t + rt * dirs])
+
+
+def tube_mesh(tb, nseg=32, ncap=6, nbody=10):
+    """a tube as an even closed mesh - rings along its axis (the radius from the base's to the tip's), a half sphere at
+    each end - its quads in triangles -> V, F. (A hull of points on its two end spheres was long flat slivers: the cut's
+    walls came out faceted.)"""
+    b, t, d, rb, rt = tube_axis(tb)
+    u = np.cross(d, [0.0, 1.0, 0.0] if abs(d[1]) < 0.9 else [1.0, 0.0, 0.0])
+    u /= np.linalg.norm(u)
+    w = np.cross(d, u)
+    rings = [(b - d * rb * np.cos(th), rb * np.sin(th)) for th in np.linspace(0, np.pi / 2, ncap + 1)[1:]]
+    rings += [(b + (t - b) * k / nbody, rb + (rt - rb) * k / nbody) for k in range(1, nbody)]
+    rings += [(t + d * rt * np.cos(th), rt * np.sin(th)) for th in np.linspace(np.pi / 2, 0, ncap + 1)[:-1]]
+    ang = np.linspace(0, 2 * np.pi, nseg, endpoint=False)
+    circ = np.outer(np.cos(ang), u) + np.outer(np.sin(ang), w)
+    V = [b - d * rb] + [c + r * q for c, r in rings for q in circ] + [t + d * rt]
+    F = []
+    last = len(V) - 1
+    for j in range(nseg):
+        F.append([0, 1 + (j + 1) % nseg, 1 + j])
+    for i in range(len(rings) - 1):
+        o0, o1 = 1 + i * nseg, 1 + (i + 1) * nseg
+        for j in range(nseg):
+            j2 = (j + 1) % nseg
+            F += [[o0 + j, o0 + j2, o1 + j2], [o0 + j, o1 + j2, o1 + j]]
+    o = 1 + (len(rings) - 1) * nseg
+    for j in range(nseg):
+        F.append([o + j, o + (j + 1) % nseg, last])
+    return np.asarray(V, float), np.asarray(F, np.int64)
+
+
+def tubes_of(st: dict, M) -> tuple:
+    """the tubes as the state keeps them (with «mirrored» their mates on the other hand: the marks mirrored across
+    x = 0 and fitted to that hand - mirror_fit - where the user marked none there), grouped by hand in the order they
+    were marked -> ([[tube, ...] per hand], the body's height, its middle)"""
+    fg = st.get("fingers") or {}
+    V = M["V"]
+    height = float(np.ptp(V[:, 1])) or 1.0
+    centre = (V.min(0) + V.max(0)) / 2
+    tubes = [{"base": [float(x) for x in tb["base"][:3]], "tip": [float(x) for x in tb["tip"][:3]],
+              "rb": float(tb.get("rb") or 0.006 * height), "rt": float(tb.get("rt") or 0.005 * height)}
+             for tb in fg.get("tubes") or [] if tb.get("base") and tb.get("tip")]
+    side = lambda tb: (np.asarray(tb["base"]) + np.asarray(tb["tip"]))[0] / 2 > centre[0]  # noqa: E731
+    hands = {}
+    for tb in tubes:
+        hands.setdefault(side(tb), []).append(tb)
+    if fg.get("sym", True):
+        for sd in list(hands):
+            if (not sd) in hands:
+                continue   # (that hand is marked by hand)
+            pts = [p for tb in hands[sd] for p in (tb["base"], tb["tip"])]
+            R, t = mirror_fit(V, pts, height)
+            mir = lambda p: list(np.asarray([-p[0], p[1], p[2]]) @ R.T + t)  # noqa: E731
+            hands[not sd] = [{**tb, "base": mir(tb["base"]), "tip": mir(tb["tip"])} for tb in hands[sd]]
+    return [hands[k] for k in sorted(hands)], height, centre
+
+
+def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
+    """the pieces the exact Boolean takes out, and the gaps' middle lines as marked gaps would give them: per pair of
+    fingers next to each other its hull (role 0) and its two tubes (roles 1, 2: taken away from the hull first) ->
+    {piece_V, piece_F, piece_of (per face), piece_role, piece_gap, cuts: [{top, bottom}] (glTF)}"""
+    dirs = _fib_dirs()
+    Vs, Fs, of, role, gapi, cuts = [], [], [], [], [], []
+    off, k = 0, 0
+    gap_min = 0.0012 * height if gap_min is None else gap_min
+    for hand in hands:
+        for A, B in zip(hand, hand[1:]):
+            # (two tubes that overlap - a finger's radius over half the room to the next - leave nothing to cut between
+            # them: for this slot both are made thinner at that end, so it is gap_min wide at least)
+            A, B = dict(A), dict(B)
+            for ka, kb, ka_r, kb_r in (("tip", "tip", "rt", "rt"), ("base", "base", "rb", "rb")):
+                room = float(np.linalg.norm(np.asarray(A[ka][:3]) - np.asarray(B[kb][:3]))) - gap_min
+                if A[ka_r] + B[kb_r] > room > 0:
+                    f = room / (A[ka_r] + B[kb_r])
+                    A[ka_r], B[kb_r] = A[ka_r] * f, B[kb_r] * f
+            bA, tA, dA, rbA, rtA = tube_axis(A)
+            bB, tB, dB, rbB, rtB = tube_axis(B)
+            d = dA + dB
+            d /= max(np.linalg.norm(d), 1e-9)
+            a = ((bB + tB) - (bA + tA)) / 2
+            a -= a.dot(d) * d
+            a /= max(np.linalg.norm(a), 1e-9)
+            v = np.cross(d, a)
+            if v[1] < 0:   # (up is the back of the hand: a T-pose's palms face down)
+                v = -v
+            r = max(rbA, rtA, rbB, rtB)
+            # (the two tubes' hull - between them the slot, rounded to their radii - and, through the hand's thickness,
+            # only the room between their facing sides: what joins the fingers over and under the slot goes, a finger's
+            # own back and palm stay - a tube a little thinner than its finger does not pare it all round)
+            P = np.vstack([tube_points(A, dirs, True), tube_points(B, dirs, True)])
+            inner = np.array([bA + a * rbA, tA + a * rtA, bB - a * rbB, tB - a * rtB])
+            P = np.vstack([P, inner + v * 2.5 * r, inner - v * 2.5 * r,
+                           np.vstack([tA + rtA * dirs, tB + rtB * dirs]) + d * 0.6 * max(rtA, rtB)])   # (past the tips too)
+            pieces = [_hull_mesh(P), tube_mesh(A), tube_mesh(B)]
+            g = len(cuts)
+            for ro, (V, F) in enumerate(pieces):
+                Vs.append(V)
+                Fs.append(F + off)
+                of += [k] * len(F)
+                role.append(ro)
+                gapi.append(g)
+                off += len(V)
+                k += 1
+            mid = np.linspace((tA + tB) / 2, (bA + bB) / 2, n)   # (from the tips in)
+            h = (rbA + rtA + rbB + rtB) / 4
+            cuts.append({"top": (mid + v * h).tolist(), "bottom": (mid - v * h).tolist()})
+    if not Vs:
+        return {}
+    return {"piece_V": np.concatenate(Vs), "piece_F": np.concatenate(Fs), "piece_of": np.asarray(of, np.int64),
+            "piece_role": np.asarray(role, np.int64), "piece_gap": np.asarray(gapi, np.int64), "cuts": cuts}
+
+
 def mirror_fit(V, pts, height, rounds=40):
     """(R, t) laying the mirror image of one hand onto the other: the model's points round the marks (pts) mirrored
     across x = 0, then fitted rigidly to the model there (ICP, the nearest 70 % of the pairs a round). A generated
@@ -2289,14 +2443,22 @@ def cut_fingers(cat: str, stem: str, cfg: dict, draft_dir: Path, log=None) -> di
         shutil.copy2(base, uncut)
     st = load_state(d)
     M0 = load(uncut)
-    cuts, gap, centre = finger_cuts_of(st, M0)
-    if not cuts:
-        raise RuntimeError("no gap with two points on the back and two on the palm")
+    tubes = {}
+    if (st.get("fingers") or {}).get("tubes"):   # (the fingers as tubes: the gaps between them made from those)
+        hands, height, centre = tubes_of(st, M0)
+        tubes = tube_cutter(hands, height, gap_min=float((st.get("fingers") or {}).get("gap", 0.0012)) * height)
+        cuts, gap = tubes.pop("cuts", []), 0.0012 * height
+        if not cuts:
+            raise RuntimeError("no two fingers next to each other: mark at least two tubes on a hand")
+    else:
+        cuts, gap, centre = finger_cuts_of(st, M0)
+        if not cuts:
+            raise RuntimeError("no gap with two points on the back and two on the palm")
     t = time.time()
     V, F, frames, mids = finger_cutter(cuts, gap, centre)
     rounds = finger_rounds(cuts, gap, centre, M0["V"]) if (st.get("fingers") or {}).get("round", True) else {}
     npz = d / "fingers_cutter.npz"
-    np.savez(npz, V=V, F=F, frames=frames, mids=mids, **rounds)
+    np.savez(npz, V=V, F=F, frames=frames, mids=mids, **rounds, **tubes)
     say("fingers")
     res = blender(cfg, [uncut, d / "fingers_raw.glb", f"fingers={npz}", f"walls={d / 'fingers_walls.npy'}"])
     say("fingers fill")
@@ -2350,7 +2512,10 @@ def save_fingers(cat: str, stem: str, cfg: dict, fingers: dict) -> dict:
     old = st.get("fingers") or {}
     clean = [{"top": [[float(x) for x in p[:6]] for p in c.get("top") or []],
               "bottom": [[float(x) for x in p[:6]] for p in c.get("bottom") or []]} for c in fingers.get("cuts") or []]
-    st["fingers"] = {**old, "cuts": clean, "gap": float(fingers.get("gap", old.get("gap", 0.0012))),
+    tubes = [{"base": [float(x) for x in tb["base"][:6]], "tip": [float(x) for x in tb["tip"][:6]],
+              "rb": float(tb.get("rb") or 0), "rt": float(tb.get("rt") or 0), "fit": bool(tb.get("fit", True))}
+             for tb in fingers.get("tubes") or [] if tb.get("base") and tb.get("tip")]   # (the fingers as tubes; fit: radii by the app)
+    st["fingers"] = {**old, "cuts": clean, "tubes": tubes, "gap": float(fingers.get("gap", old.get("gap", 0.0012))),
                      "sym": bool(fingers.get("sym", old.get("sym", True))), "round": bool(fingers.get("round", old.get("round", True)))}
     save_state(d, st)
     return st["fingers"]
@@ -4885,7 +5050,7 @@ def status(cat: str, stem: str, cfg: dict, draft_dir: Path) -> dict:
             "brush3d": len(st.get("brush3d") or []), "brush3d_head": len(head_strokes(st)),
             "options": st.get("options") or defaults(info, pics, has_raw), "defaults": defaults(info, pics, has_raw),
             "has_raw": has_raw, "improved": info.get("improved"), "can_undo": (d / "before.glb").exists(),
-            "fingers": {**{k: v for k, v in (st.get("fingers") or {}).items() if k in ("cuts", "gap", "sym", "round", "applied")},
+            "fingers": {**{k: v for k, v in (st.get("fingers") or {}).items() if k in ("cuts", "tubes", "gap", "sym", "round", "applied")},
                         "cut": (d / "before_uncut.glb").exists()},
             "before_time": (d / "before.glb").stat().st_mtime if (d / "before.glb").exists() else None,
             "before": str(d / "before.glb") if (d / "before.glb").exists() else None,
