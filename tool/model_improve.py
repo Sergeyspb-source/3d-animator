@@ -2094,20 +2094,6 @@ def _fib_dirs(n=96):
     return np.stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)], 1)
 
 
-def _hull_mesh(P):
-    """a convex hull as a closed triangle mesh, its faces turned outwards -> V (k,3), F (m,3)"""
-    from scipy.spatial import ConvexHull
-    h = ConvexHull(P)
-    V = P[h.vertices]
-    remap = {int(v): i for i, v in enumerate(h.vertices)}
-    F = np.array([[remap[int(a)] for a in tri] for tri in h.simplices], np.int64)
-    c = V.mean(0)
-    n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
-    flip = ((V[F].mean(1) - c) * n).sum(1) < 0
-    F[flip] = F[flip][:, ::-1]
-    return V, F
-
-
 JOINTS = (0.45, 0.75)   # (a finger's two knuckles from its base: where the joints' spheres go unless moved)
 
 
@@ -2141,79 +2127,6 @@ def tube_points(tb, dirs, half_base=False, k=1.0):
     return np.vstack([base, t + rt * dirs])
 
 
-def tube_mesh(tb, nseg=32, ncap=6, nbody=10):
-    """a tube as an even closed mesh - rings along its axis (the radius from the base's to the tip's), a half sphere at
-    each end - its quads in triangles -> V, F. (A hull of points on its two end spheres was long flat slivers: the cut's
-    walls came out faceted.)"""
-    b, t, d, rb, rt = tube_axis(tb)
-    u = np.cross(d, [0.0, 1.0, 0.0] if abs(d[1]) < 0.9 else [1.0, 0.0, 0.0])
-    u /= np.linalg.norm(u)
-    w = np.cross(d, u)
-    rings = [(b - d * rb * np.cos(th), rb * np.sin(th)) for th in np.linspace(0, np.pi / 2, ncap + 1)[1:]]
-    rings += [(b + (t - b) * k / nbody, rb + (rt - rb) * k / nbody) for k in range(1, nbody)]
-    rings += [(t + d * rt * np.cos(th), rt * np.sin(th)) for th in np.linspace(np.pi / 2, 0, ncap + 1)[:-1]]
-    ang = np.linspace(0, 2 * np.pi, nseg, endpoint=False)
-    circ = np.outer(np.cos(ang), u) + np.outer(np.sin(ang), w)
-    V = [b - d * rb] + [c + r * q for c, r in rings for q in circ] + [t + d * rt]
-    F = []
-    last = len(V) - 1
-    for j in range(nseg):
-        F.append([0, 1 + (j + 1) % nseg, 1 + j])
-    for i in range(len(rings) - 1):
-        o0, o1 = 1 + i * nseg, 1 + (i + 1) * nseg
-        for j in range(nseg):
-            j2 = (j + 1) % nseg
-            F += [[o0 + j, o0 + j2, o1 + j2], [o0 + j, o1 + j2, o1 + j]]
-    o = 1 + (len(rings) - 1) * nseg
-    for j in range(nseg):
-        F.append([o + j, o + (j + 1) % nseg, last])
-    return np.asarray(V, float), np.asarray(F, np.int64)
-
-
-def chain_mesh(nodes, nseg=32, ncap=6, nper=5):
-    """a finger's whole tube as one closed mesh - rings along its nodes (base, joints, tip: the radius from node to node,
-    so a joint thicker than the rest stands out), a half sphere at the base and at the tip -> V, F. One mesh, not a
-    tube per segment: the segments' end spheres lay on each other and the exact Boolean failed on such surfaces"""
-    P = [np.asarray(p_, float) for p_, _ in nodes]
-    R = [float(r_) for _, r_ in nodes]
-    m = len(P)
-    seg = [P[i + 1] - P[i] for i in range(m - 1)]
-    seg = [x / max(np.linalg.norm(x), 1e-12) for x in seg]
-    nd = [seg[0]] + [(seg[i - 1] + seg[i]) / max(np.linalg.norm(seg[i - 1] + seg[i]), 1e-12) for i in range(1, m - 1)] + [seg[-1]]
-    centres, radii, dirs = [], [], []
-    for th in np.linspace(0, np.pi / 2, ncap + 1)[1:]:   # (the base's half sphere)
-        centres.append(P[0] - nd[0] * R[0] * np.cos(th)); radii.append(R[0] * np.sin(th)); dirs.append(nd[0])
-    for i in range(m - 1):
-        for t in np.arange(nper) / nper:
-            dd = nd[i] * (1 - t) + nd[i + 1] * t
-            centres.append(P[i] * (1 - t) + P[i + 1] * t); radii.append(R[i] * (1 - t) + R[i + 1] * t)
-            dirs.append(dd / max(np.linalg.norm(dd), 1e-12))
-    for th in np.linspace(np.pi / 2, 0, ncap + 1)[:-1]:   # (the tip's)
-        centres.append(P[-1] + nd[-1] * R[-1] * np.cos(th)); radii.append(R[-1] * np.sin(th)); dirs.append(nd[-1])
-    u = np.cross(dirs[0], [0.0, 1.0, 0.0] if abs(dirs[0][1]) < 0.9 else [1.0, 0.0, 0.0])
-    u /= np.linalg.norm(u)
-    ang = np.linspace(0, 2 * np.pi, nseg, endpoint=False)
-    V = [P[0] - nd[0] * R[0]]
-    for c_, r_, d_ in zip(centres, radii, dirs):
-        u = u - u.dot(d_) * d_   # (carried along the chain: the rings do not twist)
-        u /= max(np.linalg.norm(u), 1e-12)
-        w = np.cross(d_, u)
-        V += [c_ + r_ * (np.cos(a_) * u + np.sin(a_) * w) for a_ in ang]
-    V.append(P[-1] + nd[-1] * R[-1])
-    F, n_r, last = [], len(centres), len(V) - 1
-    for j in range(nseg):
-        F.append([0, 1 + (j + 1) % nseg, 1 + j])
-    for i in range(n_r - 1):
-        o0, o1 = 1 + i * nseg, 1 + (i + 1) * nseg
-        for j in range(nseg):
-            j2 = (j + 1) % nseg
-            F += [[o0 + j, o0 + j2, o1 + j2], [o0 + j, o1 + j2, o1 + j]]
-    o = 1 + (n_r - 1) * nseg
-    for j in range(nseg):
-        F.append([o + j, o + (j + 1) % nseg, last])
-    return np.asarray(V, float), np.asarray(F, np.int64)
-
-
 def tubes_of(st: dict, M) -> tuple:
     """the tubes as the state keeps them (with «mirrored» their mates on the other hand: the marks mirrored across
     x = 0 and fitted to that hand - mirror_fit - where the user marked none there), grouped by hand in the order they
@@ -2242,6 +2155,58 @@ def tubes_of(st: dict, M) -> tuple:
     return [hands[k] for k in sorted(hands)], height, centre
 
 
+def cut_volume(hulls, segs, voxel):
+    """one hand's cut as one closed surface, from a grid (voxel apart) of signed distances: the slots' pieces
+    (convex: the largest of their planes' n.x + d) joined, less the fingers' tubes (each segment a capsule whose radius
+    goes from one node's to the next) - max(slots, -tubes), its zero level (marching cubes) -> V, F (outwards). Made so,
+    not by Blender joining and taking away dozens of touching pieces: that came out inside out or open, and the cut
+    left a wedge, rags, or no hand at all"""
+    from scipy.spatial import ConvexHull
+    from skimage.measure import marching_cubes
+    eqs, lo, hi = [], [], []
+    for P in hulls:
+        h = ConvexHull(P)
+        eqs.append(h.equations)
+        lo.append(P.min(0)); hi.append(P.max(0))
+    lo = np.min(lo, 0) - 3 * voxel
+    hi = np.max(hi, 0) + 3 * voxel
+    shape = np.ceil((hi - lo) / voxel).astype(int) + 1
+    axes = [lo[i] + np.arange(shape[i]) * voxel for i in range(3)]
+    U = np.full(shape, np.inf, np.float32)
+    for E, P in zip(eqs, hulls):   # (each piece on its own box of the grid)
+        a0 = np.maximum(((P.min(0) - lo) / voxel).astype(int) - 2, 0)
+        a1 = np.minimum(((P.max(0) - lo) / voxel).astype(int) + 3, shape)
+        X, Y, Z = np.meshgrid(*[axes[i][a0[i]:a1[i]] for i in range(3)], indexing="ij")
+        G = np.stack([X, Y, Z], -1).reshape(-1, 3)
+        d = np.full(len(G), -np.inf, np.float32)
+        for row in E:   # (n.x + d for each plane, the largest: <= 0 inside)
+            np.maximum(d, G @ row[:3] + row[3], out=d)
+        sub = U[a0[0]:a1[0], a0[1]:a1[1], a0[2]:a1[2]]
+        np.minimum(sub, d.reshape(sub.shape), out=sub)
+    T = np.full(shape, np.inf, np.float32)
+    X, Y, Z = np.meshgrid(*axes, indexing="ij")
+    G = np.stack([X, Y, Z], -1).reshape(-1, 3)
+    Tf = T.reshape(-1)
+    for p0, p1, r0, r1 in segs:
+        ab = p1 - p0
+        L2 = float(ab @ ab) or 1e-12
+        t = np.clip((G - p0) @ ab / L2, 0, 1)
+        dd = np.linalg.norm(G - (p0 + t[:, None] * ab), axis=1) - (r0 + (r1 - r0) * t)
+        np.minimum(Tf, dd.astype(np.float32), out=Tf)
+    C = np.maximum(U, -T)
+    C[~np.isfinite(C)] = voxel * 10
+    C[0, :, :] = C[-1, :, :] = C[:, 0, :] = C[:, -1, :] = C[:, :, 0] = C[:, :, -1] = voxel * 10   # (closed at the box)
+    if (C < 0).sum() == 0:
+        return None
+    V, F, _, _ = marching_cubes(C, 0.0, spacing=(voxel, voxel, voxel))
+    V = V + lo
+    F = F.astype(np.int64)
+    vol = float(np.einsum("ij,ij->i", V[F[:, 0]], np.cross(V[F[:, 1]], V[F[:, 2]])).sum()) / 6
+    if vol < 0:
+        F = F[:, ::-1]
+    return V, F
+
+
 def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
     """what the exact Boolean takes out, per hand one piece: the slots' pieces (role 0: per pair of fingers next to each
     other, per segment of their tubes - base, joint, joint, tip - the hull of the two segments' facing halves and of the
@@ -2251,17 +2216,18 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
     piece_gap (the hand), cuts: [{top, bottom}] (glTF)}. Through the hand: the normal of the hand's plane (all its
     nodes) - a pair's own one tilted with a thumb 36 degrees off the index"""
     dirs = _fib_dirs()
-    Vs, Fs, of, role, gapi, cuts = [], [], [], [], [], []
-    off, k = 0, 0
+    Vs, Fs, of, role, gapi, fing, cuts = [], [], [], [], [], [], []
+    off, k, fid = 0, 0, 0
     gap_min = 0.0012 * height if gap_min is None else gap_min
 
-    def add(V, F, ro, g):
+    def add(V, F, ro, g, fi=-1):
         nonlocal off, k
         Vs.append(V)
         Fs.append(F + off)
         of.extend([k] * len(F))
         role.append(ro)
         gapi.append(g)
+        fing.append(fi)
         off += len(V)
         k += 1
 
@@ -2280,6 +2246,7 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
                 if A[j][1] + B[j][1] > room > 0:
                     f = room / (A[j][1] + B[j][1])
                     A[j][1], B[j][1] = A[j][1] * f, B[j][1] * f
+        hull_pts, segs = [], []
         for pi, (A, B) in enumerate(zip(chains, chains[1:])):
             r = max(x[1] for x in A + B)
             last = len(A) - 2
@@ -2298,23 +2265,31 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
                 # their facing sides: what joins the fingers over and under the slot goes, a finger's back and palm stay)
                 kk = 0.97 - 0.004 * pi - 0.0013 * j
                 PA, PB = tube_points(sa, dirs, j == 0, kk), tube_points(sb, dirs, j == 0, kk)
-                PA = PA[((PA - (bA + tA) / 2) @ a) > -0.3 * max(rbA, rtA)]
-                PB = PB[((PB - (bB + tB) / 2) @ a) < 0.3 * max(rbB, rtB)]
+                # (of each tube only the third facing the other: the slot's side - its back and palm kept with their
+                # own skin; the whole facing half pared them, the cut's plain walls over half a finger and the old
+                # skin's edge in rags where it met the tube at a glancing angle)
+                PA = PA[((PA - (bA + tA) / 2) @ a) > 0.45 * max(rbA, rtA)]
+                PB = PB[((PB - (bB + tB) / 2) @ a) < -0.45 * max(rbB, rtB)]
                 inner = np.array([bA + a * rbA * kk, tA + a * rtA * kk, bB - a * rbB * kk, tB - a * rtB * kk])
                 P = np.vstack([PA, PB, inner + v * 1.6 * r, inner - v * 1.6 * r])
                 if j == last:   # (past the tips too)
                     P = np.vstack([P, np.vstack([tA + rtA * dirs, tB + rtB * dirs]) + d * 0.6 * max(rtA, rtB)])
-                add(*_hull_mesh(P), 0, hi)
+                hull_pts.append(P)
             mids = np.array([(pa + pb) / 2 for (pa, _), (pb, _) in zip(A, B)])[::-1]   # (from the tips in)
             mid = _resample(mids, n)
             h = float(np.mean([x[1] for x in A + B]))
             cuts.append({"top": (mid + v * h).tolist(), "bottom": (mid - v * h).tolist()})
-        for ch in chains:   # (each finger's tube once, as thinned for its slots)
-            add(*chain_mesh([(np.asarray(p_), r_) for p_, r_ in ch]), 1, hi)
+        for ch in chains:   # (each finger's tube, as thinned for its slots: its segments)
+            segs += [(np.asarray(ch[j][0], float), np.asarray(ch[j + 1][0], float), float(ch[j][1]), float(ch[j + 1][1]))
+                     for j in range(len(ch) - 1)]
+        vm = cut_volume(hull_pts, segs, max(0.0006 * height, 1e-5))   # (0.6 mm a voxel on a figure a metre tall)
+        if vm is not None:
+            add(*vm, 0, hi)
     if not Vs:
         return {}
     return {"piece_V": np.concatenate(Vs), "piece_F": np.concatenate(Fs), "piece_of": np.asarray(of, np.int64),
-            "piece_role": np.asarray(role, np.int64), "piece_gap": np.asarray(gapi, np.int64), "cuts": cuts}
+            "piece_role": np.asarray(role, np.int64), "piece_gap": np.asarray(gapi, np.int64),
+            "piece_finger": np.asarray(fing, np.int64), "cuts": cuts}
 
 
 def mirror_fit(V, pts, height, rounds=40):

@@ -200,7 +200,7 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
             bpy.data.meshes.remove(keep)
         return True
 
-    cutters, bad_pieces, turned_pieces = [], [], []
+    cutters, bad_pieces, turned_pieces, open_pieces = [], [], [], []
     if "piece_V" in z.files and len(z["piece_role"]):   # (the fingers as tubes: per gap its hull less its two tubes)
         PV, PF, Pof = z["piece_V"], z["piece_F"], z["piece_of"]
         objs = {}
@@ -215,22 +215,40 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
             if not hulls:
                 continue
             cut = hulls[0]
+            nf = len(cut.data.polygons)
+            if nf > 80000:   # (the hand's volume from its grid: dense - thinned, its shape kept, before the cut)
+                dm = cut.modifiers.new("d", "DECIMATE")
+                dm.ratio = 80000 / nf
+                bpy.ops.object.select_all(action="DESELECT")
+                bpy.context.view_layer.objects.active = cut
+                cut.select_set(True)
+                bpy.ops.object.modifier_apply(modifier=dm.name)
             for h in hulls[1:]:
                 boolean(cut, h, "UNION")
                 bpy.data.objects.remove(h)
+            # each finger's tube: its segments joined (piece_finger), then taken out of the hand's piece once
+            fins = {}
             for k in ks:
                 if int(z["piece_role"][k]):
-                    boolean(cut, objs[k])
-                    bpy.data.objects.remove(objs[k])
+                    fins.setdefault(int(z["piece_finger"][k]) if "piece_finger" in z.files else k, []).append(objs[k])
+            for segs in fins.values():
+                tube = segs[0]
+                for o_ in segs[1:]:
+                    boolean(tube, o_, "UNION")
+                    bpy.data.objects.remove(o_)
+                boolean(cut, tube)
+                bpy.data.objects.remove(tube)
             # (a piece the Boolean made inside out takes the hand away, or leaves its wedge standing: turned right; one
-            # not closed is left out - a slot uncut is better than a model spoiled)
+            # not quite closed is still cut with, «hole tolerant» - the model's guard undoes a cut that goes wrong)
             cb = bmesh.new()
             cb.from_mesh(cut.data)
-            if not cb.faces or any(not e.is_manifold for e in cb.edges):
+            if not cb.faces:
                 cb.free()
                 bad_pieces.append(g)
                 bpy.data.objects.remove(cut)
                 continue
+            if any(not e.is_manifold for e in cb.edges):
+                open_pieces.append(g)
             if cb.calc_volume(signed=True) < 0:
                 bmesh.ops.reverse_faces(cb, faces=cb.faces)
                 cb.to_mesh(cut.data)
@@ -253,7 +271,7 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
     keep_mat = collections.Counter(p.material_index for p in me.polygons).most_common(1)[0][0] if me.polygons else 0
     undone = []
     for i_, co in enumerate(cutters):   # (one at a time: a hand's piece, or the gaps' slabs)
-        if not boolean(ob, co, hole=bool(open_edges), guard=True):   # (a mesh with holes: the exact solver told to take it as closed)
+        if not boolean(ob, co, hole=bool(open_edges) or bool(open_pieces), guard=True):   # (holes: the exact solver told to take them as closed)
             undone.append(i_)
         bpy.data.objects.remove(co)
     slot = next((i for i, s in enumerate(ob.material_slots) if s.material == wall_mat), None)
@@ -616,7 +634,7 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
     for p_ in me.polygons:
         p_.use_smooth = True
     info["fingers"] = {"wall_faces": len(walls), "islands": placed, "of": len(pieces), "shrunk": shrunk, "lost_loops": lost,
-                       "px_per_unit": round(D, 1), "open_edges": open_edges, "junk_walls": junk, "pieces_left_out": bad_pieces, "pieces_turned": turned_pieces, "cuts_undone": undone, "round": rnd, "seconds": round(time.time() - t, 1)}
+                       "px_per_unit": round(D, 1), "open_edges": open_edges, "junk_walls": junk, "pieces_left_out": bad_pieces, "pieces_turned": turned_pieces, "pieces_open": open_pieces, "cuts_undone": undone, "round": rnd, "seconds": round(time.time() - t, 1)}
 
 if "bake" in opt:   # ---- D
     t = time.time()
