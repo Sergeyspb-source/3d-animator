@@ -2155,28 +2155,23 @@ def tubes_of(st: dict, M) -> tuple:
     return [hands[k] for k in sorted(hands)], height, centre
 
 
-def cut_volume(hulls, segs, voxel):
-    """one hand's cut as one closed surface, from a grid (voxel apart) of signed distances: the slots' pieces
-    (convex: the largest of their planes' n.x + d) joined, less the fingers' tubes (each segment a capsule whose radius
-    goes from one node's to the next) - max(slots, -tubes), its zero level (marching cubes) -> V, F (outwards). Made so,
-    not by Blender joining and taking away dozens of touching pieces: that came out inside out or open, and the cut
-    left a wedge, rags, or no hand at all"""
+def cut_volume(pieces, voxel):
+    """one hand's cut as one closed surface, from a grid (voxel apart) of signed distances. A piece: (its hull's
+    points, the planes it is kept ahead of, its two tubes' segments) - per pair of fingers, with that pair's own radii:
+    inside its hull (the largest of the planes' n.x + d), ahead of both bases (a ramp: the slot's end deeper on the back
+    of the hand, a web toward the palm), less its tubes (each segment a capsule whose radius goes from one node's to
+    the next); the pieces joined - min over them of max(hull, -tubes) - and its zero level (marching cubes) -> V, F
+    (outwards). Made so, not by Blender joining and taking away dozens of touching pieces: that came out inside out or
+    open, and the cut left a wedge, rags, or no hand at all"""
     from scipy.spatial import ConvexHull
     from skimage.measure import marching_cubes
-    eqs, lo, hi, cuts_at = [], [], [], []
-    for item in hulls:   # (a hull's points, and the planes it is kept ahead of: [(point, normal)])
-        P, ahead = item if isinstance(item, tuple) else (item, [])
-        cuts_at.append(ahead)
-        h = ConvexHull(P)
-        eqs.append(h.equations)
-        lo.append(P.min(0)); hi.append(P.max(0))
-    lo = np.min(lo, 0) - 3 * voxel
-    hi = np.max(hi, 0) + 3 * voxel
+    lo = np.min([P.min(0) for P, _, _ in pieces], 0) - 3 * voxel
+    hi = np.max([P.max(0) for P, _, _ in pieces], 0) + 3 * voxel
     shape = np.ceil((hi - lo) / voxel).astype(int) + 1
     axes = [lo[i] + np.arange(shape[i]) * voxel for i in range(3)]
     U = np.full(shape, np.inf, np.float32)
-    for E, item, ahead in zip(eqs, hulls, cuts_at):   # (each piece on its own box of the grid)
-        P = item[0] if isinstance(item, tuple) else item
+    for P, ahead, segs in pieces:   # (each piece on its own box of the grid)
+        E = ConvexHull(P).equations
         a0 = np.maximum(((P.min(0) - lo) / voxel).astype(int) - 2, 0)
         a1 = np.minimum(((P.max(0) - lo) / voxel).astype(int) + 3, shape)
         X, Y, Z = np.meshgrid(*[axes[i][a0[i]:a1[i]] for i in range(3)], indexing="ij")
@@ -2184,21 +2179,24 @@ def cut_volume(hulls, segs, voxel):
         d = np.full(len(G), -np.inf, np.float32)
         for row in E:   # (n.x + d for each plane, the largest: <= 0 inside)
             np.maximum(d, G @ row[:3] + row[3], out=d)
-        for q, nq in ahead:   # (nothing behind a finger's base: it is where the finger starts)
-            np.maximum(d, -((G - q) @ nq), out=d)
+        for q, nq, ramp in ahead:   # (nothing behind a finger's base: it is where the finger starts)
+            extra = 0.0
+            if ramp is not None:   # (the web: toward the palm the slot ends further from the base, smoothly)
+                vv, top, span, w = ramp
+                t = np.clip((top - G @ vv) / span, 0, 1)
+                extra = w * t * t
+            np.maximum(d, (q @ nq + extra - G @ nq).astype(np.float32), out=d)
+        T = np.full(len(G), np.inf, np.float32)
+        for p0, p1, r0, r1 in segs:
+            ab = p1 - p0
+            L2 = float(ab @ ab) or 1e-12
+            t = np.clip((G - p0) @ ab / L2, 0, 1)
+            dd = np.linalg.norm(G - (p0 + t[:, None] * ab), axis=1) - (r0 + (r1 - r0) * t)
+            np.minimum(T, dd.astype(np.float32), out=T)
+        c = np.maximum(d, -T)
         sub = U[a0[0]:a1[0], a0[1]:a1[1], a0[2]:a1[2]]
-        np.minimum(sub, d.reshape(sub.shape), out=sub)
-    T = np.full(shape, np.inf, np.float32)
-    X, Y, Z = np.meshgrid(*axes, indexing="ij")
-    G = np.stack([X, Y, Z], -1).reshape(-1, 3)
-    Tf = T.reshape(-1)
-    for p0, p1, r0, r1 in segs:
-        ab = p1 - p0
-        L2 = float(ab @ ab) or 1e-12
-        t = np.clip((G - p0) @ ab / L2, 0, 1)
-        dd = np.linalg.norm(G - (p0 + t[:, None] * ab), axis=1) - (r0 + (r1 - r0) * t)
-        np.minimum(Tf, dd.astype(np.float32), out=Tf)
-    C = np.maximum(U, -T)
+        np.minimum(sub, c.reshape(sub.shape), out=sub)
+    C = U
     C[~np.isfinite(C)] = voxel * 10
     C[0, :, :] = C[-1, :, :] = C[:, 0, :] = C[:, -1, :] = C[:, :, 0] = C[:, :, -1] = voxel * 10   # (closed at the box)
     if (C < 0).sum() == 0:
@@ -2243,17 +2241,31 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
         allp = np.array([p_ for ch in chains for p_, _ in ch])
         w_, U = np.linalg.eigh(np.cov((allp - allp.mean(0)).T))
         v = U[:, 0] * (1 if U[1, 0] >= 0 else -1)   # (up is the back of the hand: a T-pose's palms face down)
-        # (two nodes that overlap - a finger's radius over half the room to the next - leave nothing to cut there: both
-        # made thinner, so the slot is gap_min wide at least)
-        for A, B in zip(chains, chains[1:]):
+        pieces = []
+        for pi, (A0, B0) in enumerate(zip(chains, chains[1:])):
+            # this pair's own radii, node by node: two tubes that overlap made thinner (the slot gap_min wide at
+            # least); a tube thinner than half the room to its neighbour made wider up to it (1.5 times at most) - a
+            # finger's tube short of its edge let the slot run over the finger's own back and cut a strip off it
+            A, B = [list(x) for x in A0], [list(x) for x in B0]
             for j in range(len(A)):
-                room = float(np.linalg.norm(A[j][0] - B[j][0])) - gap_min
-                if A[j][1] + B[j][1] > room > 0:
-                    f = room / (A[j][1] + B[j][1])
+                half = (float(np.linalg.norm(A[j][0] - B[j][0])) - gap_min) / 2
+                if half <= 0:
+                    continue
+                if A[j][1] + B[j][1] > 2 * half:
+                    f = 2 * half / (A[j][1] + B[j][1])
                     A[j][1], B[j][1] = A[j][1] * f, B[j][1] * f
-        hull_pts, segs = [], []
-        for pi, (A, B) in enumerate(zip(chains, chains[1:])):
+                A[j][1] = max(A[j][1], min(half, 1.5 * A[j][1]))
+                B[j][1] = max(B[j][1], min(half, 1.5 * B[j][1]))
             r = max(x[1] for x in A + B)
+            # the web: the slot's end at the bases on the back of the hand, toward the palm a little further out, smoothly
+            top = max(float(A[0][0] @ v) + A[0][1], float(B[0][0] @ v) + B[0][1])
+            rb = (A[0][1] + B[0][1]) / 2
+            ramp = (v, top, 2.2 * rb, 0.9 * rb)
+            # (its tubes: the pair's two with these radii, every other finger of the hand as marked - a piece never cuts
+            # into a third finger it reaches)
+            others = [ch for k_, ch in enumerate(chains) if k_ not in (pi, pi + 1)]
+            segs = [(np.asarray(ch[j][0], float), np.asarray(ch[j + 1][0], float), float(ch[j][1]), float(ch[j + 1][1]))
+                    for ch in [A, B] + others for j in range(len(ch) - 1)]
             last = len(A) - 2
             for j in range(len(A) - 1):
                 sa = {"base": A[j][0], "tip": A[j + 1][0], "rb": A[j][1], "rt": A[j + 1][1]}
@@ -2284,16 +2296,13 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
                 ahead = []
                 for ch in (A, B):
                     d0 = np.asarray(ch[1][0], float) - np.asarray(ch[0][0], float)
-                    ahead.append((np.asarray(ch[0][0], float), d0 / max(np.linalg.norm(d0), 1e-12)))
-                hull_pts.append((P, ahead))
+                    ahead.append((np.asarray(ch[0][0], float), d0 / max(np.linalg.norm(d0), 1e-12), ramp))
+                pieces.append((P, ahead, segs))
             mids = np.array([(pa + pb) / 2 for (pa, _), (pb, _) in zip(A, B)])[::-1]   # (from the tips in)
             mid = _resample(mids, n)
             h = float(np.mean([x[1] for x in A + B]))
             cuts.append({"top": (mid + v * h).tolist(), "bottom": (mid - v * h).tolist()})
-        for ch in chains:   # (each finger's tube, as thinned for its slots: its segments)
-            segs += [(np.asarray(ch[j][0], float), np.asarray(ch[j + 1][0], float), float(ch[j][1]), float(ch[j + 1][1]))
-                     for j in range(len(ch) - 1)]
-        vm = cut_volume(hull_pts, segs, max(0.0006 * height, 1e-5))   # (0.6 mm a voxel on a figure a metre tall)
+        vm = cut_volume(pieces, max(0.0006 * height, 1e-5)) if pieces else None   # (0.6 mm a voxel on a figure a metre tall)
         if vm is not None:
             add(*vm, 0, hi)
     if not Vs:
