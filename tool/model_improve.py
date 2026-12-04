@@ -2163,8 +2163,10 @@ def cut_volume(hulls, segs, voxel):
     left a wedge, rags, or no hand at all"""
     from scipy.spatial import ConvexHull
     from skimage.measure import marching_cubes
-    eqs, lo, hi = [], [], []
-    for P in hulls:
+    eqs, lo, hi, cuts_at = [], [], [], []
+    for item in hulls:   # (a hull's points, and the planes it is kept ahead of: [(point, normal)])
+        P, ahead = item if isinstance(item, tuple) else (item, [])
+        cuts_at.append(ahead)
         h = ConvexHull(P)
         eqs.append(h.equations)
         lo.append(P.min(0)); hi.append(P.max(0))
@@ -2173,7 +2175,8 @@ def cut_volume(hulls, segs, voxel):
     shape = np.ceil((hi - lo) / voxel).astype(int) + 1
     axes = [lo[i] + np.arange(shape[i]) * voxel for i in range(3)]
     U = np.full(shape, np.inf, np.float32)
-    for E, P in zip(eqs, hulls):   # (each piece on its own box of the grid)
+    for E, item, ahead in zip(eqs, hulls, cuts_at):   # (each piece on its own box of the grid)
+        P = item[0] if isinstance(item, tuple) else item
         a0 = np.maximum(((P.min(0) - lo) / voxel).astype(int) - 2, 0)
         a1 = np.minimum(((P.max(0) - lo) / voxel).astype(int) + 3, shape)
         X, Y, Z = np.meshgrid(*[axes[i][a0[i]:a1[i]] for i in range(3)], indexing="ij")
@@ -2181,6 +2184,8 @@ def cut_volume(hulls, segs, voxel):
         d = np.full(len(G), -np.inf, np.float32)
         for row in E:   # (n.x + d for each plane, the largest: <= 0 inside)
             np.maximum(d, G @ row[:3] + row[3], out=d)
+        for q, nq in ahead:   # (nothing behind a finger's base: it is where the finger starts)
+            np.maximum(d, -((G - q) @ nq), out=d)
         sub = U[a0[0]:a1[0], a0[1]:a1[1], a0[2]:a1[2]]
         np.minimum(sub, d.reshape(sub.shape), out=sub)
     T = np.full(shape, np.inf, np.float32)
@@ -2274,7 +2279,13 @@ def tube_cutter(hands, height, n=12, gap_min=None) -> dict:
                 P = np.vstack([PA, PB, inner + v * 1.6 * r, inner - v * 1.6 * r])
                 if j == last:   # (past the tips too)
                     P = np.vstack([P, np.vstack([tA + rtA * dirs, tB + rtB * dirs]) + d * 0.6 * max(rtA, rtB)])
-                hull_pts.append(P)
+                # (the slot only ahead of both fingers' bases - the base's sphere marks where a finger starts: between a
+                # thumb and an index whose bases lie 3 cm apart the slot ran across the palm and cut a pocket in it)
+                ahead = []
+                for ch in (A, B):
+                    d0 = np.asarray(ch[1][0], float) - np.asarray(ch[0][0], float)
+                    ahead.append((np.asarray(ch[0][0], float), d0 / max(np.linalg.norm(d0), 1e-12)))
+                hull_pts.append((P, ahead))
             mids = np.array([(pa + pb) / 2 for (pa, _), (pb, _) in zip(A, B)])[::-1]   # (from the tips in)
             mid = _resample(mids, n)
             h = float(np.mean([x[1] for x in A + B]))
