@@ -2867,6 +2867,15 @@ CU_PROMPT = ("The FIRST attached picture is a close-up render of a part of a 3D 
              "carry mistakes - a fingernail on the back of a hand, on a palm or halfway along a finger, a doubled brow, "
              "an eye or a nostril where the shape has none - paint plain skin there. "
              "Even flat light: no shadows, no highlights. The background stays plain flat grey. No text.")
+# (a model with no pictures of its own - one taken from export, a kit's part: no concept art to show, the render alone)
+CU_PROMPT_OWN = ("The FIRST attached picture is a close-up render of a part of a 3D game character, seen {side}, with its "
+                 "own texture. The SECOND attached picture is the first one's shape alone, plain grey, the same camera.\n"
+                 "{task}Keep the first picture's silhouette, every outline, the camera, the framing and the picture size "
+                 "exactly as they are, and its colours and materials (the same skin, cloth or leather, only better). "
+                 "The SECOND picture shows where the surface really is (a fingertip, the back of a hand, a palm, a brow "
+                 "ridge): the render's colours may carry mistakes - a fingernail on the back of a hand, on a palm or "
+                 "halfway along a finger, a doubled brow, an eye or a nostril where the shape has none - paint plain "
+                 "skin there. Even flat light: no shadows, no highlights. The background stays plain flat grey. No text.")
 
 
 def view_side(d) -> str:
@@ -3043,26 +3052,27 @@ def codex_closeup(cat: str, stem: str, cfg: dict, draft_dir: Path, spec: dict, l
         shutil.copy2(glb, base)
     st = load_state(d)
     pics = {v: x for v, x in pictures(st, info).items() if not str(v).startswith("cu")}
-    front = (pics.get("front") or {}).get("path")
-    if not front:
-        raise RuntimeError("no front picture")
+    front = (pics.get("front") or {}).get("path")   # (none: a model with no pictures - its own texture is rendered)
     W = 1024
     (dv, r, u), cam = view_frame(spec["dir"], spec["c"], float(spec["size"]), W)
     name = f"cu{int(time.time() * 1000) % 10 ** 9}"
     VIEWS[name] = tuple(float(x) for x in dv)
-    say("A (for the render)")
     Mb = load(base)
-    cams = {}
-    for v, x in pics.items():
-        cams[v], _, Mb = fitted(d, st, base, v, x["path"], Mb)
-    _marks3d(st, base, Mb, info.get("category") or cat)
-    sizes = {v: Image.open(x["path"]).size for v, x in pics.items()}
-    char = (info.get("category") or cat) == "character"
-    fields, ear_fids = view_fields(d, st, base, info, cat, cfg, pics, cams, Mb, char)
     clean = d / "codex_cu_base.glb"
-    project(base, clean, {v: x["path"] for v, x in pics.items()}, cams=cams, mirror=char,
-            pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, True, sizes, fields), fields=fields, ear_fids=ear_fids,
-            skin_warp=skin_warp_of(d, st, base), keep_fids=finger_wall_fids(d, Mb))
+    if pics:
+        say("A (for the render)")
+        cams = {}
+        for v, x in pics.items():
+            cams[v], _, Mb = fitted(d, st, base, v, x["path"], Mb)
+        _marks3d(st, base, Mb, info.get("category") or cat)
+        sizes = {v: Image.open(x["path"]).size for v, x in pics.items()}
+        char = (info.get("category") or cat) == "character"
+        fields, ear_fids = view_fields(d, st, base, info, cat, cfg, pics, cams, Mb, char)
+        project(base, clean, {v: x["path"] for v, x in pics.items()}, cams=cams, mirror=char,
+                pins=view_pins(st, cams, {v: x["path"] for v, x in pics.items()}, True, sizes, fields), fields=fields, ear_fids=ear_fids,
+                skin_warp=skin_warp_of(d, st, base), keep_fids=finger_wall_fids(d, Mb))
+    else:
+        shutil.copy2(base, clean)
     c = np.asarray(spec["c"], float)
     free = ",".join(f"{x:.6f}" for x in (*dv, *r, *u, *c, float(spec["size"])))
     blender(cfg, [clean, d / f"codex_{name}_src", "render=free", f"w={W}", f"h={W}", f"free={free}", "shape=1"])
@@ -3073,8 +3083,12 @@ def codex_closeup(cat: str, stem: str, cfg: dict, draft_dir: Path, spec: dict, l
     png = d / f"codex_{name}.png"
     t0 = time.time()
     say(f"Codex {name}")
-    ref = ref_cut(d, st, base, front, c, float(spec["size"]), Mb, d / f"codex_{name}_ref.png", dv)
-    prompt, srcs = CU_PROMPT.format(task=text, side=view_side(dv)), [src, ref, shape]
+    if front:
+        ref = ref_cut(d, st, base, front, c, float(spec["size"]), Mb, d / f"codex_{name}_ref.png", dv)
+        prompt, srcs = CU_PROMPT.format(task=text, side=view_side(dv)), [src, ref, shape]
+    else:
+        text = text.replace("the concept art's", "the render's own").replace("the concept art", "the render")
+        prompt, srcs = CU_PROMPT_OWN.format(task=text, side=view_side(dv)), [src, shape]
     if provider == "openrouter":
         RF.openrouter_image(cfg.get("openrouter_key", ""), cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image"),
                             prompt, srcs, png, aspect="1:1")
