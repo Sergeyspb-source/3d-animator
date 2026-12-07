@@ -418,6 +418,11 @@ def straighten(cfg, d: Path, name: str, pose: dict | None = None):
         shutil.copy2(auto, rigged)
         _noeyes(rigged).unlink(missing_ok=True)
         yield from set_eyes(cfg, d, name, meta["eyes"], rigged=rigged)
+    elif not mouth:   # (no jaw, no eyes: the straightened model itself is the creature's)
+        rigged = d / f"{name}_rigged.glb"
+        shutil.copy2(auto, rigged)
+        for stale in (rigged.with_name(rigged.stem + ".noeyes.glb"), rigged.with_name(rigged.stem + ".nojaw.glb")):
+            stale.unlink(missing_ok=True)
     if mouth:
         moved = {k: move(v) for k, v in mouth.items() if k != "paint"}
         if mouth.get("paint"):

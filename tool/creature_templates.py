@@ -550,7 +550,7 @@ def _guess_quadruped(Q, J, cx, y0, H, z0, z1, L):
     # wrist a quarter up, the paw's ball and the toe's tip; hind - the pelvis, the hip joint, the knee (forward), the
     # hock (back), the paw and the toe
     hf, hb = top_f - y0, top_b - y0
-    for paw, s in ((fl, "L"),):
+    for paw, s in ((fl, "L"), (fr, "R")):
         x, zp = paw["x"], paw["z"]
         r = max(paw["w"] * 0.9, 0.04 * L)
         xw, zw = _column(Q, x, zp, y0 + 0.25 * hf, r)
@@ -562,7 +562,7 @@ def _guess_quadruped(Q, J, cx, y0, H, z0, z1, L):
         J[f"elbow_{s}"] = [xe, belly + 0.02 * H, ze - 0.03 * L]
         J[f"shoulder_{s}"] = [xe * 0.95 + cx * 0.05, belly + 0.45 * (yf - belly) + 0.05 * H, ze + 0.06 * L]
         J[f"scapula_{s}"] = [cx + (xe - cx) * 0.55, yf + 0.04 * H, ze - 0.02 * L]
-    for paw, s in ((bl, "L"),):
+    for paw, s in ((bl, "L"), (br, "R")):
         x, zp = paw["x"], paw["z"]
         r = max(paw["w"] * 0.9, 0.04 * L)
         xh, zk = _column(Q, x, zp, y0 + 0.3 * hb, r)
@@ -588,7 +588,7 @@ def _guess_dragon(Q, J, cx, y0, H, z0, z1, L):
     if fl is None or bl is None:
         raise RuntimeError("no legs found")
     zf, zb = (fl["z"] + fr["z"]) / 2, (bl["z"] + br["z"]) / 2
-    body_hw = max(abs(fl["x"] - cx), abs(bl["x"] - cx), 0.04 * L)
+    body_hw = max(abs(fl["x"] - cx), abs(fr["x"] - cx), abs(bl["x"] - cx), abs(br["x"] - cx), 0.04 * L)
     half = 0.04 * L
     mid = _slice(Q, (zf + zb) / 2, half)
     belly = float(np.percentile(mid[np.abs(mid[:, 0] - cx) < 0.6 * body_hw][:, 1], 3)) if len(mid) else y0 + 0.45 * H
@@ -624,10 +624,10 @@ def _guess_dragon(Q, J, cx, y0, H, z0, z1, L):
         J[f"pelvis_{s}"] = [cx + (xk - cx) * 0.5, y0 + 0.78 * H, zkn]
         return J[f"pelvis_{s}"][2]
 
-    z_chest = front(fl, "L")[0] + 0.03 * L
-    z_hips = hind(bl, "L") + 0.03 * L
-    yf, _, top_f = _spine_y_body(Q, z_chest, half, cx, belly, 2 * body_hw)
-    yb, _, top_b = _spine_y_body(Q, z_hips, half, cx, belly, 2 * body_hw)
+    z_chest = (front(fl, "L")[0] + front(fr, "R")[0]) / 2 + 0.03 * L
+    z_hips = (hind(bl, "L") + hind(br, "R")) / 2 + 0.03 * L
+    yf, _, top_f = _spine_y_body(Q, z_chest, half, cx, belly, 0.8 * body_hw)
+    yb, _, top_b = _spine_y_body(Q, z_hips, half, cx, belly, 0.8 * body_hw)
     yf = yf if yf is not None else y0 + 0.75 * H
     yb = yb if yb is not None else y0 + 0.75 * H
     hf, hb = (top_f or y0 + 0.8 * H) - y0, (top_b or y0 + 0.8 * H) - y0
@@ -636,13 +636,14 @@ def _guess_dragon(Q, J, cx, y0, H, z0, z1, L):
     J["spine_1"] = _lerp(J["hips"], J["chest"], 1 / 3)
     J["spine_2"] = _lerp(J["hips"], J["chest"], 2 / 3)
     # the legs' heights: the back's top at their roots
-    J["fpaw_L"][1] = y0 + 0.05 * hf
-    J["wrist_L"][1] = y0 + 0.25 * hf
-    J["shoulder_L"][1] = belly + 0.45 * (yf - belly) + 0.05 * H
-    J["scapula_L"][1] = yf + 0.03 * H
-    J["hpaw_L"][1] = y0 + 0.05 * hb
-    J["hock_L"][1] = y0 + 0.3 * hb
-    J["pelvis_L"][1] = yb
+    for s in "LR":
+        J[f"fpaw_{s}"][1] = y0 + 0.05 * hf
+        J[f"wrist_{s}"][1] = y0 + 0.25 * hf
+        J[f"shoulder_{s}"][1] = belly + 0.45 * (yf - belly) + 0.05 * H
+        J[f"scapula_{s}"][1] = yf + 0.03 * H
+        J[f"hpaw_{s}"][1] = y0 + 0.05 * hb
+        J[f"hock_{s}"][1] = y0 + 0.3 * hb
+        J[f"pelvis_{s}"][1] = yb
 
     # the head's base: the neck's narrowest section, then the skull's wide start
     head_z = None
