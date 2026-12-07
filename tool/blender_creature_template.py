@@ -1,5 +1,5 @@
 """Runs INSIDE Blender (background): a creature's skeleton built from a template's joints placed on the model
-(creature_templates.py: a quadruped, a bird, a serpent) and the model skinned to it.
+(creature_templates.py: a quadruped, a dragon, a bird, a serpent) and the model skinned to it.
 
     blender -b -P blender_creature_template.py -- job.json
 

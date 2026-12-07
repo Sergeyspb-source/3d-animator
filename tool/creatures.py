@@ -838,8 +838,8 @@ variant_names = PackedStringArray({names})
 
 
 # ---------------------------------------------------------------- the skeleton by a template (creature_templates.py)
-# The template's joints (a quadruped's, a bird's, a serpent's) placed on the model: a first guess by its shape, moved by
-# the user on the markup page (creature_markup.html); the skeleton built from them with heat weights
+# The template's joints (a quadruped's, a dragon's, a bird's, a serpent's) placed on the model: a first guess by its
+# shape, moved by the user on the markup page (creature_markup.html); the skeleton built from them with heat weights
 # (blender_creature_template.py) into <name>_auto.glb (named, no jaw) and <name>_rigged.glb; the passport keeps the
 # markup ("template": {id, yaw, cx, joints}; a multi-legged one's options too: pairs of legs, pincers, a tail, wings,
 # antennae). The jaw and the eyes are marked as ever in the skeleton viewer; a jaw or eyes marked before stay when the
@@ -847,7 +847,7 @@ variant_names = PackedStringArray({names})
 MARKUP_PAGE = ROOT / "creature_markup.html"
 TPL_ID = "sf3d_template_req"   # the markup page's hidden textbox and button
 TPL_GO = "sf3d_template_go"
-TEMPLATE_IDS = ("quadruped", "bird", "serpent", "multileg") + (
+TEMPLATE_IDS = ("quadruped", "dragon", "bird", "serpent", "multileg") + (
     ("drone", "turret") if importlib.util.find_spec("mech_templates") else ())   # (mechanisms: mech_templates.py)
 
 
@@ -882,7 +882,7 @@ def template_markup(d: Path, name: str, template: str | None = None, yaw=None, f
     src = template_source(d, name)
     if src is None:
         raise RuntimeError(_t("cr.none"))
-    tpl = template or draft.get("id") or kept.get("id") or "quadruped"
+    tpl = template or draft.get("id") or kept.get("id") or CT.suggest_template(name)
     g = CT.guess(src, tpl, yaw=None if yaw is None else float(yaw) % 360, opts=opts) if tpl == "multileg" else \
         CT.guess(src, tpl, yaw=None if yaw is None else float(yaw) % 360)
     mk = {"id": tpl, "yaw": g["yaw"], "cx": g["cx"], "joints": g["joints"], "built": False}

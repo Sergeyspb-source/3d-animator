@@ -1,8 +1,9 @@
-"""Skeleton templates by the number of supports: a quadruped (four legs, a tail, a neck), a bird (two legs, wings, a
-tail), a serpent (a chain without legs), a multi-legged creature (3 to 20 pairs of legs: a beetle, a spider, a scorpion,
-a centipede - with pincers, a tail with a stinger, wings, antennae as asked). A template is a list of joints the user places on the model (the markup page
-creature_markup.html) and the bones between them; blender_creature_template.py builds the skeleton and its heat
-weights from them, creature_gait.py makes its clips.
+"""Skeleton templates by the number of supports: a quadruped (four legs, a tail, a neck), a dragon (the same with a
+wing on each side), a bird (two legs, wings, a tail), a serpent (a chain without legs), a multi-legged creature (3 to
+20 pairs of legs: a beetle, a spider, a scorpion, a centipede - with pincers, a tail with a stinger, wings, antennae as
+asked). A template is a list of joints the user places on the model (the markup page creature_markup.html) and the
+bones between them; blender_creature_template.py builds the skeleton and its heat weights from them, creature_gait.py
+makes its clips.
 
 The bones are named as the creature tools name them (blender_creature_auto.py): hips, spine_01.., chest, neck_01..,
 head, tail_01.., leg_FL_1..5 / leg_BL_1..5 (a bird's legs are the hind ones, leg_BL / leg_BR), wing_L_1..3; a serpent's
@@ -71,6 +72,42 @@ BIRD = {
         ("leg_B{s}_1", "pelvis_{s}", "hip_{s}", "hips"), ("leg_B{s}_2", "hip_{s}", "knee_{s}", "leg_B{s}_1"),
         ("leg_B{s}_3", "knee_{s}", "ankle_{s}", "leg_B{s}_2"), ("leg_B{s}_4", "ankle_{s}", "foot_{s}", "leg_B{s}_3"),
         ("leg_B{s}_5", "foot_{s}", "toe_{s}", "leg_B{s}_4"),
+        ("wing_{s}_1", "wshoulder_{s}", "welbow_{s}", "chest"), ("wing_{s}_2", "welbow_{s}", "wwrist_{s}", "wing_{s}_1"),
+        ("wing_{s}_3", "wwrist_{s}", "wtip_{s}", "wing_{s}_2"),
+    ],
+    "roll": {"leg_": "fwd", "wing_": "fwd"},
+}
+
+# A dragon: a quadruped's body and four legs with a wing on each side (a bat's wing: the arm and the hand's finger,
+# three bones; the wings' names are the bird's, so the Mesh2Motion dragon's clips find them). The neck is short and
+# the skull long, the tail long: the first guess reads the skull's back off the model (the neck's narrow section) and
+# the wings off the side masses (the peak and the farthest point), creature_templates._guess_dragon.
+DRAGON = {
+    "id": "dragon",
+    "joints": [
+        ("hips", "mid"), ("spine_1", "mid"), ("spine_2", "mid"), ("chest", "mid"), ("neck_1", "mid"), ("neck_2", "mid"),
+        ("head", "mid"), ("nose", "mid"),
+        ("tail_1", "mid"), ("tail_2", "mid"), ("tail_3", "mid"), ("tail_4", "mid"), ("tail_5", "mid"), ("tail_end", "mid"),
+        ("scapula_L", "L"), ("shoulder_L", "L"), ("elbow_L", "L"), ("wrist_L", "L"), ("fpaw_L", "L"), ("ftoe_L", "L"),
+        ("pelvis_L", "L"), ("hip_L", "L"), ("knee_L", "L"), ("hock_L", "L"), ("hpaw_L", "L"), ("htoe_L", "L"),
+        ("wshoulder_L", "L"), ("welbow_L", "L"), ("wwrist_L", "L"), ("wtip_L", "L"),
+    ],
+    "between": {"spine_1": ("hips", "chest", 1 / 3), "spine_2": ("hips", "chest", 2 / 3), "neck_2": ("neck_1", "head", 0.5),
+                "tail_2": ("tail_1", "tail_end", 0.2), "tail_3": ("tail_1", "tail_end", 0.4),
+                "tail_4": ("tail_1", "tail_end", 0.6), "tail_5": ("tail_1", "tail_end", 0.8)},
+    "bones": [
+        ("hips", "hips", "spine_1", None), ("spine_01", "spine_1", "spine_2", "hips"),
+        ("spine_02", "spine_2", "chest", "spine_01"), ("chest", "chest", "neck_1", "spine_02"),
+        ("neck_01", "neck_1", "neck_2", "chest"), ("neck_02", "neck_2", "head", "neck_01"), ("head", "head", "nose", "neck_02"),
+        ("tail_01", "tail_1", "tail_2", "hips"), ("tail_02", "tail_2", "tail_3", "tail_01"),
+        ("tail_03", "tail_3", "tail_4", "tail_02"), ("tail_04", "tail_4", "tail_5", "tail_03"),
+        ("tail_05", "tail_5", "tail_end", "tail_04"),
+        ("leg_F{s}_1", "scapula_{s}", "shoulder_{s}", "chest"), ("leg_F{s}_2", "shoulder_{s}", "elbow_{s}", "leg_F{s}_1"),
+        ("leg_F{s}_3", "elbow_{s}", "wrist_{s}", "leg_F{s}_2"), ("leg_F{s}_4", "wrist_{s}", "fpaw_{s}", "leg_F{s}_3"),
+        ("leg_F{s}_5", "fpaw_{s}", "ftoe_{s}", "leg_F{s}_4"),
+        ("leg_B{s}_1", "pelvis_{s}", "hip_{s}", "hips"), ("leg_B{s}_2", "hip_{s}", "knee_{s}", "leg_B{s}_1"),
+        ("leg_B{s}_3", "knee_{s}", "hock_{s}", "leg_B{s}_2"), ("leg_B{s}_4", "hock_{s}", "hpaw_{s}", "leg_B{s}_3"),
+        ("leg_B{s}_5", "hpaw_{s}", "htoe_{s}", "leg_B{s}_4"),
         ("wing_{s}_1", "wshoulder_{s}", "welbow_{s}", "chest"), ("wing_{s}_2", "welbow_{s}", "wwrist_{s}", "wing_{s}_1"),
         ("wing_{s}_3", "wwrist_{s}", "wtip_{s}", "wing_{s}_2"),
     ],
@@ -159,7 +196,14 @@ def multileg(opts: dict | None = None) -> dict:
     return {"id": "multileg", "opts": o, "joints": joints, "between": between, "bones": bones, "roll": {}}
 
 
-TEMPLATES = {"quadruped": QUADRUPED, "bird": BIRD, "serpent": SERPENT, "multileg": multileg()}
+TEMPLATES = {"quadruped": QUADRUPED, "dragon": DRAGON, "bird": BIRD, "serpent": SERPENT, "multileg": multileg()}
+
+
+def suggest_template(name: str) -> str:
+    """the template a model is first opened with: a dragon by its name (the user picks another with one click), else
+    the quadruped (the commonest body)"""
+    n = (name or "").lower()
+    return "dragon" if "dragon" in n or "дракон" in n else "quadruped"
 
 
 def template(tpl_id: str, opts: dict | None = None, joints: dict | None = None) -> dict:
@@ -320,8 +364,8 @@ def guess_yaw(P: np.ndarray, W: np.ndarray, kind: str) -> float:
             continue
         y0, H = Q[:, 1].min(), np.ptp(Q[:, 1])
         z0, z1 = Q[:, 2].min(), Q[:, 2].max()
-        if kind == "serpent":
-            # the head's end: thicker (its cross-section) than the tail's tapering end
+        if kind in ("serpent", "dragon"):
+            # the head's end: thicker (its cross-section) than the tail's tapering end (a dragon's skull too, its tail low)
             k = 0.12 * (z1 - z0)
             front = Q[Q[:, 2] > z1 - k]
             back = Q[Q[:, 2] < z0 + k]
@@ -364,6 +408,20 @@ def _spine_y(P, z, half, cx, lo=None):
         return None, None, None
     top, bot = np.percentile(S[:, 1], 97), np.percentile(S[:, 1], 3)
     return bot + 0.72 * (top - bot), bot, top
+
+
+def _spine_y_body(P, z, half, cx, lo, w):
+    """the spine's height on a body strip `w` wide (a dragon's wings kept out): the top of the body's own points,
+    93 % of the way from the belly to the back (the vertebrae lie just under the back's line)"""
+    S = _slice(P, z, half)
+    if lo is not None:
+        S = S[S[:, 1] > lo]
+    S2 = S[np.abs(S[:, 0] - cx) < 0.5 * w] if len(S) else S
+    S = S2 if len(S2) > 10 else S
+    if not len(S):
+        return None, None, None
+    top, bot = np.percentile(S[:, 1], 95), np.percentile(S[:, 1], 3)
+    return bot + 0.93 * (top - bot), bot, top
 
 
 def _column(P, x, z, y, r):
@@ -428,7 +486,7 @@ def guess(glb: Path, template: str, yaw: float | None = None, opts: dict | None 
     z0, z1 = float(lo[2]), float(hi[2])
     L = z1 - z0
     J = {}
-    fn = {"quadruped": _guess_quadruped, "bird": _guess_bird, "serpent": _guess_serpent}[template]
+    fn = {"quadruped": _guess_quadruped, "dragon": _guess_dragon, "bird": _guess_bird, "serpent": _guess_serpent}[template]
     fn(Q, J, cx, y0, H, z0, z1, L)
     J = {k: [round(float(v[0]), 5), round(float(v[1]), 5), round(float(v[2]), 5)] for k, v in J.items()}
     return {"template": template, "yaw": yaw, "cx": round(cx, 5), "joints": mirrored(J, cx), "mouth": None,
@@ -517,6 +575,137 @@ def _guess_quadruped(Q, J, cx, y0, H, z0, z1, L):
         J[f"knee_{s}"] = [xk, belly + 0.02 * H, zkn + 0.05 * L]
         J[f"hip_{s}"] = [xk * 0.95 + cx * 0.05, belly + 0.55 * (yb - belly), zkn - 0.02 * L]
         J[f"pelvis_{s}"] = [cx + (xk - cx) * 0.5, yb, zkn]
+
+
+def _guess_dragon(Q, J, cx, y0, H, z0, z1, L):
+    """a dragon's joints: the quadruped's legs and a body whose chest and hips stand on the leg roots (a dragon's
+    front legs reach forward under the neck), the skull's back found by the neck's narrow section, the tail along the
+    middle line, the wings' root at the shoulder's side, the elbow at the wing's peak and the tip at its farthest
+    point (the first guess the user moves on the markup page)"""
+    legs = _legs(Q, y0, H, cx)
+    fl, fr = _side_pair(legs[0], legs[1], cx)
+    bl, br = _side_pair(legs[2], legs[3], cx)
+    if fl is None or bl is None:
+        raise RuntimeError("no legs found")
+    zf, zb = (fl["z"] + fr["z"]) / 2, (bl["z"] + br["z"]) / 2
+    body_hw = max(abs(fl["x"] - cx), abs(bl["x"] - cx), 0.04 * L)
+    half = 0.04 * L
+    mid = _slice(Q, (zf + zb) / 2, half)
+    belly = float(np.percentile(mid[np.abs(mid[:, 0] - cx) < 0.6 * body_hw][:, 1], 3)) if len(mid) else y0 + 0.45 * H
+    belly = min(max(belly, y0 + 0.2 * H), y0 + 0.7 * H)
+
+    # the legs' x and z first: their roots place the chest and the hips
+    def front(paw, s):
+        x, zp = paw["x"], paw["z"]
+        r = max(paw["w"] * 0.9, 0.04 * L)
+        xw, zw = _column(Q, x, zp, y0 + 0.25 * H, r)
+        xe, ze = _column(Q, x, zp, belly + 0.02 * H, r * 1.4)
+        xe = 0.75 * x + 0.25 * xe
+        J[f"ftoe_{s}"] = [x, y0, max(paw["toe_z"], zp + 0.02 * L)]
+        J[f"fpaw_{s}"] = [x, y0 + 0.05 * H, zp]
+        J[f"wrist_{s}"] = [xw, y0 + 0.25 * H, zw]
+        J[f"elbow_{s}"] = [xe, belly + 0.02 * H, ze - 0.03 * L]
+        J[f"shoulder_{s}"] = [xe * 0.95 + cx * 0.05, belly + 0.45 * (y0 + 0.75 * H - belly) + 0.05 * H, ze + 0.06 * L]
+        J[f"scapula_{s}"] = [cx + (xe - cx) * 0.55, y0 + 0.78 * H, ze - 0.02 * L]
+        return J[f"scapula_{s}"][2], J[f"shoulder_{s}"][2]
+
+    def hind(paw, s):
+        x, zp = paw["x"], paw["z"]
+        r = max(paw["w"] * 0.9, 0.04 * L)
+        xh, zk = _column(Q, x, zp, y0 + 0.3 * H, r)
+        xk, zkn = _column(Q, x, zp, belly + 0.02 * H, r * 1.4)
+        xk = 0.75 * x + 0.25 * xk
+        xh = 0.75 * x + 0.25 * xh
+        J[f"htoe_{s}"] = [x, y0, max(paw["toe_z"], zp + 0.02 * L)]
+        J[f"hpaw_{s}"] = [x, y0 + 0.05 * H, zp]
+        J[f"hock_{s}"] = [xh, y0 + 0.3 * H, zk - 0.03 * L]
+        J[f"knee_{s}"] = [xk, belly + 0.02 * H, zkn + 0.05 * L]
+        J[f"hip_{s}"] = [xk * 0.95 + cx * 0.05, belly + 0.55 * (y0 + 0.75 * H - belly), zkn - 0.02 * L]
+        J[f"pelvis_{s}"] = [cx + (xk - cx) * 0.5, y0 + 0.78 * H, zkn]
+        return J[f"pelvis_{s}"][2]
+
+    z_chest = front(fl, "L")[0] + 0.03 * L
+    z_hips = hind(bl, "L") + 0.03 * L
+    yf, _, top_f = _spine_y_body(Q, z_chest, half, cx, belly, 2 * body_hw)
+    yb, _, top_b = _spine_y_body(Q, z_hips, half, cx, belly, 2 * body_hw)
+    yf = yf if yf is not None else y0 + 0.75 * H
+    yb = yb if yb is not None else y0 + 0.75 * H
+    hf, hb = (top_f or y0 + 0.8 * H) - y0, (top_b or y0 + 0.8 * H) - y0
+    J["chest"] = [cx, yf, z_chest]
+    J["hips"] = [cx, yb, z_hips]
+    J["spine_1"] = _lerp(J["hips"], J["chest"], 1 / 3)
+    J["spine_2"] = _lerp(J["hips"], J["chest"], 2 / 3)
+    # the legs' heights: the back's top at their roots
+    J["fpaw_L"][1] = y0 + 0.05 * hf
+    J["wrist_L"][1] = y0 + 0.25 * hf
+    J["shoulder_L"][1] = belly + 0.45 * (yf - belly) + 0.05 * H
+    J["scapula_L"][1] = yf + 0.03 * H
+    J["hpaw_L"][1] = y0 + 0.05 * hb
+    J["hock_L"][1] = y0 + 0.3 * hb
+    J["pelvis_L"][1] = yb
+
+    # the head's base: the neck's narrowest section, then the skull's wide start
+    head_z = None
+    zs, widths = [], []
+    for i in range(40):
+        a = z_chest + (z1 - z_chest) * i / 40
+        b = z_chest + (z1 - z_chest) * (i + 1) / 40
+        S = Q[(Q[:, 2] >= a) & (Q[:, 2] < b) & (Q[:, 1] > y0 + 0.22 * H) & (Q[:, 1] < y0 + 0.9 * H)
+              & (np.abs(Q[:, 0] - cx) < 1.3 * body_hw)]
+        if len(S) > 30:
+            zs.append((a + b) / 2)
+            widths.append(float(np.ptp(S[:, 0])))
+    if len(zs) > 6:
+        k = int(np.argmin(widths[: max(2, int(0.7 * len(widths)))]))
+        wmin = widths[k]
+        for i in range(k, len(zs)):
+            if widths[i] > 1.25 * wmin and widths[i] > 0.25 * body_hw:
+                head_z = zs[i]
+                break
+    if head_z is None:
+        head_z = z1 - 0.16 * L
+    head_z = max(head_z, z_chest + 0.02 * L)
+    front_pts = Q[Q[:, 2] > z1 - 0.03 * L]
+    nose_y = float(np.median(front_pts[:, 1])) if len(front_pts) else yf
+    J["nose"] = [cx, nose_y, z1 - 0.01 * L]
+    S = Q[(Q[:, 2] > head_z - half) & (Q[:, 2] < head_z + half) & (np.abs(Q[:, 0] - cx) < 0.8 * body_hw)]
+    head_y = float(np.percentile(S[:, 1], 60)) + 0.01 * H if len(S) > 10 else nose_y
+    J["head"] = [cx, head_y, head_z]
+
+    # the neck: 2 bones on the line chest -> head, the middle line's height
+    for i, nm in ((1, "neck_1"), (2, "neck_2")):
+        p = _lerp(J["chest"], J["head"], i / 3)
+        S = Q[(Q[:, 2] > p[2] - half) & (Q[:, 2] < p[2] + half) & (np.abs(Q[:, 0] - cx) < 0.6 * body_hw)]
+        if len(S) > 10:
+            p[1] = float(np.median(S[:, 1])) + 0.01 * H
+        J[nm] = p
+
+    # the tail: from the rump to the rearmost point, 5 bones
+    behind = Q[(Q[:, 2] < z_hips) & (np.abs(Q[:, 0] - cx) < 0.6 * body_hw)]
+    if len(behind):
+        zt = float(behind[:, 2].min())
+        tail_y = float(np.median(behind[behind[:, 2] < zt + 0.03 * L][:, 1]))
+    else:
+        zt, tail_y = z0, yb - 0.1 * H
+    J["tail_end"] = [cx, tail_y, zt]
+    J["tail_1"] = [cx, yb - 0.03 * H, z_hips - 0.03 * L]
+    for i, t in ((2, .2), (3, .4), (4, .6), (5, .8)):
+        J[f"tail_{i}"] = _lerp(J["tail_1"], J["tail_end"], t)
+
+    # the wings: the root at the shoulder's side, the elbow the wing's peak, the tip its farthest point
+    sh = [cx + 0.8 * body_hw, yf + 0.1 * H, z_chest - 0.02 * L]
+    J["wshoulder_L"] = sh
+    S = Q[(Q[:, 0] - cx > 0.9 * body_hw) & (Q[:, 1] > y0 + 0.25 * H)]
+    if len(S) > 50:
+        elbow = S[int(S[:, 1].argmax())]
+        d = np.linalg.norm(S - np.array(sh), axis=1)
+        tip = S[int(d.argmax())]
+        J["welbow_L"] = [float(elbow[0]), float(elbow[1]), float(elbow[2])]
+        J["wtip_L"] = [float(tip[0]), float(tip[1]), float(tip[2])]
+    else:
+        J["welbow_L"] = [sh[0] + 0.1 * L, sh[1] + 0.08 * H, sh[2] - 0.1 * L]
+        J["wtip_L"] = [sh[0] + 0.25 * L, sh[1] + 0.02 * H, sh[2] - 0.3 * L]
+    J["wwrist_L"] = _lerp(J["welbow_L"], J["wtip_L"], 0.55)
 
 
 def _guess_bird(Q, J, cx, y0, H, z0, z1, L):
