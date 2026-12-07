@@ -1,0 +1,272 @@
+{
+  "id": "2026-12-07_dragon-wings-template",
+  "title_ru": "Почему у скелетного дракона не было крыльев?",
+  "title_en": "Why did the skeleton dragon have no wings?",
+  "hook_ru": "Шаблон четвероногого поставил хвост на голову, а крылья отдал рёбрам: дракон махал грудной клеткой.",
+  "status": "solved",
+  "date": "2026-12-07",
+  "sessions": [
+    {
+      "name": "Дракон: шаблон с крыльями (opencode)",
+      "id": "ses_daeaff7a5ffeY42v2yQdBtdIZD"
+    }
+  ],
+  "commits": [
+    "3e660ea"
+  ],
+  "tags": [
+    "creatures",
+    "rig",
+    "template",
+    "dragon",
+    "wings"
+  ],
+  "video": {
+    "potential": 4,
+    "why_ru": "Понятная и смешная ошибка (хвост на голове, крылья без костей), наглядная страница разметки с цветными суставами и живые крылья в клипах Mesh2Motion.",
+    "wow_moment_ru": "Фиолетовые точки хвоста на черепе — и вот красная голова на голове, а по переднему краю крыльев идут синие кости, и крылья машут.",
+    "length_seconds": 85,
+    "thumbnail": {
+      "image": "src/flap_dragon_fly_flap_5_side.png",
+      "text_ru": "ХВОСТ НА ГОЛОВЕ → КРЫЛЬЯ"
+    }
+  },
+  "numbers": [
+    {
+      "what_ru": "Костей в скелете дракона",
+      "before": 31,
+      "after": 38,
+      "unit_ru": "костей",
+      "better": "higher",
+      "measured_on": "Blender 5.2, сборка по шаблону",
+      "run": null,
+      "note_ru": "31 — шаблон «Четвероногое», 38 — «Дракон»"
+    },
+    {
+      "what_ru": "Костей крыла",
+      "before": 0,
+      "after": 6,
+      "unit_ru": "костей",
+      "better": "higher",
+      "measured_on": "Blender 5.2, сборка по шаблону",
+      "run": null,
+      "note_ru": "по три кости на крыло"
+    },
+    {
+      "what_ru": "Суставов на странице разметки",
+      "before": 25,
+      "after": 30,
+      "unit_ru": "суставов",
+      "better": "higher",
+      "measured_on": "страница «По шаблону»",
+      "run": null,
+      "note_ru": "добавились плечо, локоть, запястье и кончик каждого крыла"
+    },
+    {
+      "what_ru": "Клипов дракона на скелете",
+      "before": 0,
+      "after": 4,
+      "unit_ru": "клипов",
+      "better": "higher",
+      "measured_on": "Mesh2Motion, дракон (CC0)",
+      "run": null,
+      "note_ru": "покой, шаг, взмах, планирование"
+    },
+    {
+      "what_ru": "Сборка скелета по шаблону",
+      "before": null,
+      "after": 30,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "ноутбук RTX 4060 8 ГБ, Blender 5.2",
+      "run": null,
+      "note_ru": "38 костей, с тепловыми весами"
+    },
+    {
+      "what_ru": "Перенос четырёх клипов дракона",
+      "before": null,
+      "after": 15,
+      "unit_ru": "секунд",
+      "better": "lower",
+      "measured_on": "ноутбук RTX 4060 8 ГБ, Blender 5.2",
+      "run": null,
+      "note_ru": "Idle, Walk, Fly Flap, Fly Glide"
+    },
+    {
+      "what_ru": "Кусочков модели до сварки",
+      "before": 4506,
+      "after": 1,
+      "unit_ru": "кусков",
+      "better": "lower",
+      "measured_on": "trimesh, сварка вершин по позиции",
+      "run": null,
+      "note_ru": "скелетный дракон собран из множества костей, но в суставах они соединены: после сварки один кусок"
+    }
+  ],
+  "media": [
+    {
+      "file": "img/00_before_after.jpg",
+      "clean": "img/01_problem.jpg",
+      "kind": "screenshot",
+      "role": "before",
+      "pair": "dragon-markup",
+      "caption_ru": "Слева шаблон «Четвероногое»: фиолетовые точки хвоста на черепе, красные точки шеи на хвосте, крылья без костей."
+    },
+    {
+      "file": "img/00_before_after.jpg",
+      "clean": "img/02_markup.jpg",
+      "kind": "screenshot",
+      "role": "after",
+      "pair": "dragon-markup",
+      "caption_ru": "Справа шаблон «Дракон»: голова на черепе, хвост на хвосте, синяя цепочка костей по переднему краю крыла."
+    },
+    {
+      "file": "img/01_problem.jpg",
+      "clean": "img/01_problem.jpg",
+      "kind": "screenshot",
+      "role": "problem",
+      "caption_ru": "Страница разметки с шаблоном «Четвероногое»: концы перепутаны, крылья не размечены."
+    },
+    {
+      "file": "img/02_markup.jpg",
+      "clean": "img/02_markup.jpg",
+      "kind": "screenshot",
+      "role": "result",
+      "caption_ru": "Страница разметки с шаблоном «Дракон»: 30 суставов, крылья размечены."
+    },
+    {
+      "file": "img/06_before_bones.jpg",
+      "clean": "img/06_before_bones.jpg",
+      "kind": "render",
+      "role": "before",
+      "pair": "dragon-bones",
+      "caption_ru": "Скелет по шаблону «Четвероногое»: 31 кость, крылья тёмные — их не ведёт ни одна кость."
+    },
+    {
+      "file": "img/03_rest.jpg",
+      "clean": "img/03_rest.jpg",
+      "kind": "render",
+      "role": "after",
+      "pair": "dragon-bones",
+      "caption_ru": "Скелет по шаблону «Дракон»: 38 костей, синяя цепочка идёт по переднему краю каждого крыла."
+    },
+    {
+      "file": "img/04_flap.jpg",
+      "clean": "src/flap_dragon_fly_flap_5_front.png",
+      "kind": "render",
+      "role": "result",
+      "caption_ru": "Клип «взмах»: крылья подняты, лапы поджаты, хвост идёт за телом."
+    },
+    {
+      "file": "img/05_walk.jpg",
+      "clean": "src/walk_dragon_walk_10_side.png",
+      "kind": "render",
+      "role": "result",
+      "caption_ru": "Клип «шаг»: крылья сложены, четыре лапы шагают, хвост ходит волной."
+    }
+  ],
+  "models": [
+    {
+      "role": "before",
+      "path": "export/character/skeleton_dragon/skeleton_dragon.glb",
+      "label_ru": "Скелетный дракон без скелета (только читать)",
+      "height_m": 1.8,
+      "front_yaw_deg": 90,
+      "quirks_ru": "смотрит вдоль -X glTF; 4506 несваренных кусков, после сварки один"
+    },
+    {
+      "role": "after",
+      "path": "work/dragon_app/export/character/skeleton_dragon/skeleton_dragon_auto.glb",
+      "label_ru": "Дракон со скелетом по шаблону «Дракон» (38 костей)",
+      "height_m": 1.8,
+      "front_yaw_deg": 0,
+      "quirks_ru": "кости лопаток leg_FL_1 и leg_FR_1 не ведут кожу (управляющие)"
+    },
+    {
+      "role": "after",
+      "path": "work/dragon_app/export/character/skeleton_dragon/skeleton_dragon_clips.glb",
+      "label_ru": "Дракон с четырьмя клипами Mesh2Motion (покой, шаг, взмах, планирование)",
+      "height_m": 1.8,
+      "front_yaw_deg": 0,
+      "quirks_ru": "в клипах полёта лапы поджаты; все четыре клипа — циклы"
+    }
+  ],
+  "beats": [
+    {
+      "n": 1,
+      "seconds": 12,
+      "say_ru": "Это скелетный дракон для нашей игры. Внутри модели должен быть скелет — кости, которые двигают кожу. Для зверей скелет ставит нейросеть, но дракон с крыльями — трудный случай: крылья не похожи ни на ноги, ни на хвост, и нейросеть оставила их без костей.",
+      "show": [
+        "img/01_problem.jpg",
+        "img/06_before_bones.jpg"
+      ],
+      "sub_ru": "UniRig: крылья без костей"
+    },
+    {
+      "n": 2,
+      "seconds": 15,
+      "say_ru": "Шаблон четвероногого тоже не знал про крылья. Хуже того, он поставил хвост на голову: у дракона длинный хвост, и программа спутала, где перед. На экране это выглядело смешно: фиолетовые точки хвоста стояли на черепе, а красные точки шеи — на хвосте.",
+      "show": [
+        "img/01_problem.jpg",
+        "diagram:концы тела: хвост на голове → голова на голове"
+      ],
+      "sub_ru": "Хвост на голове"
+    },
+    {
+      "n": 3,
+      "seconds": 18,
+      "say_ru": "Мы добавили четвёртый шаблон — «Дракон». Четыре ноги, короткая шея, длинный череп, хвост из пяти костей и крылья по три кости. Точки программа теперь ищет по-другому: грудь и таз — у корней ног, затылок — по самому узкому месту шеи, хвост — по средней линии.",
+      "show": [
+        "img/02_markup.jpg",
+        "img/03_rest.jpg",
+        "app:Существа → Скелет → По шаблону → Дракон"
+      ],
+      "sub_ru": "Новый шаблон: 38 костей"
+    },
+    {
+      "n": 4,
+      "seconds": 15,
+      "say_ru": "Крылья — по массе сбоку: пик — локоть, самая дальняя точка — кончик. Голова и хвост больше не путаются: у дракона череп толще кончика хвоста, и программа смотрит на толщину.",
+      "show": [
+        "img/02_markup.jpg",
+        "diagram:крыло: корень у плеча, локоть на пике, кончик самый дальний"
+      ],
+      "sub_ru": "Крылья по массе, голова по толщине"
+    },
+    {
+      "n": 5,
+      "seconds": 15,
+      "say_ru": "Собрали скелет: тридцать восемь костей вместо тридцати одной, шесть из них — крылья. Перенесли клипы дракона: покой, шаг, взмах, планирование. Крылья машут, лапы шагают, хвост ходит волной.",
+      "show": [
+        "img/04_flap.jpg",
+        "img/05_walk.jpg"
+      ],
+      "sub_ru": "38 костей, 6 крыльев"
+    },
+    {
+      "n": 6,
+      "seconds": 10,
+      "say_ru": "Так дракон из груды костей стал существом, которое может ходить и летать.",
+      "show": [
+        "img/03_rest.jpg",
+        "img/00_before_after.jpg"
+      ],
+      "sub_ru": "Ходит и летает"
+    }
+  ],
+  "reproduce_in_app": [
+    "Перезапустить приложение (правка Python): закрыть окно, запустить 3d-animator.vbs",
+    "Существа → skeleton_dragon → Скелет → «По шаблону» (модель с «dragon» в имени откроется с шаблоном «Дракон»)",
+    "Потянуть сустав мышью, если нужно; «Повернуть на 90°» — если существо смотрит не туда → «Собрать скелет»",
+    "Анимации → источник «Дракон» (Mesh2Motion) → отметить Idle, Walk, Fly Flap, Fly Glide → «Перенести клипы на существо»",
+    "«Открыть в Godot»"
+  ],
+  "regenerate": [
+    "D:\\conda\\envs\\sf3d\\python.exe tool\\creature_templates.py \"export/character/skeleton_dragon/skeleton_dragon.glb\" dragon",
+    "Сборка: приложение → «Собрать скелет» (job: work/creature_rebuild/skeleton_dragon_template.json → blender_creature_template.py)",
+    "Клипы: приложение → «Перенести клипы» (job: work/creature_clips/skeleton_dragon.json → blender_creature_retarget.py)",
+    "D:\\conda\\envs\\sf3d\\python.exe tool\\blender_queue.py -- -b -P work\\dragon_test\\clip_render.py -- work\\dragon_app\\export\\character\\skeleton_dragon\\skeleton_dragon_clips.glb dragon_fly_flap 5 \"docs/Solve problems/2026-12-07_dragon-wings-template/src/flap\" 2560x1440",
+    "D:\\conda\\envs\\sf3d\\python.exe tool\\blender_queue.py -- -b -P work\\dragon_test\\clip_render.py -- work\\dragon_app\\export\\character\\skeleton_dragon\\skeleton_dragon_clips.glb dragon_walk 10 \"docs/Solve problems/2026-12-07_dragon-wings-template/src/walk\" 2560x1440",
+    "D:\\conda\\envs\\sf3d\\python.exe work\\dragon_test\\plot_points.py  (облако точек и суставы; править путь к модели в файле)"
+  ]
+}
