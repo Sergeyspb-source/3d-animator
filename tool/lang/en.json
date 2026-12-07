@@ -2650,6 +2650,8 @@
  "sv.keep_pose_none": "The pose did not change: turn the bones with the rings.",
  "cr.rest_from_pose": "Making the pose set by hand the rest (Blender, about 20 seconds)…",
  "sv.floor": "Floor",
+ "sv.ghost": "Pair's mirror",
+ "sv.ghost_tip": "Show the other side reflected through the model's middle: the ghost is where the selected side's bones go (a guide for the pose).",
  "sv.floor_tip": "The floor's grid under the feet, the axes and the model's shadow",
  "sv.even_pairs": "Even the pairs' lengths",
  "sv.even_pairs_tip": "A pair's left and right bones get their mean length: each joint moves along its bone, the ones below it with it",

@@ -86,6 +86,7 @@
       <label class="chk"><input type="checkbox" id="xray" checked> {{sv.xray}}</label>
       <label class="chk"><input type="checkbox" id="labels"> {{sv.labels}}</label>
       <label class="chk"><input type="checkbox" id="floorOn" checked> {{sv.floor}}</label>
+      <label class="chk" title="{{sv.ghost_tip}}"><input type="checkbox" id="ghost"> {{sv.ghost}}</label>
       <div class="sep"></div>
       <label class="chk">{{sv.paint}}
         <select id="paint">
@@ -392,6 +393,7 @@ new GLTFLoader().parse(b64(GLB), '', (gltf) => {
   roots.forEach((r) => walk(r, 0));
   bones.forEach((b) => rest.set(b, b.quaternion.clone()));
   build();
+  makeGhost();
   clips = gltf.animations || [];
   if (clips.length) {
     mixer = new THREE.AnimationMixer(root);
@@ -2023,6 +2025,64 @@ function view(v) {
 }
 document.querySelectorAll('#views button').forEach((b) => b.onclick = () => view(b.dataset.v));
 
+// ---------------------------------------------------------------- the pair's mirror: a ghost of the other side, the
+// target for the selected one (the pose's rule): select the side to move, tick «Pair's mirror» - the other side
+// reflected through the model's middle shows where the bones have to go
+const ghost = new THREE.Group();
+ghost.visible = false;
+scene.add(ghost);
+const ghostSpheres = new Map();
+const PAIR_GROUP = { FL: 'FR', FR: 'FL', BL: 'BR', BR: 'BL', armL: 'armR', armR: 'armL', legL: 'legR', legR: 'legL',
+  handL: 'handR', handR: 'handL' };
+let ghostLines = null, ghostLinePos = null;
+function makeGhost() {
+  const gs = new THREE.SphereGeometry(1, 10, 8);
+  const gm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .3, depthTest: false, depthWrite: false });
+  bones.forEach((b) => {
+    const s = new THREE.Mesh(gs, gm);
+    s.renderOrder = 20;
+    s.visible = false;
+    ghost.add(s);
+    ghostSpheres.set(b, s);
+  });
+  ghostLinePos = new Float32Array(Math.max(bones.length, 1) * 12);
+  const lg = new THREE.BufferGeometry();
+  lg.setAttribute('position', new THREE.BufferAttribute(ghostLinePos, 3));
+  ghostLines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .4, depthTest: false, depthWrite: false }));
+  ghostLines.renderOrder = 19;
+  ghostLines.frustumCulled = false;
+  ghost.add(ghostLines);
+}
+const G1 = new THREE.Vector3(), G2 = new THREE.Vector3();
+function ghostTick() {
+  const on = $('ghost').checked && selected && mode === 'view';
+  ghost.visible = !!on;
+  if (!on) return;
+  const pg = PAIR_GROUP[info.get(selected).group];
+  const other = pg ? bones.filter((b) => info.get(b).group === pg) : [];
+  const set = new Set(other);
+  ghostSpheres.forEach((s) => { s.visible = false; });
+  let k = 0;
+  other.forEach((b) => {
+    b.getWorldPosition(G1);
+    G1.x = 2 * center.x - G1.x;
+    const s = ghostSpheres.get(b);
+    s.visible = true;
+    s.position.copy(G1);
+    s.scale.setScalar(H * .0055);
+    const p = info.get(b).parent;
+    if (p && set.has(p)) {
+      p.getWorldPosition(G2);
+      G2.x = 2 * center.x - G2.x;
+      ghostLinePos[k * 6] = G2.x; ghostLinePos[k * 6 + 1] = G2.y; ghostLinePos[k * 6 + 2] = G2.z;
+      ghostLinePos[k * 6 + 3] = G1.x; ghostLinePos[k * 6 + 4] = G1.y; ghostLinePos[k * 6 + 5] = G1.z;
+      k++;
+    }
+  });
+  ghostLines.geometry.setDrawRange(0, k * 2);
+  ghostLines.geometry.attributes.position.needsUpdate = true;
+}
+
 // ---------------------------------------------------------------- every frame: the overlay follows the bones
 const clock = new THREE.Clock();
 const A = new THREE.Vector3(), B = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), WHITE = new THREE.Color('#ffffff');
@@ -2074,6 +2134,7 @@ function frame() {
   slitMarks.forEach((x, i) => { x.visible = sOn && !!slit && i < slit.length; if (x.visible) { x.position.copy(slit[i]); x.scale.setScalar(H * .003); } });
   $('badge').textContent = mode !== 'view' ? (mk.sel ? markName(mk.sel) : '') : selected ? selected.name.replace(/^mixamorig\d*:?/i, '') : (DATA.badge || '');
   $('badge').hidden = !$('badge').textContent;
+  ghostTick();
   renderer.render(scene, camera);
 }
 resize();
