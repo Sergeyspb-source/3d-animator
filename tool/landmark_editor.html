@@ -4972,6 +4972,26 @@ function wearShapeCap(parts, name, part = 'pauldron') {
 // for an arm hanging down (a kit cut from a dressed figure: 35 degrees below the horizontal) sat on a T-posed shoulder
 // tilted that far (the user, 2026-12-08: «надо не саму модель а руку доворачивать под модель»); null: no clear tube
 const capNamed = (name) => /(^|[^a-z])(l|r|left|right)([^a-z]|$)|лев|прав/i.test(name.replace(/\.glb$/i, ''));
+function normalAxis(parts) {   // -> {ax, ratio}: the direction the surface's normals are least along (a tube's axis); ratio
+  // its spread against the next one's (low: a clear tube; near 1: a dome or a box), area-weighted
+  const C = [0, 0, 0, 0, 0, 0, 0, 0, 0], a = new V3(), b = new V3(), d = new V3(), n = new V3();
+  let tot = 0;
+  for (const p of parts) {
+    const pos = p.geo.attributes.position, idx = p.geo.index ? p.geo.index.array : null, nf = idx ? idx.length / 3 : pos.count / 3;
+    for (let f = 0; f < nf; f++) {
+      const i0 = idx ? idx[3 * f] : 3 * f, i1 = idx ? idx[3 * f + 1] : 3 * f + 1, i2 = idx ? idx[3 * f + 2] : 3 * f + 2;
+      a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1).sub(a); d.fromBufferAttribute(pos, i2).sub(a);
+      n.crossVectors(b, d); const ar = n.length(); if (ar < 1e-14) continue;
+      n.multiplyScalar(1 / ar);
+      const e = [n.x, n.y, n.z];
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[i * 3 + j] += ar * e[i] * e[j];
+      tot += ar;
+    }
+  }
+  if (!tot) return null;
+  const E = eigen3(C.map((x) => x / tot)).sort((x, y) => x[0] - y[0]);
+  return { ax: E[0][1].clone().normalize(), ratio: E[0][0] / Math.max(E[1][0], 1e-12) };
+}
 function capArm(parts, c, pts) {
   const C = [0, 0, 0, 0, 0, 0, 0, 0, 0], a = new V3(), b = new V3(), d = new V3(), n = new V3();
   let tot = 0;
@@ -6547,8 +6567,60 @@ const wearGuessPart = (name) => (WEAR_NAMES.find(([re]) => re.test(name)) || [])
 // a boot by its shape, for a name that tells nothing (a kit's part: hero_armor_10): upright (glTF +Y), its bottom's
 // middle well off the shaft's and the bottom reaching out to that side much farther than the shaft does - the toe.
 // Put on as a tube (on a forearm, along a foot) it was stretched out of its shape; «boot» keeps it as made
-function wearShapeGuess(parts) {
+// the body part from the shape, for a piece as worn (up is up; a kit cut from a dressed figure, a generated piece «as
+// worn»). Measured on the kit character-hero (2026-12-08), every part right: a boot by its foot reaching forward (below);
+// then by the mirror symmetry about its own middle in x and the normals' axis - symmetric and upright: a helmet (closed
+// on top), a skirt (wider than tall), a cuirass; a sideways tilted tube, not symmetric: a pauldron (its arm hanging);
+// flat, long in x, closed at one end: a glove; an upright tube: the limb of this character it is most like, by its
+// proportions and its size (a bracer and a cuisse have the same proportions, 5.6 against 7.9 cm across)
+function wearShapeGuess(parts, pca) {
   const box = new THREE.Box3(); for (const p of parts) { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); }
+  const size = box.getSize(new V3()), c = box.getCenter(new V3()), D = size.length(); if (!(D > 0)) return null;
+  const pts = [];
+  for (const p of parts) { const a = p.geo.attributes.position, st = Math.max(1, Math.floor(a.count / 20000)); for (let i = 0; i < a.count; i += st) pts.push(a.getX(i), a.getY(i), a.getZ(i)); }
+  // symmetry: each mirrored sample's distance to the nearest point (a hash of cells D/30), over the size
+  const cs = D / 30, key = (x, y, z) => `${Math.floor(x / cs)},${Math.floor(y / cs)},${Math.floor(z / cs)}`, grid = new Map();
+  for (let i = 0; i < pts.length; i += 3) { const k = key(pts[i], pts[i + 1], pts[i + 2]); let g = grid.get(k); if (!g) grid.set(k, g = []); g.push(i); }
+  let sum = 0, cnt = 0; const step = 3 * Math.max(1, Math.floor(pts.length / 3 / 1500));
+  for (let i = 0; i < pts.length; i += step) {
+    const x = 2 * c.x - pts[i], y = pts[i + 1], z = pts[i + 2], gx = Math.floor(x / cs), gy = Math.floor(y / cs), gz = Math.floor(z / cs);
+    let best = 2 * cs;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let e = -1; e <= 1; e++) {
+      for (const j of grid.get(`${gx + a},${gy + b},${gz + e}`) || []) best = Math.min(best, Math.hypot(pts[j] - x, pts[j + 1] - y, pts[j + 2] - z));
+    }
+    sum += best; cnt++;
+  }
+  const sym = cnt ? sum / cnt / D : 1, na = normalAxis(parts); if (!na) return null;
+  const m = Math.max(size.x, size.y, size.z), sx = size.x / m, sy = size.y / m, sz = size.z / m, ax = na.ax;
+  // closed on top: points near the vertical middle line in the top quarter (a helmet's crown); and at the bottom
+  let top = 0, bot = 0; const rr = .15 * Math.max(size.x, size.z);
+  for (let i = 0; i < pts.length; i += 3) if (Math.hypot(pts[i] - c.x, pts[i + 2] - c.z) < rr) {
+    if (pts[i + 1] > box.max.y - .25 * size.y) top++; else if (pts[i + 1] < box.min.y + .25 * size.y) bot++;
+  }
+  top /= pts.length / 3; bot /= pts.length / 3;
+  console.log('shape guess', { sym: +sym.toFixed(3), ratio: +na.ratio.toFixed(2), ax: ax.toArray().map((v) => +v.toFixed(2)), s: [sx, sy, sz].map((v) => +v.toFixed(2)), top: +top.toFixed(3), bot: +bot.toFixed(3) });
+  // a pauldron first: its lower edge reaching sideways looked like a boot's toe to the boot's test
+  if (sym >= .035 && Math.abs(ax.x) > .5 && Math.abs(ax.y) > .4 && sy > .8) return 'pauldron';   // its arm hanging, sideways and down
+  const boot = wearBootGuess(parts, box); if (boot) return boot;
+  if (sy < .65 && sx >= sz && top > .03) return 'hand';   // flat, the fingers along x, closed over the middle
+  if (sym < .035 && sy > .8) {   // upright and symmetric: the middle of the body, or a tube on a limb
+    if (top > .02 && bot < .01) return 'head';
+    if (Math.abs(ax.y) > .9 && na.ratio < .5 && Math.max(sx, sz) < .75) return wearTubeGuess(pca);
+    return sx >= .95 ? 'skirt' : 'torso';
+  }
+  return null;
+}
+function wearTubeGuess(P) {   // an upright tube: the limb of this character it is most like (proportions, then size)
+  if (!P || !(P.L > 0) || !(P.rin > 0)) return null;
+  let best = null, bs = Infinity;
+  for (const part of ['forearm', 'arm', 'upleg', 'leg']) {
+    const L = limbOf(part, 'L'); if (!L) continue;
+    const sc = Math.abs(Math.log((P.rin / P.L) / (L.r / L.len))) + .7 * Math.abs(Math.log(P.rin / L.r));
+    if (sc < bs) { bs = sc; best = part; }
+  }
+  return best;
+}
+function wearBootGuess(parts, box) {
   const h = box.max.y - box.min.y; if (!(h > 0)) return null;
   if (h < .5 * Math.max(box.max.x - box.min.x, box.max.z - box.min.z)) return null;   // (lying flat: no boot)
   const top = [], bot = [];
@@ -6592,7 +6664,7 @@ async function wearLoad(buf, name, state, keepPart = false, ready = false) {
     const a = wear.openAxis = wearOpenAxis(parts, wear.pca);
     if (a) { wear.pca = wearShape(parts, a); wear.wall = wallGrid(parts, wear.pca); }
   }
-  const guess = wearGuessPart(name) || (wear.skel ? null : wearShapeGuess(parts));
+  const guess = wearGuessPart(name) || (wear.skel ? null : wearShapeGuess(parts, wear.pca));
   if (ready && !state) $('wPart').value = 'ready';
   else if (!state && !keepPart && wear.skel && !isCap(guess)) {   // a piece with its own skeleton (a pauldron: a dome, never a tube): on one limb segment, or the whole piece by the skeleton
     console.log('piece skeleton', wear.skel.part, wear.skel.side, wear.skel.topShare.toFixed(2), 'tube on', wear.skel.tube);
