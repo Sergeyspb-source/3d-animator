@@ -222,6 +222,7 @@
       <label class="limbonly" title="{{ed.scale_across_the_arm_the_whole_piece}}">{{ed.girth}} <input type="range" id="wThick" min="0.6" max="1.6" step="0.01" value="1"></label>
       <label class="limbonly manual" title="{{ed.the_thickness_of_the_armour_itself}}">{{ed.wall_thickness}} <input type="range" id="wWall" min="0.3" max="1.6" step="0.01" value="1"></label>
       <label class="limbonly">{{ed.twist_about_the_axis}} <input type="range" id="wTwist" min="-180" max="180" step="1" value="0"></label>
+      <div class="small notready" title="{{ed.at_put_on_hint}}">{{ed.at_put_on}}</div>
       <label class="notready">{{ed.gap_to_the_skin}} <input type="range" id="wGap" min="0" max="0.3" step="0.01" value="0.04"></label>
       <label class="limbonly" title="{{ed.0_the_piece_s_shape_as_it_is_pushed}}">{{ed.fit_to_the_body}} <input type="range" id="wConform" min="0" max="1" step="0.05" value="0.5"></label>
       <label class="limbonly" title="{{ed.1_the_piece_moves_with_the_bone_and}}"><span id="wRigidName">{{ed.rigidity}}</span> <input type="range" id="wRigid" min="0" max="1" step="0.05" value="0.8"></label>
@@ -230,7 +231,7 @@
       <div class="row readyonly" title="{{ed.anchor_hint}}"><span class="small">{{ed.anchor}}</span><span class="anchor" id="wAnchor">
         <button data-a="0">↖</button><button data-a="1">↑</button><button data-a="2">↗</button><button data-a="3">←</button><button data-a="4" class="on">•</button><button data-a="5">→</button><button data-a="6">↙</button><button data-a="7">↓</button><button data-a="8">↘</button></span></div>
       <div class="row limbonly manual"><button id="wMove" title="{{ed.arrows_on_the_piece_move_g}}">{{ed.move}}</button><button id="wRot" title="{{ed.rotate_about_the_middle_of_the_bone}}">{{ed.rotate}}</button><button id="wScale" title="{{ed.size_the_green_axis_is_the_length}}">{{ed.size}}</button></div>
-      <div class="row limbonly manual"><button id="wPoints" title="{{ed.a_click_on_the_piece_places_a_point}}">{{ed.points}}</button><button id="wDel" title="{{ed.remove_the_selected_point_delete}}">{{ed.remove}}</button><button id="wDelAll" title="{{ed.remove_all_points_the_piece_returns}}">{{ed.remove_all}}</button></div>
+      <div class="row limbonly manual"><button id="wPoints" title="{{ed.a_click_on_the_piece_places_a_point}}">{{ed.points}}</button><button id="wContour" title="{{ed.contour_hint}}">{{ed.contour}}</button><button id="wDel" title="{{ed.remove_the_selected_point_delete}}">{{ed.remove}}</button><button id="wDelAll" title="{{ed.remove_all_points_the_piece_returns}}">{{ed.remove_all}}</button></div>
       <div class="row limbonly manual"><button id="wRing" title="{{ed.click_on_the_edge_of_an_opening_arm}}">{{ed.opening}}</button><button id="wRingDel" title="{{ed.remove_the_selected_opening}}">{{ed.remove_the_opening}}</button></div>
       <label class="limbonly manual needring" title="{{ed.draws_the_edge_of_the_selected}}">{{ed.narrow_the_opening}} <input type="range" id="wRingS" min="0" max="0.6" step="0.01" value="0"></label>
       <label class="limbonly manual needring" title="{{ed.how_far_around_the_edge_the_armour}}">{{ed.edge_width}} <input type="range" id="wRingB" min="0.2" max="1.5" step="0.05" value="0.6"></label>
@@ -4835,8 +4836,10 @@ tcW.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value; });
 tcW.addEventListener('objectChange', () => {
   if (!wear) return;
   if (tcW.object === wearPoint && wear.sel >= 0) {   // a surface point dragged: its offset in the piece's own space
+    // (its offset grows by what is left between the arrows and where the reshaped surface has the point now: the
+    // other points and the openings move it too)
     const h = wear.handles[wear.sel], loc = wearPoint.position.clone().applyMatrix4(wearCopyM().clone().invert());
-    h.d.copy(loc.sub(h.p)); wearDeform(); wearDraw(); return;
+    h.d.add(loc.sub(handleNow(h))); wearDeform(); wearDraw(); return;
   }
   wear.off = wearHelper.position.clone().sub(wear.mid); wearDraw();
 });
@@ -5091,6 +5094,7 @@ function skinAt(L, t, ang) {   // the skin's distance from the axis, bilinear be
 // found by point-to-plane Gauss-Newton, i.e. ICP with a one-sided penalty: under the skin costs ten times more than
 // air, and far air (a flared cuff) counts less and less (Cauchy weights), so it does not pull the piece into the arm.
 const NODE_MAT = new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, depthTest: false, transparent: true, opacity: .9, vertexColors: true });
+const NODE_FAR = new THREE.PointsMaterial({ size: 3.5, sizeAttenuation: false, depthTest: false, transparent: true, opacity: .22, vertexColors: true });   // (the body's far side)
 const FIT_T = 12, FIT_A = 24, _near = { point: new V3(), distance: 0, faceIndex: 0 };
 function limbCyl(L, x, y, z) {   // [t along the limb 0..1, angle around it, distance from the axis]
   const dx = x - L.A.x, dy = y - L.A.y, dz = z - L.A.z, along = dx * L.u.x + dy * L.u.y + dz * L.u.z;
@@ -5722,20 +5726,36 @@ function wearDraw() {
   }
   wearGroup.updateMatrixWorld(true);
   if (!tcW.dragging && wear.mid) wearHelper.position.copy(wear.mid.clone().add(wear.off || new V3()));
-  const r = .011 * H / Math.max(1, camera.zoom);   // the surface points, on every copy
-  for (const { M, L } of mats) if (L || isReady()) wear.handles.forEach((hd, i) => {
-    const sp = new THREE.Mesh(sphereGeo, i === wear.sel ? COL.sel : COL.bad); sp.scale.setScalar(r); sp.renderOrder = 999;
-    sp.position.copy(hd.p.clone().add(hd.d).applyMatrix4(M)); wearGroup.add(sp);
-  });
-  ringDraw(mats);
-  if (wear.sel >= 0 && !tcW.dragging && tcW.object === wearPoint) wearPoint.position.copy(wear.handles[wear.sel].p.clone().add(wear.handles[wear.sel].d).applyMatrix4(wearCopyM()));
-  // the inner wall's nodes, seen through the body: red under the skin, green on it, blue with air
-  const st = $('wInside').checked ? mats.filter((c) => c.L).map(wearNodeStats) : [];
-  for (const k of st) {
-    if (!k.pos.length) continue;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(k.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(k.col, 3));
-    const dots = new THREE.Points(g, NODE_MAT); dots.renderOrder = 998; wearGroup.add(dots);
+  const r = .011 * H / Math.max(1, camera.zoom);   // the surface points, on every copy (near side bright, far side faint)
+  if (pointsShown()) for (const { M, L } of mats) if (L || isReady()) {
+    const centre = (wear.pca && wear.pca.mid ? wear.pca.mid.clone() : new V3()).applyMatrix4(M);
+    wear.handles.forEach((hd, i) => {
+      const q = handleNow(hd).applyMatrix4(M), near = nearSide(q, centre);
+      const sp = new THREE.Mesh(sphereGeo, i === wear.sel ? COL.sel : near ? COL.bad : COL_FAR.bad);
+      sp.scale.setScalar(near || i === wear.sel ? r : .75 * r); sp.renderOrder = 999;
+      sp.position.copy(q); wearGroup.add(sp);
+    });
   }
+  ringDraw(mats);
+  if (wear.contour) contourDraw(mats);
+  if (wear.sel >= 0 && !tcW.dragging && tcW.object === wearPoint) wearPoint.position.copy(handleNow(wear.handles[wear.sel]).applyMatrix4(wearCopyM()));
+  // the inner wall's nodes, seen through the body: red under the skin, green on it, blue with air; the body's near side
+  // bright, its far side faint; none while the edge is pulled («Контур»: the edge alone, no crowd of dots)
+  const withL = mats.filter((c) => c.L), st = $('wInside').checked && !wear.contour ? withL.map(wearNodeStats) : [];
+  st.forEach((k, ci) => {
+    if (!k.pos.length) return;
+    const L = withL[ci].L, sets = [[[], []], [[], []]];
+    for (let j = 0; j < k.pos.length; j += 3) {
+      const p = new V3(k.pos[j], k.pos[j + 1], k.pos[j + 2]), t = p.clone().sub(L.A).dot(L.u);
+      const s = sets[nearSide(p, L.A.clone().addScaledVector(L.u, t)) ? 0 : 1];
+      s[0].push(k.pos[j], k.pos[j + 1], k.pos[j + 2]); s[1].push(k.col[j], k.col[j + 1], k.col[j + 2]);
+    }
+    sets.forEach(([pos, col], far) => {
+      if (!pos.length) return;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      const dots = new THREE.Points(g, far ? NODE_FAR : NODE_MAT); dots.renderOrder = 998; wearGroup.add(dots);
+    });
+  });
   const k = st[0];
   $('wInfo').textContent = !k || !k.n ? '' : `{{raw:ed.inner_wall_of_nodes_under_the_skin}}`;
 }
@@ -5760,6 +5780,135 @@ function wearDeform() {
   }
 }
 const wearCopyM = () => { const all = wearMatrices(); return (all[wear.selCopy || 0] || all[0]).M; };   // the copy being edited
+// a surface point where the reshaped surface has it NOW: its nearest vertex of the piece as it came (cached), moved as
+// that vertex is - by every point, opening and the wall, not by its own offset alone (a point stood in the air where
+// another point or an opening had moved the surface from under it)
+function handleVert(h) {
+  if (h.vi && wear.parts[h.vi[0]]) return h.vi;
+  let best = Infinity, bi = null;
+  wear.parts.forEach((p, pi) => {
+    const o = p.geo.userData.orig;
+    for (let i = 0; i < o.length; i += 3) {
+      const d = (o[i] - h.p.x) ** 2 + (o[i + 1] - h.p.y) ** 2 + (o[i + 2] - h.p.z) ** 2;
+      if (d < best) { best = d; bi = [pi, i]; }
+    }
+  });
+  h.vi = bi; return bi;
+}
+function handleNow(h) {   // in the piece's own space
+  const v = handleVert(h); if (!v) return h.p.clone().add(h.d);
+  const g = wear.parts[v[0]].geo, a = g.attributes.position.array, o = g.userData.orig, i = v[1];
+  return new V3(a[i] + h.p.x - o[i], a[i + 1] + h.p.y - o[i + 1], a[i + 2] + h.p.z - o[i + 2]);
+}
+// which side of the body a point is on, seen from the camera: the near side drawn bright, the far one faint - a point
+// picked through the piece was the back's as often as the front's
+const _camDir = new V3();
+function nearSide(q, centre) {
+  camera.getWorldDirection(_camDir);
+  return q.clone().sub(centre).dot(_camDir) < 0;
+}
+const COL_FAR = { bad: mat(0xe5484d) };
+COL_FAR.bad.opacity = .28;
+const pointsShown = () => !!(wear && (wear.points || wear.contour));   // the surface points: only while they are edited
+// ---- «Контур»: only the piece's edge to pull - its outline as the camera sees it, the neck, the arm holes, the hem
+// (open edges and the edges between a face turned to the camera and one turned away); a click by the line puts a point
+// on the edge, and the surface's points do not crowd it
+function edgesOf(p) {   // [a, b, f0, f1] per welded edge (f1 -1: an open edge), cached on the geometry
+  const ud = p.geo.userData; if (ud.edges) return ud;
+  const o = ud.orig, n = o.length / 3, idx = p.geo.index ? p.geo.index.array : null, nf = idx ? idx.length / 3 : n / 3;
+  let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < o.length; i += 3) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], o[i + k]); mx[k] = Math.max(mx[k], o[i + k]); }
+  const q = 1e5 / Math.max(1e-9, Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2])), seen = new Map(), weld = new Int32Array(n);
+  for (let v = 0; v < n; v++) {   // (a glTF splits a vertex along its UV seams: welded by position, the seams are no edges)
+    const key = `${Math.round(o[3 * v] * q)},${Math.round(o[3 * v + 1] * q)},${Math.round(o[3 * v + 2] * q)}`;
+    const w = seen.get(key); if (w === undefined) { seen.set(key, v); weld[v] = v; } else weld[v] = w;
+  }
+  const tri = new Int32Array(nf * 3), em = new Map(), edges = [];
+  for (let f = 0; f < nf; f++) for (let k = 0; k < 3; k++) tri[3 * f + k] = idx ? idx[3 * f + k] : 3 * f + k;
+  for (let f = 0; f < nf; f++) for (let k = 0; k < 3; k++) {
+    const a = weld[tri[3 * f + k]], b = weld[tri[3 * f + (k + 1) % 3]]; if (a === b) continue;
+    const key = a < b ? a * n + b : b * n + a, e = em.get(key);
+    if (e === undefined) { em.set(key, edges.length); edges.push(a, b, f, -1); } else if (edges[e + 3] < 0) edges[e + 3] = f;
+  }
+  ud.edges = new Int32Array(edges); ud.tri = tri;
+  return ud;
+}
+function contourOf(M) {   // [[world a, world b, part, vertex a*3, vertex b*3]] for one copy, as the camera sees it now
+  const inv = M.clone().invert(), out = [];
+  const camP = camera.position.clone().applyMatrix4(inv);
+  camera.getWorldDirection(_camDir); const dirP = _camDir.clone().transformDirection(inv);
+  wear.parts.forEach((p, pi) => {
+    const { edges, tri } = edgesOf(p), a = p.geo.attributes.position.array, nf = tri.length / 3, face = new Uint8Array(nf);
+    for (let f = 0; f < nf; f++) {
+      const i0 = 3 * tri[3 * f], i1 = 3 * tri[3 * f + 1], i2 = 3 * tri[3 * f + 2];
+      const ux = a[i1] - a[i0], uy = a[i1 + 1] - a[i0 + 1], uz = a[i1 + 2] - a[i0 + 2], vx = a[i2] - a[i0], vy = a[i2 + 1] - a[i0 + 1], vz = a[i2 + 2] - a[i0 + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const t = camera.isOrthographicCamera ? -(nx * dirP.x + ny * dirP.y + nz * dirP.z)
+        : nx * (camP.x - a[i0]) + ny * (camP.y - a[i0 + 1]) + nz * (camP.z - a[i0 + 2]);
+      face[f] = t > 0 ? 1 : 0;
+    }
+    // the edges where the camera's view turns: chained into lines (joined by their ends); only the long lines are the
+    // edge - the outline, the neck, the arm holes, the hem -, a plate's or a rivet's relief gives short bits all over
+    const sil = [], up = new Map(), len = new Map();
+    const root = (x) => { let r = x; while (up.get(r) !== r) r = up.get(r); while (up.get(x) !== r) { const nx = up.get(x); up.set(x, r); x = nx; } return r; };
+    for (let e = 0; e < edges.length; e += 4) {
+      const f0 = edges[e + 2], f1 = edges[e + 3];
+      if (f1 >= 0 && face[f0] === face[f1]) continue;
+      const va = edges[e], vb = edges[e + 1];
+      for (const v of [va, vb]) if (!up.has(v)) up.set(v, v);
+      const ra = root(va), rb = root(vb); if (ra !== rb) up.set(ra, rb);
+      sil.push(e);
+    }
+    for (const e of sil) {
+      const ia = 3 * edges[e], ib = 3 * edges[e + 1], r = root(edges[e]);
+      len.set(r, (len.get(r) || 0) + Math.hypot(a[ia] - a[ib], a[ia + 1] - a[ib + 1], a[ia + 2] - a[ib + 2]));
+    }
+    const longest = Math.max(0, ...len.values());
+    for (const e of sil) {
+      if (len.get(root(edges[e])) < CONTOUR_KEEP * longest) continue;
+      const ia = 3 * edges[e], ib = 3 * edges[e + 1];
+      out.push([new V3(a[ia], a[ia + 1], a[ia + 2]).applyMatrix4(M), new V3(a[ib], a[ib + 1], a[ib + 2]).applyMatrix4(M), pi, ia, ib]);
+    }
+  });
+  return out;
+}
+const CONTOUR_KEEP = .12;   // (a line shorter than this share of the longest one is relief, not the edge)
+function contourDraw(mats) {
+  wear.contourSeg = [];
+  for (let c = 0; c < mats.length; c++) {
+    if (!mats[c].L && !isReady()) continue;
+    const seg = contourOf(mats[c].M), pts = [];
+    for (const s of seg) { pts.push(s[0], s[1]); wear.contourSeg.push([...s, c]); }
+    if (!pts.length) continue;
+    const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffd31a, depthTest: false, transparent: true, opacity: .9 }));
+    line.renderOrder = 997; wearGroup.add(line);
+  }
+}
+// (the camera turned: the outline is another one, and the near and far sides swap - drawn again, once a frame)
+let _wearTurn = 0;
+orbit.addEventListener('change', () => {
+  if (!wearOn || !wear || _wearTurn || tcW.dragging) return;
+  if (!(wear.contour || pointsShown() || $('wInside').checked)) return;
+  _wearTurn = requestAnimationFrame(() => { _wearTurn = 0; if (wear) wearDraw(); });
+});
+function contourPick(e) {   // a click by the edge line: an existing point there, or a new one on the edge's nearest vertex
+  const rc = canvas.getBoundingClientRect(), mats = wearMatrices();
+  const scr = (w) => { const q = w.clone().project(camera); return [rc.left + (q.x + 1) / 2 * rc.width, rc.top + (1 - q.y) / 2 * rc.height]; };
+  for (let c = 0; c < mats.length; c++) for (let i = 0; i < wear.handles.length; i++) {
+    const [x, y] = scr(handleNow(wear.handles[i]).applyMatrix4(mats[c].M));
+    if (Math.hypot(x - e.clientX, y - e.clientY) < 12) return wearSelect(i, c);
+  }
+  let best = 16, pick = null;
+  for (const s of wear.contourSeg || []) for (const k of [0, 1]) {
+    const [x, y] = scr(s[k]), d = Math.hypot(x - e.clientX, y - e.clientY);
+    if (d < best) { best = d; pick = { pi: s[2], vi: s[3 + k], copy: s[5] }; }
+  }
+  if (!pick) { $('wStatus').textContent = '{{js:ed.contour_missed}}'; return; }
+  const o = wear.parts[pick.pi].geo.userData.orig, i = pick.vi;
+  wear.handles.push({ p: new V3(o[i], o[i + 1], o[i + 2]), d: new V3(), r: +$('wRad').value * pointUnit(), vi: [pick.pi, i] });
+  wearSelect(wear.handles.length - 1, pick.copy);
+  $('wStatus').textContent = '{{js:ed.contour_point}}';
+}
 // ---- openings («Отверстие»): clicks around the rim of an arm hole or a neck give its circle (a plane by the points'
 // spread, a circle fitted in it); «Сузить» draws everything near that circle towards its axis, the inner and the outer
 // wall together (a generated shell's rim is thick and closed, no open edge to find), with a smooth falloff over a band,
@@ -5849,10 +5998,18 @@ function wearPick(e) {   // a click on the first copy: an existing point (by scr
   if (isSkelMode()) { $('wStatus').textContent = '{{js:ed.points_are_for_a_piece_on_one_body}}'; return; }
   const rc = canvas.getBoundingClientRect();
   const mats = wearMatrices();
-  for (let c = 0; c < mats.length; c++) for (let i = 0; i < wear.handles.length; i++) {
-    const h = wear.handles[i], q = h.p.clone().add(h.d).applyMatrix4(mats[c].M).project(camera);
-    if (Math.hypot(rc.left + (q.x + 1) / 2 * rc.width - e.clientX, rc.top + (1 - q.y) / 2 * rc.height - e.clientY) < 12) return wearSelect(i, c);
+  // (an existing point under the cursor: the one on the near side first - one behind the piece lies under it too)
+  let got = null;
+  for (let c = 0; c < mats.length; c++) {
+    const centre = (wear.pca && wear.pca.mid ? wear.pca.mid.clone() : new V3()).applyMatrix4(mats[c].M);
+    for (let i = 0; i < wear.handles.length; i++) {
+      const w = handleNow(wear.handles[i]).applyMatrix4(mats[c].M), q = w.clone().project(camera);
+      if (Math.hypot(rc.left + (q.x + 1) / 2 * rc.width - e.clientX, rc.top + (1 - q.y) / 2 * rc.height - e.clientY) >= 12) continue;
+      const near = nearSide(w, centre);
+      if (!got || (near && !got.near)) got = { i, c, near };
+    }
   }
+  if (got) return wearSelect(got.i, got.c);
   const n = new THREE.Vector2(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
   const r = new THREE.Raycaster(); r.setFromCamera(n, camera);
   // either copy: the point goes into the piece's own space through the matrix of the copy that was hit
@@ -5860,7 +6017,17 @@ function wearPick(e) {   // a click on the first copy: an existing point (by scr
   const hit = r.intersectObjects(copies, true)[0]; if (!hit) { $('wStatus').textContent = '{{js:ed.missed_the_piece_click_on_the_armour}}'; return; }
   let g = hit.object; while (g.parent && g.parent !== wearGroup) g = g.parent;
   const loc = hit.point.clone().applyMatrix4(g.matrix.clone().invert()), copy = copies.indexOf(g);
-  wear.handles.push({ p: loc, d: new V3(), r: +$('wRad').value * pointUnit() });
+  // (the point on the piece as it came - the pull is measured there: the hit face's nearest corner, as it was, plus
+  // the click's own offset from it; a click on a place already pulled was a point beside its surface)
+  const pi = g.children.indexOf(hit.object), geo = wear.parts[pi] && wear.parts[pi].geo;
+  let h = { p: loc, d: new V3(), r: +$('wRad').value * pointUnit() };
+  if (geo && hit.face) {
+    const a = geo.attributes.position.array, o = geo.userData.orig;
+    const v = [hit.face.a, hit.face.b, hit.face.c].map((k) => 3 * k)
+      .sort((x, y) => Math.hypot(a[x] - loc.x, a[x + 1] - loc.y, a[x + 2] - loc.z) - Math.hypot(a[y] - loc.x, a[y + 1] - loc.y, a[y + 2] - loc.z))[0];
+    h = { ...h, p: new V3(o[v] + loc.x - a[v], o[v + 1] + loc.y - a[v + 1], o[v + 2] + loc.z - a[v + 2]), vi: [pi, v] };
+  }
+  wear.handles.push(h);
   wearSelect(wear.handles.length - 1, copy);
   $('wStatus').textContent = `{{raw:ed.point_placed_yellow_drag_its_arrows}}`;
 }
@@ -5869,7 +6036,7 @@ function wearSelect(i, copy = wear.selCopy || 0) {
   $('wearPanel').classList.toggle('nopoint', i < 0);
   if (i >= 0) {
     const h = wear.handles[i]; $('wRad').value = h.r / pointUnit();
-    wearPoint.position.copy(h.p.clone().add(h.d).applyMatrix4(wearCopyM())); wearPoint.quaternion.copy(wearHelper.quaternion);
+    wearPoint.position.copy(handleNow(h).applyMatrix4(wearCopyM())); wearPoint.quaternion.copy(wearHelper.quaternion);
     tcW.setMode('translate'); tcW.attach(wearPoint);
   } else tcW.detach();
   wearDraw();
@@ -6047,7 +6214,7 @@ function wearGizmo(mode) {
   const same = tcW.object === wearHelper && tcW.mode === mode; tcW.detach();
   for (const id of ['wMove', 'wRot', 'wScale']) $(id).classList.remove('on');
   if (same) return;
-  wear.sel = -1; wear.points = false; $('wPoints').classList.remove('on');
+  wear.sel = -1; wear.points = wear.contour = false; $('wPoints').classList.remove('on'); $('wContour').classList.remove('on');
   tcW.setMode(mode); tcW.attach(wearHelper); $({ translate: 'wMove', rotate: 'wRot', scale: 'wScale' }[mode]).classList.add('on'); wearDraw();
 }
 // ---------------------------------------------------------------- «Проверить рот»: the mouth cut with the markup as it is now
@@ -6261,9 +6428,22 @@ $('wSave').onclick = async () => { if (wear) wearSend('save', await wearRequest(
 $('wGodot').onclick = () => wearSend('wardrobe', {}, '{{js:ed.building_the_fitting_room_in_godot}}');
 $('wCheck').onclick = () => { tcW.detach(); $('pCheck').onclick(); };
 $('wRest').onclick = () => { poseReset(); poseHighlight(); };
-$('wPoints').onclick = () => { if (!wear) return; wear.points = !wear.points; $('wPoints').classList.toggle('on', wear.points);
-  if (!wear.points) wearSelect(-1); else { tcW.detach(); for (const id of ['wMove', 'wRot', 'wScale']) $(id).classList.remove('on'); }
-  $('wStatus').textContent = wear.points ? '{{js:ed.click_on_the_piece_a_point_appears}}' : ''; };
+// «Точки» / «Контур»: the surface points edited anywhere, or on the edge alone; the points are shown only while one
+// of them is on (off: hidden, their pull stays)
+function pointMode(kind) {
+  if (!wear) return;
+  const on = !wear[kind];
+  wear.points = kind === 'points' && on; wear.contour = kind === 'contour' && on;
+  $('wPoints').classList.toggle('on', wear.points); $('wContour').classList.toggle('on', wear.contour);
+  if (on) {
+    tcW.detach(); for (const id of ['wMove', 'wRot', 'wScale']) $(id).classList.remove('on');
+    if (wear.ringMode) { wear.ringMode = false; ringUi(); }
+  }
+  $('wStatus').textContent = wear.points ? '{{js:ed.click_on_the_piece_a_point_appears}}' : wear.contour ? '{{js:ed.contour_click}}' : '';
+  wearSelect(-1);
+}
+$('wPoints').onclick = () => pointMode('points');
+$('wContour').onclick = () => pointMode('contour');
 $('wDel').onclick = () => { if (wear && wear.sel >= 0) { wear.handles.splice(wear.sel, 1); wearDeform(); wearSelect(-1); } };
 $('wDelAll').onclick = () => { if (wear) { wear.handles = []; wearDeform(); wearSelect(-1); } };
 $('wRing').onclick = () => {
@@ -6272,7 +6452,7 @@ $('wRing').onclick = () => {
   if (wear.ringMode) {   // a new opening, unless the selected one has fewer than 3 points yet
     const cur = wear.rings[wear.ringSel];
     if (!cur || cur.pts.length >= 3) { wear.rings.push({ pts: [], s: 0, b: +$('wRingB').value, sym: !!WEAR_MID[$('wPart').value] || $('wRingSym').checked }); wear.ringSel = wear.rings.length - 1; }
-    wear.points = false; $('wPoints').classList.remove('on'); tcW.detach();
+    wear.points = wear.contour = false; $('wPoints').classList.remove('on'); $('wContour').classList.remove('on'); tcW.detach();
     $('wStatus').textContent = '{{js:ed.click_on_the_edge_of_the_opening_on}}';
   } else {
     wear.rings = wear.rings.filter((g) => g.pts.length >= 3); wear.ringSel = wear.rings.length - 1;
@@ -6322,7 +6502,7 @@ $('wHollow').onclick = async () => {
   await wearLoad(buf, wear.name, null, true);
   $('wStatus').textContent = js.log;
 };
-window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor });   // for the automated checks
+window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW });   // for the automated checks
 $('wRingDel').onclick = () => { if (!wear || wear.ringSel < 0) return; wear.rings.splice(wear.ringSel, 1); wear.ringSel = wear.rings.length - 1; wear.ringMode = false; ringUi(); wearDeform(); wearEdited(); };
 for (const [id, key] of [['wRingS', 's'], ['wRingB', 'b']]) $(id).addEventListener('input', () => {
   const g = wear && wear.rings[wear.ringSel]; if (!g) return; g[key] = +$(id).value; wearDeform(); wearEdited(); });
@@ -6330,8 +6510,9 @@ $('wRingSym').addEventListener('change', () => { const g = wear && wear.rings[we
 $('wRad').addEventListener('input', () => { if (wear && wear.sel >= 0) { wear.handles[wear.sel].r = +$('wRad').value * pointUnit(); wearDeform(); wearDraw(); } });
 canvas.addEventListener('pointerdown', (e) => {
   if (wearOn && wear && wear.ringMode && e.button === 0 && !tcW.axis) { ringPick(e); e.stopImmediatePropagation(); return; }
-  if (!wearOn || !wear || !wear.points || e.button !== 0 || tcW.axis) return;
-  wearPick(e); e.stopImmediatePropagation();
+  if (!wearOn || !wear || !(wear.points || wear.contour) || e.button !== 0 || tcW.axis) return;
+  if (wear.contour) contourPick(e); else wearPick(e);
+  e.stopImmediatePropagation();
 }, true);
 addEventListener('keydown', (e) => {   // G / R / S like the joints
   if (!wearOn || !wear || e.target.tagName === 'INPUT' || e.ctrlKey || e.metaKey) return;
