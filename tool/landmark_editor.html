@@ -5310,6 +5310,7 @@ function wearFitCopy(c) {   // fits one copy; its correction goes into wear.fit[
   // a skirt keeps its belt at the waist: its lames hang loose and between the legs there is no skin, so the fit slid
   // it 9 cm down the thighs, where there was less body to clear
   if ($('wPart').value === 'skirt') PRIOR[2] = 1;
+  if ($('wPart').value === 'hand') { PRIOR[6] = PRIOR[7] = 1; LIM[6] = LIM[7] = 0; }   // (a glove keeps its file's size)
   for (let it = 0; it < 30; it++) {
     const Mk = K().multiply(M);
     if (it && it % 8 === 0) nodes = wearNodes(Mk, L);
@@ -5951,7 +5952,10 @@ function wearAuto() {
     wear.s = s; wear.lenFit = len / (P.L * s);
     $('wPos').value = glove ? Math.max(-.3, Math.min(1.2, tip - len / 2 / L.len)) : Math.min(.8, Math.max(.3, .97 - len / 2 / L.len));
   };
-  size(L.r * (1 + wv('wGap')) / Math.max(P.rin, 1e-9));   // first guess: the inner wall on the limb's mean radius
+  // a glove at the size of its file, not sized by the skin: its inner wall is the fingers' and the palm's, measured on
+  // the hand's tube it came out blown up (the user, 2026-12-08: «брать модель того масштаба как и оригинал»); «Масштаб»
+  // sizes it by hand
+  size(glove ? 1 : L.r * (1 + wv('wGap')) / Math.max(P.rin, 1e-9));   // first guess: the inner wall on the limb's mean radius
   // the middle of the body: a helmet's top at the top of the head (it goes down over the skull from there), a cuirass
   // at its own place on the spine
   const fixPos = () => {
@@ -5968,7 +5972,7 @@ function wearAuto() {
   if (part === 'boot') wearDeform();   // (its shaft bent onto the shin before it is measured round the shin's axis)
   // then by the skin where the piece really sits (a limb is thicker near the body); a boot only by its shaft on the
   // shin (its foot part has no limb axis to be measured on, and its height would feed back into its size)
-  for (let it = 0; it < 4; it++) {
+  for (let it = 0; it < (glove ? 0 : 4); it++) {
     const k = wearClearance(wearMatrices()[0], part === 'boot' ? .15 : -Infinity, part === 'boot' ? .65 : .5); if (!k || Math.abs(k - 1) < .01) break;
     size(wear.s * k); fixPos();
     if (part === 'boot') wearDeform();
