@@ -273,6 +273,31 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
     }, 120);
     return () => window.clearTimeout(id);
   }, [sub, !!st]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a menu item shows its own part alone (nav.ts's Improve items): the steps' buttons, the holes and the other blocks
+  // hidden - with all of them on the page, «what is this for» was not clear; with no item, all of it as before
+  const only = sub;
+  const show = (part: string) => !only || only === part;
+  const detailEl = () => st && (
+              <div ref={detailRef}><Group gap={6}><Button size="xs" variant="light" onClick={runDetail} disabled={!st.d3?.ok || !st.detail_draft}>{t('web.d3_button')}</Button>
+                  {st.detail_undo && <Button size="xs" variant="subtle" onClick={undoDetail}>{t('web.d3_undo')}</Button>}</Group>
+                <div className="field-note">{!st.detail_draft ? t('web.d3_draft_only') : st.d3?.ok ? t('web.d3_button_info') : st.d3?.why}</div>
+                {st.detail && <div className="field-note">{t('web.d3_have', st.detail.when, (st.detail.faces || 0).toLocaleString())}</div>}</div>);
+  const retexEl = () => st && (
+              <div ref={retexRef}><Text size="sm">{t('web.rt_title')}</Text>
+                <Button size="xs" variant="light" mt={4} onClick={runRetex} disabled={!st.rt?.ok}>{t('web.rt_button')}</Button>
+                <div className="field-note">{st.rt?.ok ? t('web.rt_button_info') : st.rt?.why}</div>
+                {st.retexture && <div style={{ display: 'flex', gap: 6, marginTop: 6, overflowX: 'auto' }}>
+                  {['before', 'A', 'B'].filter((k) => st.retexture!.renders[k]).map((k) => (
+                    <div key={k} style={{ flex: '0 0 auto', textAlign: 'center' }}>
+                      <div className="field-note">{t(k === 'before' ? 'web.rt_before' : k === 'A' ? 'web.rt_var_a' : 'web.rt_var_b')}</div>
+                      <div style={{ display: 'flex', gap: 2 }}>{['front', 'left', 'back'].map((v) => st.retexture!.renders[k][v] &&
+                        <ZoomImage key={v} src={fileUrl(st.retexture!.renders[k][v], st.retexture!.when)} style={{ width: 64 }} />)}</div>
+                      {k !== 'before' && <Button size="compact-xs" mt={4} variant={st.retexture!.kept?.choice === k ? 'filled' : 'default'}
+                        onClick={() => keepRetex(k)}>{t('web.rt_keep')}</Button>}
+                    </div>))}
+                </div>}
+                {st.retexture?.kept && <div className="field-note">{t('web.rt_kept', st.retexture.kept.choice, st.retexture.kept.when, st.retexture.kept.files.length)}
+                  {' '}<Button size="compact-xs" variant="subtle" onClick={restoreRetex}>{t('web.rt_restore')}</Button></div>}</div>);
   const openFingers = async () => { await savePending(); setPaint(null); setPinView(null); setAlign(null); setFcut(true); };
   const saveFingers = async (f: Fingers) => {
     if (!m) return;
@@ -442,16 +467,16 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
               {rel.backup && <Tooltip label={t('web.imp_rel_restore_tip')} multiline w={300}>
                 <Button variant="subtle" color="gray" size="compact-sm" leftSection={<IconArrowBackUp size={14} />} onClick={restoreOriginal}>{t('web.imp_rel_restore')}</Button></Tooltip>}
             </div>}
-            <div className="imp-block" ref={holesRef}>   {/* «Заделать дыры»: the see-through holes Tripo leaves (hair, seams) */}
+            {show('holes') && <div className="imp-block" ref={holesRef}>   {/* «Заделать дыры»: the see-through holes Tripo leaves (hair, seams) */}
               <div className="imp-head">{t('web.imp_holes')}</div>
               <div className="field-note">{t('web.imp_holes_note')}</div>
               <Button variant="default" size="compact-sm" loading={holesBusy} onClick={mendHoles}>{t('web.imp_holes_btn')}</Button>
-            </div>
-            <Group gap={4} className="imp-steps" ref={stepsRef}>{IMP_STEPS.map(([id, key], i) => (
+            </div>}
+            {!only && <Group gap={4} className="imp-steps" ref={stepsRef}>{IMP_STEPS.map(([id, key], i) => (
               <Button key={id} size="compact-sm" variant={step === id ? 'filled' : 'default'} onClick={() => toStep(id)}
-                style={{ flex: '1 1 auto' }}>{`${i + 1}. ${t(key)}`}</Button>))}</Group>
+                style={{ flex: '1 1 auto' }}>{`${i + 1}. ${t(key)}`}</Button>))}</Group>}
 
-            {step === 'uv' && <div className="imp-block">
+            {step === 'uv' && show('uv') && <div className="imp-block">
               <div className="imp-head">{t('web.imp_step_uv')}</div>
               <div className="field-note">{t('web.imp_step_uv_note')}</div>
               {char ? <Switch label={t('web.imp_uv')} description={t('web.imp_uv_note')} checked={!!opts.uv}
@@ -460,7 +485,7 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
             </div>}
 
             {step === 'uv' && !char && sub === 'fingers' && <Text size="sm" c="dimmed">{t('web.imp_sub_fingers_char')}</Text>}
-            {step === 'uv' && char && <div className="imp-block" ref={fingersRef}>   {/* the fingers cut apart: before the pictures and the rig */}
+            {step === 'uv' && char && show('fingers') && <div className="imp-block" ref={fingersRef}>   {/* the fingers cut apart: before the pictures and the rig */}
               <div className="imp-head">{t('web.imp_fg')}</div>
               <div className="field-note">{t('web.imp_fg_note')}</div>
               <Text size="xs" c="dimmed">{st.fingers?.cut ? t('web.imp_fg_state_cut', st.fingers.applied?.cuts ?? '', st.fingers.applied?.when ?? '')
@@ -539,7 +564,9 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
                 {Object.keys(st.codex).filter((v) => v.startsWith('cu')).sort().map((v) => viewRow(v))}
               </div>)}
 
-            {step === 'run' && <>
+            {only === 'detail' && <div className="imp-block"><div className="imp-head">{t('web.imp_sub_detail')}</div>{detailEl()}</div>}
+            {only === 'retex' && <div className="imp-block">{retexEl()}</div>}
+            {step === 'run' && show('run') && <>
             {waiting.length > 0 && (   // (an AI's picture not taken yet: «Improve» leaves it out)
               <div className="imp-block">
                 <Text size="sm" c="yellow.5">{t('web.imp_waiting', waiting.length)}</Text>
@@ -563,25 +590,7 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
                   { value: 'pos', label: t('web.imp_sym_left') }, { value: 'neg', label: t('web.imp_sym_right') }]} /></div>
               <Switch label={t('web.imp_relief')} description={st.has_raw ? t('web.imp_relief_note') : t('web.imp_relief_none')} checked={opts.relief && st.has_raw}
                 disabled={!st.has_raw} onChange={(e) => set('relief', e.currentTarget.checked)} />
-              <div ref={detailRef}><Group gap={6}><Button size="xs" variant="light" onClick={runDetail} disabled={!st.d3?.ok || !st.detail_draft}>{t('web.d3_button')}</Button>
-                  {st.detail_undo && <Button size="xs" variant="subtle" onClick={undoDetail}>{t('web.d3_undo')}</Button>}</Group>
-                <div className="field-note">{!st.detail_draft ? t('web.d3_draft_only') : st.d3?.ok ? t('web.d3_button_info') : st.d3?.why}</div>
-                {st.detail && <div className="field-note">{t('web.d3_have', st.detail.when, (st.detail.faces || 0).toLocaleString())}</div>}</div>
-              <div ref={retexRef}><Text size="sm">{t('web.rt_title')}</Text>
-                <Button size="xs" variant="light" mt={4} onClick={runRetex} disabled={!st.rt?.ok}>{t('web.rt_button')}</Button>
-                <div className="field-note">{st.rt?.ok ? t('web.rt_button_info') : st.rt?.why}</div>
-                {st.retexture && <div style={{ display: 'flex', gap: 6, marginTop: 6, overflowX: 'auto' }}>
-                  {['before', 'A', 'B'].filter((k) => st.retexture!.renders[k]).map((k) => (
-                    <div key={k} style={{ flex: '0 0 auto', textAlign: 'center' }}>
-                      <div className="field-note">{t(k === 'before' ? 'web.rt_before' : k === 'A' ? 'web.rt_var_a' : 'web.rt_var_b')}</div>
-                      <div style={{ display: 'flex', gap: 2 }}>{['front', 'left', 'back'].map((v) => st.retexture!.renders[k][v] &&
-                        <ZoomImage key={v} src={fileUrl(st.retexture!.renders[k][v], st.retexture!.when)} style={{ width: 64 }} />)}</div>
-                      {k !== 'before' && <Button size="compact-xs" mt={4} variant={st.retexture!.kept?.choice === k ? 'filled' : 'default'}
-                        onClick={() => keepRetex(k)}>{t('web.rt_keep')}</Button>}
-                    </div>))}
-                </div>}
-                {st.retexture?.kept && <div className="field-note">{t('web.rt_kept', st.retexture.kept.choice, st.retexture.kept.when, st.retexture.kept.files.length)}
-                  {' '}<Button size="compact-xs" variant="subtle" onClick={restoreRetex}>{t('web.rt_restore')}</Button></div>}</div>
+              {!only && <>{detailEl()}{retexEl()}</>}
               <div><Text size="sm">{t('web.imp_sharp')}</Text><div className="field-note">{t('web.imp_sharp_note')}</div>
                 <Slider size="sm" min={1} max={8} step={0.5} value={opts.sharp} onChange={(x) => set('sharp', x)} disabled={!opts.project} /></div>
               <Switch label={t('web.imp_level')} description={t('web.imp_level_note')} checked={opts.level ?? true} disabled={!opts.project}
@@ -602,7 +611,7 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
             {st.improved && <div className="field-note">{t('web.imp_last', st.improved.when, st.improved.seconds?.total ?? '—', st.improved.steps.join(', '))}</div>}
             {!rel && <Button variant="subtle" color="gray" onClick={() => go({ section: 'models', step: 'check' })}>{t('web.imp_to_check')}</Button>}
             </>}
-            {step !== 'run' && (() => {   // (on to the next step)
+            {step !== 'run' && !only && (() => {   // (on to the next step)
               const i = IMP_STEPS.findIndex(([id]) => id === step), next = IMP_STEPS[i + 1];
               return next ? <Button variant="light" onClick={() => toStep(next[0])}>{t('web.imp_next', t(next[1]))}</Button> : null;
             })()}
