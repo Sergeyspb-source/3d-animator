@@ -277,6 +277,7 @@ FOOT_T = .08   # a boot: below this share of the shin up from the ankle it is th
 # shin it still cuts is hidden by the body mask (body_mask: skin just through a piece goes)
 BOOT_WIDEN = 1.2
 BOOT_SHOW = .5   # the skin under the shaft's upper half (ankle to rim) is not taken away: seen down the opening
+BOOT_RIM = .2    # ... and in the rim's own band (its top fifth) none of it, whatever rays say
 
 
 class Limb:
@@ -810,20 +811,20 @@ if job.get("mask"):   # what of the body the pieces hide (the game takes it away
                 report.setdefault(o.name, {})["replaced"] = len(got)
     # a boot: the shin under its shaft's upper part stays - seen down the opening; cut at the rim, the shin ended
     # there and the shaft showed empty inside. Given back: the hidden skin higher than BOOT_SHOW of the shaft (ankle
-    # to rim) under the rim, that the boot is over (a ray out along its normal meets it) or that is only just through
-    # its wall; what cuts farther out through the wall stays hidden
+    # to rim) under the rim that is inside the shaft (below); what is out through the wall stays hidden
     boots = [pl for pl in job["placements"] if pl.get("follow") == "down" and pl.get("limb")]
     if boots and keys and pieces:
         ptree = BVHTree.FromPolygons([o.matrix_world @ v.co for o in pieces for v in o.data.vertices],
                                      [tuple(i + sum(len(q.data.vertices) for q in pieces[:k]) for i in p.vertices)
                                       for k, o in enumerate(pieces) for p in o.data.polygons])
         top = max((o.matrix_world @ v.co).z for o in pieces for v in o.data.vertices)
-        ankle = min((CONV @ Vector(pl["limb"]["a"]).to_4d()).to_3d().z for pl in boots)
+        shins = [((CONV @ Vector(pl["limb"]["a"]).to_4d()).to_3d(), (CONV @ Vector(pl["limb"]["b"]).to_4d()).to_3d()) for pl in boots]
+        ankle = min(a.z for a, _ in shins)
         low = top - BOOT_SHOW * max(top - ankle, 0.0)
         reach = .5 * (top - ankle)
         back = 0
         for o in body:
-            W, N = o.matrix_world, o.matrix_world.to_3x3().inverted().transposed()
+            W = o.matrix_world
             for v in o.data.vertices:
                 c = v.co
                 key = (round(c.x * 1000), round(c.z * 1000), round(-c.y * 1000))
@@ -832,11 +833,16 @@ if job.get("mask"):   # what of the body the pieces hide (the game takes it away
                 p = W @ c
                 if p.z < low:
                     continue
-                n = (N @ v.normal).normalized()
-                # (under the boot; or just through its wall, a few millimetres - hidden alone, they left holes
-                # in the shin seen down the opening)
-                if ptree.ray_cast(p + n * 1e-5, n, reach)[0] is not None or \
-                        ptree.ray_cast(p - n * 1e-5, -n, .02 * (top - ankle))[0] is not None:
+                # inside the shaft: a ray out from the shin's axis through it, across the shin, meets the boot (the
+                # skin's own normal said nothing near the rim - it faces up, into the opening: 18 of 21 hidden
+                # vertices there were not «under» by it, and left holes); outside the boot's wall it stays hidden
+                # the rim's own band (its top fifth): all of it - the rim is uneven, the shin there sees no wall on its
+                # ray yet is no more than the leg going in (25 vertices there stayed hidden as dark specks)
+                a, b = min(shins, key=lambda s: (p - s[0]).length)
+                u = (b - a).normalized()
+                r = p - (a + u * (p - a).dot(u))
+                if p.z >= top - BOOT_RIM * (top - ankle) or \
+                        (r.length > 1e-9 and ptree.ray_cast(p, r.normalized(), reach)[0] is not None):
                     keys.discard(key)
                     back += 1
         for o in pieces:
