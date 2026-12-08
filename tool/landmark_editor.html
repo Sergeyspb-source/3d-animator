@@ -5156,6 +5156,14 @@ function limbOf(part, sd) {
   if (part === 'boot') { const t = jointAt('toe_end', sd) || jointAt('toe', sd); if (t) L.toe = V(t).sub(V(pa)); }   // ankle -> toes
   limbCache.set(key, L); return L;
 }
+function handTip(L) {   // where the hand's skin ends along its axis (the fingertips), in the segment's lengths; 1: unknown
+  let tip = 0;
+  for (let i = 0; i < WT; i++) {
+    let n = 0; for (let k = 0; k < WA; k++) if (L.prof[i * WA + k] > 0) n++;
+    if (n >= WA / 4) tip = -.2 + 1.4 * i / (WT - 1);
+  }
+  return tip > .5 ? tip : 1;
+}
 function skinAt(L, t, ang) {   // the skin's distance from the axis, bilinear between the cells; 0: unknown
   const x = (t + .2) / 1.4 * (WT - 1); if (x < 0 || x > WT - 1) return 0;
   const i0 = Math.min(WT - 2, Math.floor(x)), fx = x - i0;
@@ -5652,6 +5660,13 @@ function wearFitAll() {   // «Подогнать по коже»: every copy ag
   if (!wear) return;
   for (const c of wearMatrices()) if (c.L) wearFitCopy(c);
 }
+// a copy with no fit of its own: the mirrored one ticked on after the piece was placed (or a fitting saved so) sat on
+// the other leg as the first one's reflection, its inner wall 41 % under that leg's skin against 12 % on the first
+// (the user, 2026-12-08: «на одном кожа видна на другом нет»)
+function wearFitMissing() {
+  if (!wear || isSkelMode() || isReady()) return;
+  for (const c of wearMatrices()) if (c.L && !(wear.fit && wear.fit[c.side])) wearFitCopy(c);
+}
 // ---- a piece with its own skeleton (made on another body: a boot over the shin and the foot, a whole arm)
 // It is moved from its skeleton onto the character's, bone by bone, the way skinning moves skin: every source bone
 // maps its head onto the character's same bone and turns and scales its direction onto it; each vertex takes the
@@ -5895,9 +5910,14 @@ function wearAuto() {
   wear.q0 = new Q().setFromUnitVectors(new V3(0, 1, 0), L.u); wearHelper.quaternion.copy(wear.q0);
   wear.mid = L.A.clone().addScaledVector(L.u, .5 * L.len);
   if (cap) return wearAutoCap(L);
+  // a glove keeps its proportions too, its fingertips at the hand's: the hand's segment (the wrist to the hand's end) was
+  // 6.8 cm on the goblin, a glove with its cuff 19 cm - capped by the segment it was squashed to a third, a stack of
+  // rings round the wrist (the user, 2026-12-08: «перчатка … сразу в дефективном виде»)
+  const glove = part === 'hand', tip = glove ? handTip(L) : 1;
   const size = (s) => {   // the scale s; the length capped by the limb; the far end at the next joint (a bracer at the wrist)
-    const len = up ? P.L * s : Math.min(P.L * s, .95 * L.len);   // a helmet or a cuirass keeps its proportions
-    wear.s = s; wear.lenFit = len / (P.L * s); $('wPos').value = Math.min(.8, Math.max(.3, .97 - len / 2 / L.len));
+    const len = up || glove ? P.L * s : Math.min(P.L * s, .95 * L.len);   // a helmet or a cuirass keeps its proportions
+    wear.s = s; wear.lenFit = len / (P.L * s);
+    $('wPos').value = glove ? Math.max(-.3, Math.min(1.2, tip - len / 2 / L.len)) : Math.min(.8, Math.max(.3, .97 - len / 2 / L.len));
   };
   size(L.r * (1 + wv('wGap')) / Math.max(P.rin, 1e-9));   // first guess: the inner wall on the limb's mean radius
   // the middle of the body: a helmet's top at the top of the head (it goes down over the skull from there), a cuirass
@@ -5929,7 +5949,7 @@ function wearAuto() {
   // bent at the ankle onto the shin now that it is placed - bootBend)
   if (part !== 'boot') wearFitAll(); else wearDeform();
   // a piece much longer than this segment (a boot, a whole arm) cannot sit on one bone: it would be blown up
-  wear.tooLong = P.L * wear.s > 1.6 * L.len;
+  wear.tooLong = !glove && P.L * wear.s > 1.6 * L.len;
   return true;
 }
 // how much wider the piece should be for its inner wall to sit on the skin + gap where it typically is: the inner
@@ -6493,7 +6513,7 @@ function wearRestore(st) {
   wear.handles = (st.handles || []).map((h) => ({ p: new V3().fromArray(h.p), d: new V3().fromArray(h.d), r: h.r }));
   wear.rings = (st.rings || []).map((g) => ({ pts: g.pts.map((p) => new V3().fromArray(p)), s: g.s, b: g.b, sym: g.sym }));
   wear.ringSel = wear.rings.length - 1; ringUi();
-  wearDeform(); return true;
+  wearDeform(); wearFitMissing(); return true;
 }
 // the body part a piece without its own skeleton is meant for, from its file name (generated pieces are named after
 // what they are); null when the name says nothing, and the choice stays as it was
@@ -6930,7 +6950,7 @@ $('wOpen').onclick = async () => {
   } catch (e) { $('wStatus').textContent = '{{js:ed.could_not_open_the_saved_fitting}}' + e.message; }
 };
 for (const id of ['wPos', 'wLen', 'wThick', 'wTwist', 'wGap']) $(id).addEventListener('input', wearEdited);
-$('wMirror').addEventListener('input', () => { if (wear && isSkelMode()) wearRetargetAll(); wearEdited(); if (wear) wearUnderList(); });
+$('wMirror').addEventListener('input', () => { if (wear && isSkelMode()) wearRetargetAll(); if (wear && $('wMirror').checked) wearFitMissing(); wearEdited(); if (wear) wearUnderList(); });
 $('wWall').addEventListener('input', () => { if (wear) { wearDeform(); wearEdited(); } });
 $('wInside').addEventListener('change', () => { if (wear) wearDraw(); });
 // (the fit preview follows its sliders at once; the gap redraws through wearEdited already)
@@ -6948,6 +6968,7 @@ for (const id of ['wPart', 'wSide']) $(id).addEventListener('change', () => {
   wearEdited();
   wearUnderList();   // (the ticks of «Поверх этих вещей» follow the new place while the user has not set them)
   if (wear.tooLong && !isSkelMode()) $('wStatus').textContent = '{{js:ed.the_piece_is_much_longer_than_this_2}}' + (wear.skel ? '{{js:ed.choose_the_whole_piece_by_its_own}}' : '');
+  else $('wStatus').textContent = '{{js:ed.the_piece_is_in_place_adjust_it_with}}';   // (not the last part's warning)
 });
 $('wAnchor').addEventListener('click', (e) => { const k = e.target.dataset.a; if (k !== undefined) setAnchor(+k); });
 for (const id of [...BELT_NUMS, 'wBelt', 'wBeltSide']) $(id).addEventListener(id === 'wBelt' || id === 'wBeltSide' ? 'change' : 'input', () => {
@@ -7036,7 +7057,7 @@ $('wHollow').onclick = async () => {
   await wearLoad(buf, wear.name, null, true);
   $('wStatus').textContent = js.log;
 };
-window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW, wearGroup, wearOthers, Box3: THREE.Box3, wearSelect, selHandle, handlesAll });   // for the automated checks
+window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW, wearGroup, wearOthers, Box3: THREE.Box3, wearSelect, selHandle, handlesAll, wearNodeStats, wearFitAll, get cur() { return wear; } });   // for the automated checks
 $('wRingDel').onclick = () => { if (!wear || wear.ringSel < 0) return; wear.rings.splice(wear.ringSel, 1); wear.ringSel = wear.rings.length - 1; wear.ringMode = false; ringUi(); wearDeform(); wearEdited(); };
 for (const [id, key] of [['wRingS', 's'], ['wRingB', 'b']]) $(id).addEventListener('input', () => {
   const g = wear && wear.rings[wear.ringSel]; if (!g) return; g[key] = +$(id).value; wearDeform(); wearEdited(); });
