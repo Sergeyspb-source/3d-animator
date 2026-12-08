@@ -54,12 +54,26 @@ export default function NavMenu({ route, go, small, toggle, canToggle }: { route
               description={needs ? t(s.object === 'creature' ? 'web.need_creature' : 'web.need_character') : undefined}>
               {s.steps.map((x, i) => {
                 const m = mark(s.id, x.id, cur, drafts);
+                const here = route.section === s.id && route.step === x.id;
+                const right = m === true ? <IconCheck size={14} color="var(--mantine-color-patina-4)" aria-label={t('web.done_mark')} />
+                  : m ? <Badge size="sm" variant="light" color="gray">{m}</Badge> : null;
+                if (x.subs) {   // (a step with parts of its own: they open under it, each one a click away)
+                  const k = `${s.id}-${x.id}`;
+                  return (
+                    <NavLink key={x.id} active={here && !route.sub} label={<Text size="sm">{t(x.key)}</Text>}
+                      leftSection={<span className="step-n">{i + 1}</span>} rightSection={right} childrenOffset={18}
+                      opened={!!open[k] || here} onChange={(o) => setOpen({ ...open, [k]: o })}
+                      onClick={() => { if (!here) go({ section: s.id, step: x.id }); }}>
+                      {x.subs.map((y) => (
+                        <NavLink key={y.id} active={here && route.sub === y.id} label={<Text size="xs">{t(y.key)}</Text>}
+                          onClick={() => go({ section: s.id, step: x.id, sub: y.id })} />))}
+                    </NavLink>);
+                }
                 return (
-                  <NavLink key={x.id} active={route.section === s.id && route.step === x.id} onClick={() => go({ section: s.id, step: x.id })}
+                  <NavLink key={x.id} active={here} onClick={() => go({ section: s.id, step: x.id })}
                     label={<Text size="sm">{t(x.key)}</Text>}
                     leftSection={<span className="step-n">{i + 1}</span>}
-                    rightSection={m === true ? <IconCheck size={14} color="var(--mantine-color-patina-4)" aria-label={t('web.done_mark')} />
-                      : m ? <Badge size="sm" variant="light" color="gray">{m}</Badge> : null} />
+                    rightSection={right} />
                 );
               })}
             </NavLink>

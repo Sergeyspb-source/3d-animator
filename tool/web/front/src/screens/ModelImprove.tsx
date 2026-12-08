@@ -52,7 +52,9 @@ interface Status {
     rig_old: boolean; markup: boolean; face_edits: boolean; clips: string[]; worn: number };
 }
 
-export default function ModelImprove({ go }: { go: (r: Route) => void }) {
+// sub: the part of Improve the left menu's item opened (nav.ts: uv, fingers, holes, pics, tex, run) - its step taken
+// and its block scrolled to and lit for a moment
+export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?: string }) {
   const t = useT();
   const finished = useStore(live, (s) => s.finished);
   const liveTasks = useStore(live, (s) => s.tasks);
@@ -254,6 +256,21 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     }
     setStep(s);
   };
+  // the menu's item -> the step and the block; the step's own buttons -> the menu's item (one place says where one is)
+  const holesRef = useRef<HTMLDivElement>(null), fingersRef = useRef<HTMLDivElement>(null), stepsRef = useRef<HTMLDivElement>(null);
+  const toStep = (s: string) => { goStep(s); go({ section: 'models', step: 'improve', sub: s }); };
+  useEffect(() => {
+    if (!sub || !st) return;
+    const s = sub === 'fingers' ? 'uv' : sub === 'holes' ? null : sub;
+    if (s && s !== step) goStep(s);
+    const el = () => (sub === 'holes' ? holesRef : sub === 'fingers' ? fingersRef : stepsRef).current;
+    const id = window.setTimeout(() => {
+      const e = el(); if (!e) return;
+      e.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      e.classList.add('imp-lit'); window.setTimeout(() => e.classList.remove('imp-lit'), 1400);
+    }, 120);
+    return () => window.clearTimeout(id);
+  }, [sub, !!st]); // eslint-disable-line react-hooks/exhaustive-deps
   const openFingers = async () => { await savePending(); setPaint(null); setPinView(null); setAlign(null); setFcut(true); };
   const saveFingers = async (f: Fingers) => {
     if (!m) return;
@@ -423,13 +440,13 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
               {rel.backup && <Tooltip label={t('web.imp_rel_restore_tip')} multiline w={300}>
                 <Button variant="subtle" color="gray" size="compact-sm" leftSection={<IconArrowBackUp size={14} />} onClick={restoreOriginal}>{t('web.imp_rel_restore')}</Button></Tooltip>}
             </div>}
-            <div className="imp-block">   {/* «Заделать дыры»: the see-through holes Tripo leaves (hair, seams) */}
+            <div className="imp-block" ref={holesRef}>   {/* «Заделать дыры»: the see-through holes Tripo leaves (hair, seams) */}
               <div className="imp-head">{t('web.imp_holes')}</div>
               <div className="field-note">{t('web.imp_holes_note')}</div>
               <Button variant="default" size="compact-sm" loading={holesBusy} onClick={mendHoles}>{t('web.imp_holes_btn')}</Button>
             </div>
-            <Group gap={4} className="imp-steps">{IMP_STEPS.map(([id, key], i) => (
-              <Button key={id} size="compact-sm" variant={step === id ? 'filled' : 'default'} onClick={() => goStep(id)}
+            <Group gap={4} className="imp-steps" ref={stepsRef}>{IMP_STEPS.map(([id, key], i) => (
+              <Button key={id} size="compact-sm" variant={step === id ? 'filled' : 'default'} onClick={() => toStep(id)}
                 style={{ flex: '1 1 auto' }}>{`${i + 1}. ${t(key)}`}</Button>))}</Group>
 
             {step === 'uv' && <div className="imp-block">
@@ -440,7 +457,8 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                 : <Text size="sm" c="dimmed">{t('web.imp_step_uv_char_only')}</Text>}
             </div>}
 
-            {step === 'uv' && char && <div className="imp-block">   {/* the fingers cut apart: before the pictures and the rig */}
+            {step === 'uv' && !char && sub === 'fingers' && <Text size="sm" c="dimmed">{t('web.imp_sub_fingers_char')}</Text>}
+            {step === 'uv' && char && <div className="imp-block" ref={fingersRef}>   {/* the fingers cut apart: before the pictures and the rig */}
               <div className="imp-head">{t('web.imp_fg')}</div>
               <div className="field-note">{t('web.imp_fg_note')}</div>
               <Text size="xs" c="dimmed">{st.fingers?.cut ? t('web.imp_fg_state_cut', st.fingers.applied?.cuts ?? '', st.fingers.applied?.when ?? '')
@@ -523,7 +541,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
             {waiting.length > 0 && (   // (an AI's picture not taken yet: «Improve» leaves it out)
               <div className="imp-block">
                 <Text size="sm" c="yellow.5">{t('web.imp_waiting', waiting.length)}</Text>
-                <Button size="compact-sm" variant="default" onClick={() => setStep(waiting.some((v) => v.startsWith('cu') || v.startsWith('head_')) ? 'tex' : 'pics')}>
+                <Button size="compact-sm" variant="default" onClick={() => toStep(waiting.some((v) => v.startsWith('cu') || v.startsWith('head_')) ? 'tex' : 'pics')}>
                   {t('web.imp_waiting_go')}</Button>
               </div>)}
             <div className="imp-block">
@@ -584,7 +602,7 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
             </>}
             {step !== 'run' && (() => {   // (on to the next step)
               const i = IMP_STEPS.findIndex(([id]) => id === step), next = IMP_STEPS[i + 1];
-              return next ? <Button variant="light" onClick={() => goStep(next[0])}>{t('web.imp_next', t(next[1]))}</Button> : null;
+              return next ? <Button variant="light" onClick={() => toStep(next[0])}>{t('web.imp_next', t(next[1]))}</Button> : null;
             })()}
           </Stack>
         ) : <Text p="md" c="dimmed" size="sm">{t('web.no_drafts')}</Text>}

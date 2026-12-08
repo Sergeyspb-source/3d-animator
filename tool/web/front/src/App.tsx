@@ -82,7 +82,7 @@ export default function App({ initial }: { initial: AppState }) {
   else if (route.section === 'models' && route.step === 'create') screen = <ModelCreate go={go} />;
   else if (route.section === 'environment' && route.step === 'vegetation') screen = <ModelCreate go={go} vegetation />;
   else if (route.section === 'models' && route.step === 'check') screen = <ModelCheck go={go} />;
-  else if (route.section === 'models' && route.step === 'improve') screen = <ModelImprove go={go} />;
+  else if (route.section === 'models' && route.step === 'improve') screen = <ModelImprove go={go} sub={route.sub} />;
   else if (route.section === 'models' && route.step === 'ref') screen = <Reference go={go} />;
   else if (route.section === 'models' && route.step === 'batch') screen = <BatchScreen go={go} />;
   else if (route.section === 'models' && route.step === 'materials') screen = <ModelMaterials />;

@@ -1,5 +1,7 @@
 /* Models → Improve: the panel's blocks and the pins editor (on the stage, over the anvil) */
 .imp-block { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--seam); }
+/* the part the left menu's item opened, lit for a moment */
+.imp-lit { outline: 2px solid var(--mantine-color-ember-5); outline-offset: 4px; border-radius: 4px; transition: outline-color .8s; }
 .imp-head { font-weight: 600; font-size: 14px; color: var(--tin); }
 .imp-view { display: flex; gap: 8px; align-items: center; }
 .imp-thumb { width: 52px; height: 64px; flex: none; display: flex; align-items: center; justify-content: center;
