@@ -98,13 +98,18 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const m = items.find((x) => `${x.category}/${x.stem}` === sel);
   const q = m ? `category=${encodeURIComponent(m.category)}&stem=${encodeURIComponent(m.stem)}` : '';
 
-  // the drafts, then the released characters (category export:character: «Improve» changes their model in place)
+  // the drafts, then the released characters (category export:character: «Improve» changes their model in place);
+  // first open on the character in focus (Персонаж's current one), if it is among them
+  const objs = useObjects();
+  const focus = objs.current ? `export:${objs.current}` : null;
   const loadList = () => Promise.all([get<ModelInfo[]>('/api/models/drafts'), get<ModelInfo[]>('/api/models/improve/characters').catch(() => [] as ModelInfo[])]).then(([dr, ch]) => {
     const d = [...dr, ...ch];
+    const has = (k: string | null) => !!k && d.some((x) => `${x.category}/${x.stem}` === k);
     setItems(d);
-    setSel((s) => (s && d.some((x) => `${x.category}/${x.stem}` === s) ? s : d[0] ? `${d[0].category}/${d[0].stem}` : null));
+    setSel((s) => (has(s) ? s : has(focus) ? focus : d[0] ? `${d[0].category}/${d[0].stem}` : null));
   });
-  const objs = useObjects();
+  // another character chosen in focus (the bar above any editor): «Improve» takes it too
+  useEffect(() => { if (focus && items.some((x) => `${x.category}/${x.stem}` === focus)) setSel(focus); }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadStatus = () => (m ? get<Status>(`/api/models/improve/status?${q}`).then((s) => {
     setSt(s);
     setOpts((o) => o ?? { ...s.defaults, ...s.options });
@@ -314,6 +319,19 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
     notifications.show({ color: r.ok ? 'gray' : 'red', message: t(r.ok ? 'web.imp_rel_restored' : 'web.imp_nothing_to_undo') });
   };
   const toSkeleton = () => { if (!m) return; objs.choose(`character/${m.stem}`); go({ section: 'character', step: 'skeleton' }); };
+  // «Заделать дыры»: the model's small holes closed by their own edge (a released one kept first, as every change here)
+  const [holesBusy, setHolesBusy] = useState(false);
+  const mendHoles = async () => {
+    if (!m) return;
+    setHolesBusy(true);
+    try {
+      const r = await post<Status & { ok: boolean; holes: number; tris: number }>('/api/models/improve/holes', { category: m.category, stem: m.stem });
+      setSt(r); loadList();
+      notifications.show({ color: r.holes ? 'patina' : 'gray', message: r.holes ? t('web.imp_holes_done', r.holes, r.tris) : t('web.imp_holes_none') });
+    } catch (e) {
+      notifications.show({ color: 'red', message: String((e as Error).message || e) });
+    } finally { setHolesBusy(false); }
+  };
   const set = (k: keyof Opts, v: any) => setOpts((o) => (o ? { ...o, [k]: v } : o));
   const missing = st ? VIEWS.filter((v) => !st.pictures[v]) : [];
   const waiting = st ? Object.entries(st.codex).filter(([v, c]) => !c.accepted && !st.pictures[v]).map(([v]) => v) : [];   // (the AI's pictures not judged yet)
@@ -405,6 +423,11 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
               {rel.backup && <Tooltip label={t('web.imp_rel_restore_tip')} multiline w={300}>
                 <Button variant="subtle" color="gray" size="compact-sm" leftSection={<IconArrowBackUp size={14} />} onClick={restoreOriginal}>{t('web.imp_rel_restore')}</Button></Tooltip>}
             </div>}
+            <div className="imp-block">   {/* «Заделать дыры»: the see-through holes Tripo leaves (hair, seams) */}
+              <div className="imp-head">{t('web.imp_holes')}</div>
+              <div className="field-note">{t('web.imp_holes_note')}</div>
+              <Button variant="default" size="compact-sm" loading={holesBusy} onClick={mendHoles}>{t('web.imp_holes_btn')}</Button>
+            </div>
             <Group gap={4} className="imp-steps">{IMP_STEPS.map(([id, key], i) => (
               <Button key={id} size="compact-sm" variant={step === id ? 'filled' : 'default'} onClick={() => goStep(id)}
                 style={{ flex: '1 1 auto' }}>{`${i + 1}. ${t(key)}`}</Button>))}</Group>

@@ -170,9 +170,10 @@ def fill_holes(src: Path, out: Path | None = None, max_edges: int = 40, max_exte
     """Small holes in the skin closed (Tripo leaves some: you see through them, dark or light squares). Each hole -
     a loop of boundary edges (by position: a seam's split vertices are one point) at most `max_edges` long and
     `max_extent` of the model's size across - is closed by triangles over its own edge's vertices: their UVs (the
-    texture's colour round the hole), skin weights and normals come with them, nothing new is added. Holes next to
-    a creature's eyes (their openings, cut on purpose) are left. Writes only when anything was closed. Returns (holes
-    closed, triangles added)."""
+    texture's colour round the hole), skin weights and normals come with them, nothing new is added; each patch faces
+    as the faces round it. Holes next to a creature's eyes (their openings, cut on purpose) are left, and so is the
+    edge of a small loose piece (a flake of hair beside the head: its own edge, not a hole). Writes only when anything
+    was closed. Returns (holes closed, triangles added)."""
     from collections import defaultdict
     js, bin_ = _read(src)
     # the eyes' openings: near an eye's or a socket's mesh
@@ -196,17 +197,41 @@ def fill_holes(src: Path, out: Path | None = None, max_edges: int = 40, max_exte
             _, grp = np.unique(keys, axis=0, return_inverse=True)
             grp = grp.reshape(-1)
             G = grp[tri]
+            # a point on a seam of the unwrap is several vertices (one per island): the patch takes, at each point,
+            # the copy nearest in the texture to where the hole starts - one patch, one place of the texture (by its
+            # first copies a patch across a seam took colours from all over the atlas: light slivers in dark hair)
+            uv = _view(js, bin_, at["TEXCOORD_0"])[0].astype(np.float64) if "TEXCOORD_0" in at else None
+            copies = defaultdict(list)
+            if uv is not None:
+                for vi, g in enumerate(grp):
+                    copies[g].append(vi)
             cnt = defaultdict(int)
             for a, b, c in G:
                 for u, v in ((a, b), (b, c), (c, a)):
                     cnt[(min(u, v), max(u, v))] += 1
+            # the pieces the faces make (joined by shared points): a loop round a small loose piece - a flake of hair
+            # Tripo left beside the head - is that piece's own edge, not a hole (closed, it got a cap: the flake's
+            # back, seen from outside)
+            par = np.arange(int(grp.max()) + 1)
+
+            def root(x):
+                while par[x] != x:
+                    par[x] = par[par[x]]; x = par[x]
+                return x
+            for a, b, c in G:
+                ra, rb, rc = root(a), root(b), root(c)
+                par[rb] = ra; par[root(rc)] = ra
+            comp = np.array([root(x) for x in range(len(par))])
+            piece = np.bincount(comp[G[:, 0]], minlength=len(par))   # faces per piece (by its root)
+            small_piece = max(200, int(.02 * len(tri)))
+            fn = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
             # the boundary's directed edges as the faces walk them; the patch walks them the other way
-            nxt, rep = {}, {}
-            for t, (a, b, c) in zip(tri, G):
+            nxt, rep, owner = {}, {}, {}
+            for fi, (t, (a, b, c)) in enumerate(zip(tri, G)):
                 for (u, v), (iu, iv) in (((a, b), (t[0], t[1])), ((b, c), (t[1], t[2])), ((c, a), (t[2], t[0]))):
                     if cnt[(min(u, v), max(u, v))] == 1:
                         nxt[v] = u   # (the patch: v -> u)
-                        rep.setdefault(u, iu); rep.setdefault(v, iv)
+                        rep.setdefault(u, iu); rep.setdefault(v, iv); owner[v] = fi
             seen, newtri = set(), []
             for s in list(nxt):
                 if s in seen:
@@ -215,6 +240,8 @@ def fill_holes(src: Path, out: Path | None = None, max_edges: int = 40, max_exte
                 while x not in seen and x in nxt and len(loop) <= max_edges + 1:
                     seen.add(x); loop.append(x); x = nxt[x]
                 if x != s or len(loop) < 3 or len(loop) > max_edges:
+                    continue
+                if piece[comp[loop[0]]] < small_piece:   # (a loose piece's edge)
                     continue
                 P = np.array([pos[rep[g]] for g in loop])
                 if float(np.ptp(P, axis=0).max()) > max_extent * size:
@@ -227,8 +254,18 @@ def fill_holes(src: Path, out: Path | None = None, max_edges: int = 40, max_exte
                 c0 = P.mean(axis=0)
                 _, _, vt = np.linalg.svd(P - c0)
                 P2 = (P - c0) @ vt[:2].T
-                for i, j, k in _ear_clip(P2.tolist()):
-                    newtri.append((rep[loop[i]], rep[loop[j]], rep[loop[k]]))
+                pick = rep
+                if uv is not None:
+                    u0 = uv[rep[loop[0]]]
+                    pick = {g: min(copies[g], key=lambda vi: float(((uv[vi] - u0) ** 2).sum())) for g in loop}
+                patch = [(pick[loop[i]], pick[loop[j]], pick[loop[k]]) for i, j, k in _ear_clip(P2.tolist())]
+                # facing as the faces round it (a crumpled edge can turn the walk's patch over: seen from outside
+                # it was the inside, the hole still open in Godot)
+                pt = np.array(patch, dtype=np.int64)
+                pn = np.cross(pos[pt[:, 1]] - pos[pt[:, 0]], pos[pt[:, 2]] - pos[pt[:, 0]]).sum(axis=0)
+                if float(pn @ fn[[owner[g] for g in loop]].sum(axis=0)) < 0:
+                    patch = [(a, c, b) for a, b, c in patch]
+                newtri += patch
                 holes += 1
             if not newtri:
                 continue

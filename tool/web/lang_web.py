@@ -632,6 +632,17 @@ TEXTS = {
                       "Left alone (another unwrap): {0}"),
     "web.rt_restore": ("Вернуть цвет",
                       "Bring the colour back"),
+    # «Заделать дыры» (improve.holes -> glb_fix.fill_holes): small holes in the model closed by their own edge
+    "web.imp_holes": ("Дыры в модели",
+                      "Holes in the model"),
+    "web.imp_holes_note": ("Мелкие дыры, сквозь которые видна изнанка (Tripo оставляет их в волосах и на швах), закрываются по своему краю цветом текстуры вокруг. Края оторванных лоскутков не трогаются. Скелет потом собирается заново.",
+                           "Small holes you see the inside through (Tripo leaves them in the hair and on seams) are closed by their own edge in the texture's colour round them. The edges of loose flakes are left. The skeleton is built again after."),
+    "web.imp_holes_btn": ("Заделать дыры",
+                          "Close the holes"),
+    "web.imp_holes_done": ("Заделано дыр: {0} ({1} треугольников). Где заплатка светлее — подкрасьте кистью.",
+                           "Holes closed: {0} ({1} triangles). Where a patch is lighter, paint it with the brush."),
+    "web.imp_holes_none": ("Мелких дыр не нашлось.",
+                           "No small holes found."),
     # Pixal3D (tool/pixal3d_engine.py): the exact shape by 4 views, colour from TRELLIS.2
     "web.p3_engine": ("Pixal3D — точная форма по 4 видам (~6–9 мин), цвет с TRELLIS.2",
                       "Pixal3D — the exact shape by 4 views (~6–9 min), colour from TRELLIS.2"),

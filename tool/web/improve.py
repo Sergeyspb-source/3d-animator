@@ -614,6 +614,36 @@ def fingers_restore(cat: str, stem: str) -> dict:
     return {"ok": ok, **status(cat, stem)}
 
 
+def holes(cat: str, stem: str) -> dict:
+    """«Заделать дыры»: small holes in the model closed by their own edge (glb_fix.fill_holes: no vertex added, the
+    texture's colour round each, the edges of loose flakes left) - in the model's GLB and in the bases «Improve» works
+    from (before.glb, before_uncut.glb: a later run keeps them closed). A released character is kept first (its
+    «Вернуть как было»), a draft's own file once as before_holes.glb; a skeleton built on it is then built again
+    (the panel says so)."""
+    import glb_fix
+    cfg, d, c = _draft(cat, stem)
+    _keep_original(cat, cfg, d, c, stem)
+    glb = d / f"{stem}.glb"
+    idir = MI.improve_dir(cfg, c, stem)
+    if not _released(cat) and not (idir / "before_holes.glb").exists():
+        idir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(glb, idir / "before_holes.glb")
+    n = tris = 0
+    for f in [glb] + [p for p in (idir / "before.glb", idir / "before_uncut.glb") if p.exists()]:
+        tmp = f.with_name(f.stem + ".mending.tmp")
+        h, k = glb_fix.fill_holes(f, tmp, max_edges=80, max_extent=0.05)   # (a tear in Tripo's hair: up to 64 edges)
+        if h and tmp.exists():
+            tmp.replace(f)
+        if f == glb:
+            n, tris = h, k
+    if n and not _released(cat) and (d / f"{stem}_icon.png").exists():
+        try:
+            T.render_previews(glb, idir, d / f"{stem}_icon.png", cfg)
+        except Exception:  # noqa: BLE001 - the icon is not the point
+            pass
+    return {"ok": True, "holes": n, "tris": tris, **status(cat, stem)}
+
+
 def undo(cat: str, stem: str) -> dict:
     cfg, d, c = _draft(cat, stem)
     _keep_original(cat, cfg, d, c, stem)

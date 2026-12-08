@@ -550,6 +550,13 @@ def improve_characters():
     return IM.characters()
 
 
+@app.post("/api/models/improve/holes")
+async def improve_holes(req: Request):
+    """«Заделать дыры»: small holes in the model closed by their own edge"""
+    p = await req.json()
+    return await asyncio.to_thread(IM.holes, p["category"], p["stem"])
+
+
 @app.post("/api/models/improve/original")
 async def improve_original(req: Request):
     """«Вернуть как было»: a released character's model as it was before «Improve»"""
