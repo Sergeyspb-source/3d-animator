@@ -5683,8 +5683,10 @@ function wearFitAll() {   // «Подогнать по коже»: every copy ag
 // a copy with no fit of its own: the mirrored one ticked on after the piece was placed (or a fitting saved so) sat on
 // the other leg as the first one's reflection, its inner wall 41 % under that leg's skin against 12 % on the first
 // (the user, 2026-12-08: «на одном кожа видна на другом нет»)
+// Not a boot: it is never fitted (it stands on its sole, upright over the ankle - wearAuto); fitted as a tube round
+// the shin each copy went its own way, and the two shoes were no longer mirror images (8 mm apart on average)
 function wearFitMissing() {
-  if (!wear || isSkelMode() || isReady()) return;
+  if (!wear || isSkelMode() || isReady() || $('wPart').value === 'boot') return;
   for (const c of wearMatrices()) if (c.L && !(wear.fit && wear.fit[c.side])) wearFitCopy(c);
 }
 // ---- a piece with its own skeleton (made on another body: a boot over the shin and the foot, a whole arm)
@@ -7129,7 +7131,7 @@ $('wHollow').onclick = async () => {
   await wearLoad(buf, wear.name, null, true);
   $('wStatus').textContent = js.log;
 };
-window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW, wearGroup, wearOthers, Box3: THREE.Box3, wearSelect, selHandle, handlesAll, wearNodeStats, wearFitAll, get cur() { return wear; } });   // for the automated checks
+window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW, wearGroup, wearOthers, Box3: THREE.Box3, wearSelect, selHandle, handlesAll, wearNodeStats, wearFitAll, get cur() { return wear; }, camera, orbit });   // for the automated checks
 $('wRingDel').onclick = () => { if (!wear || wear.ringSel < 0) return; wear.rings.splice(wear.ringSel, 1); wear.ringSel = wear.rings.length - 1; wear.ringMode = false; ringUi(); wearDeform(); wearEdited(); };
 for (const [id, key] of [['wRingS', 's'], ['wRingB', 'b']]) $(id).addEventListener('input', () => {
   const g = wear && wear.rings[wear.ringSel]; if (!g) return; g[key] = +$(id).value; wearDeform(); wearEdited(); });
