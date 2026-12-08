@@ -4937,7 +4937,9 @@
  "web.imp_sub_fingers": "Разделить пальцы",
  "web.imp_sub_fingers_char": "Пальцы разделяются у персонажей: выберите модель персонажа.",
  "web.imp_sub_holes": "Заделать дыры",
- "web.imp_sub_pics": "Текстура по картинкам",
- "web.imp_sub_tex": "Текстура: кисть и булавки",
- "web.imp_sub_run": "Запуск улучшения"
+ "web.imp_sub_pics": "Текстура через булавки",
+ "web.imp_sub_tex": "Кисть и шкуры",
+ "web.imp_sub_run": "Запуск улучшения",
+ "web.imp_sub_detail": "Детализация формы",
+ "web.imp_sub_retex": "Текстура по картинке"
 }

@@ -4937,7 +4937,9 @@
  "web.imp_sub_fingers": "Split the fingers",
  "web.imp_sub_fingers_char": "Fingers are split on characters: choose a character's model.",
  "web.imp_sub_holes": "Mend the holes",
- "web.imp_sub_pics": "Texture from pictures",
- "web.imp_sub_tex": "Texture: brush and pins",
- "web.imp_sub_run": "Run the improvement"
+ "web.imp_sub_pics": "Texture by pins",
+ "web.imp_sub_tex": "Brush and skins",
+ "web.imp_sub_run": "Run the improvement",
+ "web.imp_sub_detail": "Shape detail",
+ "web.imp_sub_retex": "Texture from a picture"
 }

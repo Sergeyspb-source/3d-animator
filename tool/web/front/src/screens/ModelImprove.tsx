@@ -258,12 +258,14 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
   };
   // the menu's item -> the step and the block; the step's own buttons -> the menu's item (one place says where one is)
   const holesRef = useRef<HTMLDivElement>(null), fingersRef = useRef<HTMLDivElement>(null), stepsRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null), retexRef = useRef<HTMLDivElement>(null);   // (in the run step: options of their own)
   const toStep = (s: string) => { goStep(s); go({ section: 'models', step: 'improve', sub: s }); };
   useEffect(() => {
     if (!sub || !st) return;
-    const s = sub === 'fingers' ? 'uv' : sub === 'holes' ? null : sub;
+    const s = ({ fingers: 'uv', holes: null, detail: 'run', retex: 'run' } as Record<string, string | null>)[sub] ?? sub;
     if (s && s !== step) goStep(s);
-    const el = () => (sub === 'holes' ? holesRef : sub === 'fingers' ? fingersRef : stepsRef).current;
+    const el = () => ({ holes: holesRef, fingers: fingersRef, detail: detailRef, retex: retexRef } as Record<string, typeof stepsRef>)[sub]?.current
+      ?? stepsRef.current;
     const id = window.setTimeout(() => {
       const e = el(); if (!e) return;
       e.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -561,11 +563,11 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
                   { value: 'pos', label: t('web.imp_sym_left') }, { value: 'neg', label: t('web.imp_sym_right') }]} /></div>
               <Switch label={t('web.imp_relief')} description={st.has_raw ? t('web.imp_relief_note') : t('web.imp_relief_none')} checked={opts.relief && st.has_raw}
                 disabled={!st.has_raw} onChange={(e) => set('relief', e.currentTarget.checked)} />
-              <div><Group gap={6}><Button size="xs" variant="light" onClick={runDetail} disabled={!st.d3?.ok || !st.detail_draft}>{t('web.d3_button')}</Button>
+              <div ref={detailRef}><Group gap={6}><Button size="xs" variant="light" onClick={runDetail} disabled={!st.d3?.ok || !st.detail_draft}>{t('web.d3_button')}</Button>
                   {st.detail_undo && <Button size="xs" variant="subtle" onClick={undoDetail}>{t('web.d3_undo')}</Button>}</Group>
                 <div className="field-note">{!st.detail_draft ? t('web.d3_draft_only') : st.d3?.ok ? t('web.d3_button_info') : st.d3?.why}</div>
                 {st.detail && <div className="field-note">{t('web.d3_have', st.detail.when, (st.detail.faces || 0).toLocaleString())}</div>}</div>
-              <div><Text size="sm">{t('web.rt_title')}</Text>
+              <div ref={retexRef}><Text size="sm">{t('web.rt_title')}</Text>
                 <Button size="xs" variant="light" mt={4} onClick={runRetex} disabled={!st.rt?.ok}>{t('web.rt_button')}</Button>
                 <div className="field-note">{st.rt?.ok ? t('web.rt_button_info') : st.rt?.why}</div>
                 {st.retexture && <div style={{ display: 'flex', gap: 6, marginTop: 6, overflowX: 'auto' }}>
