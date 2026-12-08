@@ -217,8 +217,8 @@
         <option value="forearm">{{ed.forearm_bracers}}</option><option value="arm">{{ed.upper_arm}}</option><option value="hand">{{ed.hand_glove}}</option>
         <option value="upleg">{{ed.thigh}}</option><option value="leg">{{ed.shin_greaves}}</option><option value="foot">{{ed.foot_shoe}}</option>
         <option value="boot">{{ed.boot_stands_upright_the_shaft_on_the}}</option>
-        <option value="pauldron">{{ed.pauldron}}</option>
-        <option value="torso">{{ed.torso_breastplate}}</option><option value="head">{{ed.head_helmet}}</option>
+        <option value="pauldron">{{ed.pauldron}}</option><option value="elbow">{{ed.elbow_pad}}</option><option value="knee">{{ed.knee_pad}}</option>
+        <option value="torso">{{ed.torso_breastplate}}</option><option value="skirt">{{ed.skirt}}</option><option value="head">{{ed.head_helmet}}</option>
         <option value="skeleton">{{ed.the_whole_piece_by_its_own_skeleton}}</option>
         <option value="ready">{{ed.ready_piece}}</option>
         <option value="belt">{{ed.on_the_belt}}</option></select></label>
@@ -4831,16 +4831,24 @@ $('pSquat').onclick = () => {
 // next to the character (<stem>_wear_<item>.fit.json + the piece), so it can be opened again and corrected.
 const WEAR_PARTS = { forearm: ['forearm', 'hand'], arm: ['arm', 'forearm'], hand: ['hand', 'hand_end'],
                      upleg: ['upleg', 'leg'], leg: ['leg', 'foot'], foot: ['foot', 'toe_end'],
-                     boot: ['foot', 'leg'], torso: ['hips', 'neck'], head: ['head', 'head_top'], pauldron: ['arm', 'forearm'] };
-const WEAR_RIGID = { forearm: .8, arm: .8, hand: .2, upleg: .8, leg: .8, foot: .5, boot: .3, torso: .5, head: 1, pauldron: .7 };   // gloves bend with the fingers, boots a little, a cuirass with the spine; a pauldron: how much it turns with the arm
+                     boot: ['foot', 'leg'], torso: ['hips', 'neck'], head: ['head', 'head_top'], pauldron: ['arm', 'forearm'], elbow: ['forearm', 'hand'], knee: ['leg', 'foot'],
+                     skirt: ['hips', 'neck'] };   // (a skirt's axis is its own: limbOf)
+const WEAR_RIGID = { forearm: .8, arm: .8, hand: .2, upleg: .8, leg: .8, foot: .5, boot: .3, torso: .5, head: 1, pauldron: .7, skirt: .35, elbow: .5, knee: .7 };   // gloves bend with the fingers, boots a little, a cuirass with the spine; a pauldron: how much it turns with the arm
 // the middle of the body: one piece, no side and no mirror; its axis is the piece's own vertical (a generated cuirass
 // or helmet stands upright), its weights go to this bone; pos: where its middle sits between the two joints
-const WEAR_MID = { torso: { bone: 'spine1', pos: .55 }, head: { bone: 'head', pos: .62 } };
+// a skirt: round the hips, its top at the waist; on the hips' bone, the thighs' weights through its lower lames (a
+// low «Жёсткость»: they swing with the legs)
+const WEAR_MID = { torso: { bone: 'spine1', pos: .55 }, head: { bone: 'head', pos: .62 }, skirt: { bone: 'hips', pos: .7 } };
 const jointAt = (id, sd) => S.pos[id] || S.pos[id + '_' + sd];
 // pieces that stand upright as generated (their own vertical is their axis, their proportions are kept): the middle
 // of the body, and a boot (its shaft on the shin, its toe turned along the foot, its sole at the heel)
 const isUpright = (part) => !!WEAR_MID[part] || part === 'boot';
-const isCap = (part) => part === 'pauldron';   // a dome on the shoulder joint: rigid, between the collarbone and the arm
+// a dome on a joint, rigid between the bone above and the one below: on the shoulder (a pauldron), the elbow, the knee.
+// CAP: the two bones its weights share («Жёсткость»: the lower one's share) and where its dome looks as made (as worn
+// on a figure: a pauldron's top up, a knee pad forward, an elbow pad back)
+const CAP = { pauldron: { bones: ['shoulder', 'arm'], out: [0, 1, 0] }, elbow: { bones: ['arm', 'forearm'], out: [0, 0, -1] },
+              knee: { bones: ['upleg', 'leg'], out: [0, 0, 1] } };
+const isCap = (part) => !!CAP[part];
 const WEAR_BONE = { boot: 'leg' };   // the bone a piece follows when it is not its segment's first joint
 const BELT_NUMS = ['wAround', 'wDrop', 'wSize', 'wYaw', 'wTilt'];
 const WEAR_SLIDERS = ['wPos', 'wLen', 'wThick', 'wWall', 'wTwist', 'wGap', 'wConform', 'wRigid', ...BELT_NUMS];
@@ -4926,11 +4934,12 @@ function wearShapeUpright(parts, boot) {   // the piece's own vertical as its ax
 // character's shoulder joint, the radius onto the skin around it. The side it was made for: from its file name
 // (_L, left ...), else the left one (the generator is asked for a left pauldron); the other side gets it reflected.
 const capSideOf = (name) => (/(^|[^a-z])(r|right)([^a-z]|$)|прав/i.test(name.replace(/\.glb$/i, '')) ? 'R' : 'L');
-function wearShapeCap(parts, name) {
+function wearShapeCap(parts, name, part = 'pauldron') {
   let P = [];
   for (const p of parts) { const a = p.geo.attributes.position, st = Math.max(1, Math.floor(a.count / 4000)); for (let i = 0; i < a.count; i += st) P.push(new V3().fromBufferAttribute(a, i)); }
-  const all = P, box0 = new THREE.Box3().setFromPoints(P), h = box0.max.y - box0.min.y;
-  P = P.filter((p) => p.y > box0.max.y - .45 * h);   // the dome
+  const out = new V3().fromArray(CAP[part].out), all = P;
+  let lo = Infinity, hi = -Infinity; for (const p of P) { const t = p.dot(out); lo = Math.min(lo, t); hi = Math.max(hi, t); }
+  P = P.filter((p) => p.dot(out) > hi - .45 * (hi - lo));   // the dome: its outer part
   const m = P.reduce((s, p) => s.add(p), new V3()).multiplyScalar(1 / P.length);
   const H = Array.from({ length: 4 }, () => new Array(4).fill(0)), g = new Array(4).fill(0);   // |p|^2 = 2 c.p + k
   for (const p of P) {
@@ -4940,17 +4949,52 @@ function wearShapeCap(parts, name) {
   const box = new THREE.Box3().setFromPoints(P), ext = box.getSize(new V3()).length();
   const x = solve4(H, g);
   let c = x ? m.clone().add(new V3(x[0], x[1], x[2])) : null, n = c ? m.clone().sub(c) : null;
-  if (!c || n.length() < 1e-6 * ext || c.distanceTo(m) > 1.5 * ext || n.y < .2 * n.length()) {   // flat, or not a dome over its centre: the thinnest direction, up; the centre under it
+  if (!c || n.length() < 1e-6 * ext || c.distanceTo(m) > 1.5 * ext || n.dot(out) < .2 * n.length()) {   // flat, or not a dome over its centre: the thinnest direction, outward; the centre under it
     const cv = [0, 0, 0, 0, 0, 0, 0, 0, 0];
     for (const p of P) { const d = [p.x - m.x, p.y - m.y, p.z - m.z]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cv[i * 3 + j] += d[i] * d[j] / P.length; }
-    n = eigen3(cv)[2][1].clone(); if (n.y < 0) n.negate();
+    n = eigen3(cv)[2][1].clone(); if (n.dot(out) < 0) n.negate();
     c = m.clone().addScaledVector(n, -.5 * ext);
   }
   n.normalize();
   const rs = P.map((p) => p.distanceTo(c)).sort((a, b) => a - b);
   let t0 = Infinity, t1 = -Infinity; for (const p of all) { const t = p.clone().sub(c).dot(n); t0 = Math.min(t0, t); t1 = Math.max(t1, t); }
-  return { mid: c, axis: n, L: t1 - t0, rin: rs[Math.floor(rs.length * .15)], cap: true, side: capSideOf(name || '') };
+  const arm = capArm(parts, c, all);
+  // the side: by the file name, else by the arm it reaches along (a kit's parts are named character_hero_03), else left
+  let side = capSideOf(name || '');
+  if (part !== 'knee' && !capNamed(name || '') && arm && Math.abs(arm.x) > .3) {   // (an arm reaches sideways)
+    const jl = jointAt('arm', 'L'), lx = jl ? Math.sign(V(jl).x - cx) || 1 : 1;
+    side = arm.x * lx > 0 ? 'L' : 'R';
+  }
+  return { mid: c, axis: n, L: t1 - t0, rin: rs[Math.floor(rs.length * .15)], cap: true, capPart: part, side, arm };
 }
+// the arm a pauldron was made for: the direction its surface's normals are least along (its lames are a tube round
+// the arm; the dome alone has no such direction), pointing where it reaches farther from its shoulder ball. A piece
+// for an arm hanging down (a kit cut from a dressed figure: 35 degrees below the horizontal) sat on a T-posed shoulder
+// tilted that far (the user, 2026-12-08: «надо не саму модель а руку доворачивать под модель»); null: no clear tube
+const capNamed = (name) => /(^|[^a-z])(l|r|left|right)([^a-z]|$)|лев|прав/i.test(name.replace(/\.glb$/i, ''));
+function capArm(parts, c, pts) {
+  const C = [0, 0, 0, 0, 0, 0, 0, 0, 0], a = new V3(), b = new V3(), d = new V3(), n = new V3();
+  let tot = 0;
+  for (const p of parts) {
+    const pos = p.geo.attributes.position, idx = p.geo.index ? p.geo.index.array : null, nf = idx ? idx.length / 3 : pos.count / 3;
+    for (let f = 0; f < nf; f++) {
+      const i0 = idx ? idx[3 * f] : 3 * f, i1 = idx ? idx[3 * f + 1] : 3 * f + 1, i2 = idx ? idx[3 * f + 2] : 3 * f + 2;
+      a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1).sub(a); d.fromBufferAttribute(pos, i2).sub(a);
+      n.crossVectors(b, d); const ar = n.length(); if (ar < 1e-14) continue;
+      n.multiplyScalar(1 / ar);
+      const e = [n.x, n.y, n.z];
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[i * 3 + j] += ar * e[i] * e[j];
+      tot += ar;
+    }
+  }
+  if (!tot) return null;
+  const E = eigen3(C.map((x) => x / tot)).sort((x, y) => x[0] - y[0]);
+  if (!(E[0][0] < .75 * E[1][0])) return null;
+  const ax = E[0][1].clone().normalize();
+  let m = 0; for (const q of pts) m += q.clone().sub(c).dot(ax);
+  return m < 0 ? ax.negate() : ax;
+}
+const CAP_TURN_MAX = THREE.MathUtils.degToRad(80);
 function solve4(H, g) {   // H x = g, 4x4
   const A = H.map((row, i) => [...row, g[i]]);
   for (let c = 0; c < 4; c++) {
@@ -5069,7 +5113,14 @@ function wallApply(arr, o, P, W, k) {   // arr = o with the wall thickness scale
 const WT = 15, WA = 16, limbCache = new Map();
 function limbOf(part, sd) {
   const key = part + '_' + sd; if (limbCache.has(key)) return limbCache.get(key);
-  const [a, b] = WEAR_PARTS[part], pa = jointAt(a, sd), pb = jointAt(b, sd);
+  const [a, b] = WEAR_PARTS[part];
+  let pa = jointAt(a, sd), pb = jointAt(b, sd);
+  if (part === 'skirt') {   // from between the knees up to the waist (a third of the way from the hips to the knees above them)
+    const kl = jointAt('leg', 'L'), kr = jointAt('leg', 'R'), hp = jointAt('hips', sd);
+    if (!kl || !kr || !hp) return null;
+    const K = V(kl).add(V(kr)).multiplyScalar(.5), Hp = V(hp);
+    pa = K.toArray(); pb = Hp.clone().addScaledVector(Hp.clone().sub(K), .35).toArray();
+  }
   if (!pa || !pb) return null;
   let A = V(pa), B = V(pb), u = B.clone().sub(A), len = u.length(); u.normalize();
   const frame = () => { const p1 = (Math.abs(u.x) < .9 ? new V3(1, 0, 0) : new V3(0, 0, 1)).cross(u).normalize(); return [p1, u.clone().cross(p1)]; };
@@ -5220,6 +5271,9 @@ function wearFitCopy(c) {   // fits one copy; its correction goes into wear.fit[
     return new THREE.Matrix4().makeTranslation(t.x, t.y, t.z).multiply(R).multiply(S).multiply(new THREE.Matrix4().makeTranslation(-C.x, -C.y, -C.z));
   };
   const PRIOR = [.02, .02, .05, .05, .05, 1, .02, .1];   // twist mostly kept: it is the user's (where the decor faces)
+  // a skirt keeps its belt at the waist: its lames hang loose and between the legs there is no skin, so the fit slid
+  // it 9 cm down the thighs, where there was less body to clear
+  if ($('wPart').value === 'skirt') PRIOR[2] = 1;
   for (let it = 0; it < 30; it++) {
     const Mk = K().multiply(M);
     if (it && it % 8 === 0) nodes = wearNodes(Mk, L);
@@ -5826,10 +5880,10 @@ function wearAuto() {
   }
   const part = $('wPart').value, L = limbOf(part, $('wSide').value);
   const up = isUpright(part), cap = isCap(part);
-  $('wRigidName').textContent = cap ? '{{js:ed.follows_the_arm}}' : '{{js:ed.rigidity}}';
+  $('wRigidName').textContent = !cap ? '{{js:ed.rigidity}}' : part === 'knee' ? '{{js:ed.follows_the_shin}}' : part === 'elbow' ? '{{js:ed.follows_the_forearm}}' : '{{js:ed.follows_the_arm}}';
   $('wRigidName').parentNode.title = cap ? '{{js:ed.follows_the_arm_hint}}' : '{{js:ed.1_the_piece_moves_with_the_bone_and}}';
-  if (!!(wear.pca && wear.pca.upright) !== up || !!(wear.pca && wear.pca.boot) !== (part === 'boot') || !!(wear.pca && wear.pca.cap) !== cap) {   // another axis (and its wall grid)
-    wear.pca = cap ? wearShapeCap(wear.parts, wear.name) : up ? wearShapeUpright(wear.parts, part === 'boot') : wearShape(wear.parts, wear.openAxis);
+  if (!!(wear.pca && wear.pca.upright) !== up || !!(wear.pca && wear.pca.boot) !== (part === 'boot') || !!(wear.pca && wear.pca.cap) !== cap || (cap && wear.pca.capPart !== part)) {   // another axis (and its wall grid)
+    wear.pca = cap ? wearShapeCap(wear.parts, wear.name, part) : up ? wearShapeUpright(wear.parts, part === 'boot') : wearShape(wear.parts, wear.openAxis);
     wear.wall = wallGrid(wear.parts, wear.pca); wearDeform();
   }
   const P = wear.pca;
@@ -5856,7 +5910,7 @@ function wearAuto() {
       const ground = new THREE.Box3().setFromObject(model).min.y, foot = L.A.clone(); foot.y = ground;
       const ts = foot.sub(L.A).dot(bootUp(L)) / L.len;   // (the boot upright over the ankle: wearPlacement)
       $('wPos').value = ts + half;
-    } else $('wPos').value = part === 'head' ? Math.max(.3, 1.04 - half) : WEAR_MID[part].pos;
+    } else $('wPos').value = part === 'head' ? Math.max(.3, 1.04 - half) : part === 'skirt' ? Math.max(.3, 1 - half) : WEAR_MID[part].pos;
   };
   fixPos();
   if (part === 'boot') wearDeform();   // (its shaft bent onto the shin before it is measured round the shin's axis)
@@ -5924,6 +5978,14 @@ function wearPlacement(L) {   // armour space -> world, from the sliders (withou
     // on the shoulder joint; «Длина» scales it along the dome's normal, the twist turns it about that normal
     const f = wear.flip ? -1 : 1, af = new V3(f * a.x, a.y, a.z), s = wear.s * wv('wThick');
     const q = new Q().setFromAxisAngle(af, THREE.MathUtils.degToRad(wv('wTwist')));
+    // turned about its shoulder ball so the arm it was made for lies along this arm (as if the arm had been lowered
+    // to it, the piece put on and the arm raised back: it is rigid, nothing bends); a fitting saved before: as it was
+    if (P.arm && wear.capTurn) {
+      let t = new Q().setFromUnitVectors(new V3(f * P.arm.x, P.arm.y, P.arm.z), L.u);
+      const ang = 2 * Math.acos(Math.min(1, Math.abs(t.w)));
+      if (ang > CAP_TURN_MAX) t = new Q().slerp(t, CAP_TURN_MAX / ang);
+      q.premultiply(t);
+    }
     const c = L.A.clone().addScaledVector(L.u, wv('wPos') * L.len);
     const M = new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(new THREE.Matrix4().makeRotationFromQuaternion(q))
       .multiply(axisScale(af, s, s * wv('wLen'))).multiply(new THREE.Matrix4().makeScale(f, 1, 1))
@@ -6408,7 +6470,7 @@ function wearState() {
                rings: (wear.rings || []).map((g) => ({ pts: g.pts.map((p) => p.toArray()), s: g.s, b: g.b, sym: g.sym })),
                under: wear.under ? [...wear.under] : null, anchor: wear.anchor ?? 4,
                belt: $('wBelt').value, beltSide: $('wBeltSide').value, replace: $('wReplace').checked,
-               symPts: $('wSymPts').checked };
+               symPts: $('wSymPts').checked, capTurn: !!wear.capTurn };
   for (const id of WEAR_SLIDERS) st[id] = wv(id);
   return st;
 }
@@ -6435,7 +6497,7 @@ function wearRestore(st) {
 }
 // the body part a piece without its own skeleton is meant for, from its file name (generated pieces are named after
 // what they are); null when the name says nothing, and the choice stays as it was
-const WEAR_NAMES = [[/boot|shoe|sabaton|сапог|ботин/i, 'boot'], [/cuisse|thigh|бедр|набедр/i, 'upleg'],
+const WEAR_NAMES = [[/skirt|tasset|fauld|юбк/i, 'skirt'], [/knee|poleyn|наколен/i, 'knee'], [/elbow|couter|налокот/i, 'elbow'], [/boot|shoe|sabaton|сапог|ботин/i, 'boot'], [/cuisse|thigh|бедр|набедр/i, 'upleg'],
   [/greave|shin|понож|голен/i, 'leg'], [/pauldron|spaulder|shoulder|наплеч/i, 'pauldron'], [/rerebrace|upper_?arm/i, 'arm'],
   [/gauntlet|glove|перчат|рукавиц/i, 'hand'], [/bracer|vambrace|forearm|наруч/i, 'forearm'],
   [/helm|hat|hood|head|шлем|голов/i, 'head'], [/cuirass|breast|chest|vest|torso|armou?r_?plate|нагруд|кирас|торс/i, 'torso']];
@@ -6502,7 +6564,8 @@ async function wearLoad(buf, name, state, keepPart = false, ready = false) {
   let bin = ''; const u8 = new Uint8Array(buf);
   for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   if (wear && wear.fitted) scene.remove(wear.fitted);
-  wear = { name, item: wearItem(name), b64: btoa(bin), parts, pca: wearShape(parts), handles: [], sel: -1, fit: {}, rings: [], ringSel: -1 };
+  wear = { name, item: wearItem(name), b64: btoa(bin), parts, pca: wearShape(parts), handles: [], sel: -1, fit: {}, rings: [], ringSel: -1,
+           capTurn: !state || !!state.capTurn };   // (a pauldron turned onto the arm: new fittings; old ones as saved)
   wear.wall = wallGrid(parts, wear.pca);
   wear.skel = wearSkelRead(gltf, parts, wear.pca);
   if (!wear.skel) {   // a piece without a skeleton sits on one limb as a tube: along the way it is open
@@ -6511,7 +6574,7 @@ async function wearLoad(buf, name, state, keepPart = false, ready = false) {
   }
   const guess = wearGuessPart(name) || (wear.skel ? null : wearShapeGuess(parts));
   if (ready && !state) $('wPart').value = 'ready';
-  else if (!state && !keepPart && wear.skel && guess !== 'pauldron') {   // a piece with its own skeleton (a pauldron: a dome, never a tube): on one limb segment, or the whole piece by the skeleton
+  else if (!state && !keepPart && wear.skel && !isCap(guess)) {   // a piece with its own skeleton (a pauldron: a dome, never a tube): on one limb segment, or the whole piece by the skeleton
     console.log('piece skeleton', wear.skel.part, wear.skel.side, wear.skel.topShare.toFixed(2), 'tube on', wear.skel.tube);
     $('wSide').value = wear.skel.side;
     $('wPart').value = wear.skel.tube || 'skeleton';   // a tube on one limb segment by the skin; feet, hands and longer pieces by the skeleton
@@ -6736,7 +6799,7 @@ async function wearSend(action, extra, wait, out = $('wStatus')) {   // out: whe
 }
 const wearArmJoints = () => ['L', 'R'].map((sd) => jointAt('arm', sd)).filter(Boolean).map((a) => V(a).toArray());   // a cuirass's sides fit closely towards them
 function capWeights(sd) {   // a pauldron moves as one piece: the same weights everywhere, the arm's share by the slider
-  const k = wv('wRigid'), sh = PBNAME['shoulder_' + sd], ar = PBNAME['arm_' + sd];
+  const [b0, b1] = CAP[$('wPart').value].bones, k = wv('wRigid'), sh = PBNAME[b0 + '_' + sd], ar = PBNAME[b1 + '_' + sd];
   return sh && ar ? { [sh]: 1 - k, [ar]: k } : { [sh || ar]: 1 };
 }
 async function wearRequest() {   // the piece, where it sits and how to fit it: for «Надеть» and «Сохранить»
@@ -6880,6 +6943,7 @@ $('wConform').addEventListener('input', () => {
 $('wOthers').addEventListener('change', () => { wearOthers.visible = wearOn && $('wOthers').checked; });
 for (const id of ['wPart', 'wSide']) $(id).addEventListener('change', () => {
   replaceUi();
+  if (wear && !wear.handles.length) $('wSymPts').checked = !!WEAR_MID[$('wPart').value];   // (no points yet: as for a new piece)
   if (!wear || !wearAuto()) return;
   wearEdited();
   wearUnderList();   // (the ticks of «Поверх этих вещей» follow the new place while the user has not set them)
