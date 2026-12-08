@@ -6021,9 +6021,9 @@ function wearDraw() {
 // a boot's up: the world's (its sole flat on the floor), the shin's way round
 const bootUp = (L) => new V3(0, L.u.y < 0 ? -1 : 1, 0);
 const BOOT_FOOT_T = .08;   // (below this share of the shin up from the ankle: a boot's foot part - blender_wear_fit.FOOT_T)
-// «Заменить стопу» (a boot, a shoe): the piece goes on exactly as placed here - not fitted, not pushed - and the foot
-// under it (the body's skin moving mostly with the foot's and the toes' bones) is taken away whole while it is on:
-// a big foot (the goblin's toes) stood out of a boot's flat toe; the game shows the boot in its place
+// «Заменить стопу» (a boot, a shoe): the foot under it (the body's skin moving mostly with the foot's and the toes'
+// bones) is taken away whole while it is on: a big foot (the goblin's toes) stood out of a boot's flat toe; the game
+// shows the boot in its place. The boot's foot goes on as placed (as always), its shaft fitted to the shin
 const replaceOn = () => !!(wear && $('wReplace').checked && ['boot', 'foot'].includes($('wPart').value));
 const replaceUi = () => { $('wReplaceRow').hidden = !['boot', 'foot'].includes($('wPart').value); };
 // the character's foot under this ankle, heel to toe along the toes' way (its skin below the ankle, on this side of

@@ -48,9 +48,10 @@ from i18n import t as _t
 job = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text(encoding="utf-8"))
 report = {}
 KEEP = bool(job.get("keep_weights"))
-# «Заменить стопу» (a boot, a shoe): not fitted, not pushed - the piece exactly as placed in the editor; the body's
-# skin moving mostly with the bones below the limb's own (the foot, the toes) goes into the mask whole, so the game
-# shows the boot in the foot's place (a goblin's big toes stood out of a boot's flat toe)
+# «Заменить стопу» (a boot, a shoe): the body's skin moving mostly with the bones below the limb's own (the foot, the
+# toes) goes into the mask whole, so the game shows the boot in the foot's place (a goblin's big toes stood out of a
+# boot's flat toe). The boot's foot is as placed anyway (FOOT_T); its shaft is still fitted to the shin - left as
+# placed, the shaft's dark inner rim showed through the goblin's thicker shin
 REPLACE = bool(job.get("replace"))
 
 
@@ -275,6 +276,7 @@ FOOT_T = .08   # a boot: below this share of the shin up from the ankle it is th
 # the shaft's top widened by half and the push swelled it further - «blown up». A closed boot keeps its look; the
 # shin it still cuts is hidden by the body mask (body_mask: skin just through a piece goes)
 BOOT_WIDEN = 1.2
+BOOT_SHOW = .5   # the skin under the shaft's upper half (ankle to rim) is not taken away: seen down the opening
 
 
 class Limb:
@@ -747,8 +749,7 @@ for pl in job["placements"]:
     elif pl.get("limb"):
         limb = Limb((CONV @ Vector(pl["limb"]["a"]).to_4d()).to_3d(), (CONV @ Vector(pl["limb"]["b"]).to_4d()).to_3d())
         tight = [(CONV @ Vector(p).to_4d()).to_3d() for p in pl.get("tight") or []]   # glTF -> Blender
-        if not REPLACE:   # («Заменить стопу»: the piece as the editor placed it - the foot it covers is taken away below)
-            rep.update(fit_limb(me, limb, tight, ("Arm", "Hand") if tight else (), pl.get("follow") != "down"))
+        rep.update(fit_limb(me, limb, tight, ("Arm", "Hand") if tight else (), pl.get("follow") != "down"))
     elif pl.get("hang"):   # a ready thing on a belt: out over the belt and the clothes whole (hang_out), rigid (its weights)
         lo = Vector([min(v.co[i] for v in me.vertices) for i in range(3)])
         size = (Vector([max(v.co[i] for v in me.vertices) for i in range(3)]) - lo).length
@@ -794,6 +795,8 @@ if job.get("mask"):   # what of the body the pieces hide (the game takes it away
     if job.get("mask_keep") and Path(job["mask_keep"]).exists():
         keys |= {tuple(x) for x in json.loads(Path(job["mask_keep"]).read_text(encoding="utf-8"))}
     if REPLACE:   # the foot under the boot whole: the skin moving mostly with the bones below the limb's own
+        # (first: the give-back below then keeps what of it is the shin seen down the shaft - this rig's lower
+        # shin moves mostly with the foot's bone, and hidden after it, it left holes there)
         from body_mask import where
         below = set()
         for pl in job["placements"]:
@@ -805,6 +808,39 @@ if job.get("mask"):   # what of the body the pieces hide (the game takes it away
             keys |= {tuple(x) for x in got}
             for o in pieces:
                 report.setdefault(o.name, {})["replaced"] = len(got)
+    # a boot: the shin under its shaft's upper part stays - seen down the opening; cut at the rim, the shin ended
+    # there and the shaft showed empty inside. Given back: the hidden skin higher than BOOT_SHOW of the shaft (ankle
+    # to rim) under the rim, that the boot is over (a ray out along its normal meets it) or that is only just through
+    # its wall; what cuts farther out through the wall stays hidden
+    boots = [pl for pl in job["placements"] if pl.get("follow") == "down" and pl.get("limb")]
+    if boots and keys and pieces:
+        ptree = BVHTree.FromPolygons([o.matrix_world @ v.co for o in pieces for v in o.data.vertices],
+                                     [tuple(i + sum(len(q.data.vertices) for q in pieces[:k]) for i in p.vertices)
+                                      for k, o in enumerate(pieces) for p in o.data.polygons])
+        top = max((o.matrix_world @ v.co).z for o in pieces for v in o.data.vertices)
+        ankle = min((CONV @ Vector(pl["limb"]["a"]).to_4d()).to_3d().z for pl in boots)
+        low = top - BOOT_SHOW * max(top - ankle, 0.0)
+        reach = .5 * (top - ankle)
+        back = 0
+        for o in body:
+            W, N = o.matrix_world, o.matrix_world.to_3x3().inverted().transposed()
+            for v in o.data.vertices:
+                c = v.co
+                key = (round(c.x * 1000), round(c.z * 1000), round(-c.y * 1000))
+                if key not in keys:
+                    continue
+                p = W @ c
+                if p.z < low:
+                    continue
+                n = (N @ v.normal).normalized()
+                # (under the boot; or just through its wall, a few millimetres - hidden alone, they left holes
+                # in the shin seen down the opening)
+                if ptree.ray_cast(p + n * 1e-5, n, reach)[0] is not None or \
+                        ptree.ray_cast(p - n * 1e-5, -n, .02 * (top - ankle))[0] is not None:
+                    keys.discard(key)
+                    back += 1
+        for o in pieces:
+            report.setdefault(o.name, {})["shin_shown"] = back
     Path(job["mask"]).write_text(json.dumps([list(x) for x in sorted(keys)]), encoding="utf-8")
 
 # export the skeleton and the pieces only
