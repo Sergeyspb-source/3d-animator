@@ -1,4 +1,5 @@
-// Equipment: Catalog → Workshop (shape, fit, materials) → Check → Release, and Character → Looks. One procedural editor
+// Equipment: a finished piece | the procedural catalogue | armour off a model → Workshop (shape, fit, materials) →
+// Check → Release, and Character → Looks. One procedural editor
 // (tool/armour_gen_editor.html) stays loaded under all of them, on the current character: the Workshop and Looks show it
 // with their part of its rail, Check shows its stage beside the shell's report, Catalog and Release cover it with pages
 // of their own (EquipSteps). It talks to the shell by messages (adapters/armour_editor.js): the piece on and its
@@ -21,6 +22,9 @@ import { ZoomImage } from '../components/Zoom';
 interface Shot { path: string; caption: string }
 type Tab = 'shape' | 'fit' | 'materials';
 const TABS: Tab[] = ['shape', 'fit', 'materials'];
+// the three ways to a piece, each a step of its own in the menu (once one «Catalog» with a switch: hard to find):
+// a finished GLB put on (WearPanel), a procedural piece from the catalogue, armour cut off a dressed model (OutfitPanel)
+const PICK = ['ready', 'catalog', 'outfit'];
 
 export default function EquipWorkspace({ step, info, bridge, wear, go }:
   { step: string; info?: Step; bridge: [string, string]; wear: string[]; go: (r: Route) => void }) {
@@ -29,14 +33,14 @@ export default function EquipWorkspace({ step, info, bridge, wear, go }:
   const cur = useCurrent();
   const frame = useRef<HTMLIFrameElement>(null);
   const [tab, setTab] = useLocalStorage<Tab>({ key: 'sf3d.eq_tab', defaultValue: 'shape' });
-  const [mode, setMode] = useLocalStorage<'make' | 'ready' | 'outfit'>({ key: 'sf3d.eq_tool', defaultValue: 'make' });
   const [catalog, setCatalog] = useLocalStorage<CatBlock[]>({ key: 'sf3d.eq_catalog', defaultValue: [] });
   const [piece, setPiece] = useState<PieceOn | null>(null);
   const [made, setMade] = useState<Made | null>(null);
   const [shots, setShots] = useState<Shot[]>([]);
   const [showShots, setShowShots] = useState(false);
   const rigged = asCharacter(cur) ? cur.rigged : null;
-  const editorStep = step === 'workshop' ? (TABS.includes(tab) ? tab : 'shape') : step;   // (what the editor shows)
+  // (what the editor shows: under the three ways to a piece, its catalogue)
+  const editorStep = step === 'workshop' ? (TABS.includes(tab) ? tab : 'shape') : PICK.includes(step) ? 'catalog' : step;
   const stepNow = useRef(editorStep);
   stepNow.current = editorStep;
   // a new page only for another character, theme or language (the step it opens on is the one shown then)
@@ -90,14 +94,11 @@ export default function EquipWorkspace({ step, info, bridge, wear, go }:
 
   const pieceName = <Text size="sm" fw={600} style={{ whiteSpace: 'nowrap' }}>{t('web.piece')}: <Text span c={piece?.label ? undefined : 'dimmed'} fw={600}>{piece?.label || t('web.no_piece')}</Text></Text>;
   const about = step === 'workshop' ? t(`web.eq_tab_${editorStep}_about`) : info ? t(info.about) : '';
-  const cover = step === 'catalog' || step === 'release' || (step === 'workshop' && !!src && !piece?.piece && !loading);
+  const cover = PICK.includes(step) || step === 'release' || (step === 'workshop' && !!src && !piece?.piece && !loading);
   return (
     <div className="equip">
       <Group className="equip-head" gap="md" wrap="nowrap">
-        {step === 'catalog'
-          ? <SegmentedControl size="xs" value={mode} onChange={(v) => setMode(v as typeof mode)}
-              data={[{ value: 'make', label: t('web.eq_make') }, { value: 'ready', label: t('web.eq_ready_glb') }, { value: 'outfit', label: t('web.eq_outfit') }]} />
-          : step !== 'release' && pieceName}
+        {!PICK.includes(step) && step !== 'release' && pieceName}
         {step === 'workshop' && <SegmentedControl size="xs" value={editorStep} onChange={(v) => setTab(v as Tab)}
           data={TABS.map((k) => ({ value: k, label: t(`web.eq_tab_${k}`) }))} />}
         <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>{about}</Text>
@@ -120,8 +121,9 @@ export default function EquipWorkspace({ step, info, bridge, wear, go }:
         {step === 'check' && rigged && <CheckPanel rigged={rigged} piece={piece} press={press} />}
         {src && cover && (
           <div className="eq-cover">
-            {step === 'catalog' && (mode === 'ready' ? <WearPanel ids={wear} /> : mode === 'outfit' ? <OutfitPanel />
-              : <CatalogPage catalog={catalog} made={made} current={piece} pick={pick} open={open} />)}
+            {step === 'ready' && <WearPanel ids={wear} />}
+            {step === 'outfit' && <OutfitPanel />}
+            {step === 'catalog' && <CatalogPage catalog={catalog} made={made} current={piece} pick={pick} open={open} />}
             {step === 'release' && <ReleasePage made={made} reload={loadMade} open={open} check={check} press={press} toCatalog={() => goStep('catalog')} />}
             {step === 'workshop' && <WorkshopEmpty toCatalog={() => goStep('catalog')} />}
           </div>)}
