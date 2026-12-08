@@ -6332,6 +6332,24 @@ function wearHistStep(back) {
 for (const ev of ['pointerup', 'change']) addEventListener(ev, () => { if (wearHist()) setTimeout(wearHistCommit, 0); }, true);
 addEventListener('click', (e) => { if (wearHist() && e.target.closest && e.target.closest('#wearPanel')) setTimeout(wearHistCommit, 0); }, true);
 const wearGuessPart = (name) => (WEAR_NAMES.find(([re]) => re.test(name)) || [])[1] || null;
+// a boot by its shape, for a name that tells nothing (a kit's part: hero_armor_10): upright (glTF +Y), its bottom's
+// middle well off the shaft's and the bottom reaching out to that side much farther than the shaft does - the toe.
+// Put on as a tube (on a forearm, along a foot) it was stretched out of its shape; «boot» keeps it as made
+function wearShapeGuess(parts) {
+  const box = new THREE.Box3(); for (const p of parts) { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); }
+  const h = box.max.y - box.min.y; if (!(h > 0)) return null;
+  if (h < .5 * Math.max(box.max.x - box.min.x, box.max.z - box.min.z)) return null;   // (lying flat: no boot)
+  const top = [], bot = [];
+  for (const p of parts) { const a = p.geo.attributes.position, st = Math.max(1, Math.floor(a.count / 6000));
+    for (let i = 0; i < a.count; i += st) { const y = a.getY(i);
+      if (y > box.max.y - h / 3) top.push(a.getX(i), a.getZ(i)); else if (y < box.min.y + h / 5) bot.push(a.getX(i), a.getZ(i)); } }
+  if (top.length < 20 || bot.length < 20) return null;
+  const mean = (s) => { let x = 0, z = 0; for (let i = 0; i < s.length; i += 2) { x += s[i]; z += s[i + 1]; } return [2 * x / s.length, 2 * z / s.length]; };
+  const tc = mean(top), bc = mean(bot), dx = bc[0] - tc[0], dz = bc[1] - tc[1], off = Math.hypot(dx, dz);
+  if (off < .12 * h) return null;
+  const reach = (s) => { let m = -Infinity; for (let i = 0; i < s.length; i += 2) m = Math.max(m, ((s[i] - tc[0]) * dx + (s[i + 1] - tc[1]) * dz) / off); return m; };
+  return reach(bot) > 1.5 * Math.max(reach(top), 1e-9) ? 'boot' : null;
+}
 const wearItem = (name) => name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'item';
 async function wearLoad(buf, name, state, keepPart = false, ready = false) {
   const gltf = await new Promise((res, rej) => new GLTFLoader().parse(buf, '', res, rej));
@@ -6361,7 +6379,7 @@ async function wearLoad(buf, name, state, keepPart = false, ready = false) {
     const a = wear.openAxis = wearOpenAxis(parts, wear.pca);
     if (a) { wear.pca = wearShape(parts, a); wear.wall = wallGrid(parts, wear.pca); }
   }
-  const guess = wearGuessPart(name);
+  const guess = wearGuessPart(name) || (wear.skel ? null : wearShapeGuess(parts));
   if (ready && !state) $('wPart').value = 'ready';
   else if (!state && !keepPart && wear.skel && guess !== 'pauldron') {   // a piece with its own skeleton (a pauldron: a dome, never a tube): on one limb segment, or the whole piece by the skeleton
     console.log('piece skeleton', wear.skel.part, wear.skel.side, wear.skel.topShare.toFixed(2), 'tube on', wear.skel.tube);
@@ -6414,23 +6432,31 @@ function wearUnderList() {
   const others = wearOthers.children.filter((g) => wear && g.userData.item && g.userData.item !== wear.item);
   $('wUnderBox').hidden = !wear || !others.length;
   if (!wear || !others.length) return;
-  if (!wear.under) {   // by default: the pieces whose box overlaps this one's by a good part, on another body part
-    // (two boots are alternatives, a greave under a boot is a layer), unless they went on over this one
-    const mine = new THREE.Box3().setFromObject(wearGroup, true), vol = (b) => { const d = b.getSize(new V3()); return d.x * d.y * d.z; };
+  // by default: the pieces whose box overlaps one of this one's copies by a good part, on another body part (two
+  // boots are alternatives, a greave under a boot is a layer), unless they went on over this one. Each copy on its
+  // own: the two copies' one box (a boot on each forearm) spanned the chest and took the beard and the cuirass in.
+  // Counted anew while the user has not ticked anything (wear.underAuto) and the place changed: a piece first put on
+  // the forearms by its name's guess and then moved to the feet kept the forearms' ticks
+  const key = `${$('wPart').value}|${$('wSide').value}|${$('wMirror').checked}`;
+  if (!wear.under || (wear.underAuto && wear.underKey !== key)) {
+    const vol = (b) => { const d = b.getSize(new V3()); return d.x * d.y * d.z; };
+    const copies = wearGroup.children.filter((c) => c.isGroup).map((c) => new THREE.Box3().setFromObject(c, true)).filter((b) => !b.isEmpty());
     const fit = (it) => wearFits.find((f) => f.item === it) || {};
     wear.under = new Set(others.filter((g) => {
       const f = fit(g.userData.item);
       if ((f.under || []).includes(wear.item) || f.part === $('wPart').value) return false;
       if (isCap(f.part) && !isCap($('wPart').value)) return false;   // a pauldron is the outer layer: a cuirass goes under it
-      const b = new THREE.Box3().setFromObject(g, true), i = mine.clone().intersect(b);
-      return !i.isEmpty() && vol(i) > .05 * Math.min(vol(mine), vol(b));
+      const b = g.userData.box || (g.userData.box = new THREE.Box3().setFromObject(g, true));
+      return copies.some((m) => { const i = m.clone().intersect(b); return !i.isEmpty() && vol(i) > .05 * Math.min(vol(m), vol(b)); });
     }).map((g) => g.userData.item));
+    wear.underAuto = true; wear.underKey = key;
   }
   const pic = (it) => { const f = wearFits.find((x) => x.item === it), p = f && (f.src || f.glb);   // (each with its picture)
     return p ? `<img src="/api/thumb?path=${encodeURIComponent(p)}" alt="" width="28" height="28" style="object-fit:contain" onerror="this.remove()">` : ''; };
   $('wUnder').innerHTML = others.map((g) => `<label class="chk"><input type="checkbox" data-item="${g.userData.item}"${wear.under.has(g.userData.item) ? ' checked' : ''}> ${pic(g.userData.item)}${g.userData.item}</label>`).join('');
   for (const c of $('wUnder').querySelectorAll('input')) c.onchange = () => {
     if (c.checked) wear.under.add(c.dataset.item); else wear.under.delete(c.dataset.item);
+    wear.underAuto = false;   // (the user's own choice: no longer counted anew)
     if (previewOn()) wearDraw();   // (the fit preview clears the pieces it goes over)
   };
 }
@@ -6666,7 +6692,7 @@ $('wOpen').onclick = async () => {
   } catch (e) { $('wStatus').textContent = '{{js:ed.could_not_open_the_saved_fitting}}' + e.message; }
 };
 for (const id of ['wPos', 'wLen', 'wThick', 'wTwist', 'wGap']) $(id).addEventListener('input', wearEdited);
-$('wMirror').addEventListener('input', () => { if (wear && isSkelMode()) wearRetargetAll(); wearEdited(); });
+$('wMirror').addEventListener('input', () => { if (wear && isSkelMode()) wearRetargetAll(); wearEdited(); if (wear) wearUnderList(); });
 $('wWall').addEventListener('input', () => { if (wear) { wearDeform(); wearEdited(); } });
 $('wInside').addEventListener('change', () => { if (wear) wearDraw(); });
 // (the fit preview follows its sliders at once; the gap redraws through wearEdited already)
@@ -6680,6 +6706,7 @@ $('wOthers').addEventListener('change', () => { wearOthers.visible = wearOn && $
 for (const id of ['wPart', 'wSide']) $(id).addEventListener('change', () => {
   if (!wear || !wearAuto()) return;
   wearEdited();
+  wearUnderList();   // (the ticks of «Поверх этих вещей» follow the new place while the user has not set them)
   if (wear.tooLong && !isSkelMode()) $('wStatus').textContent = '{{js:ed.the_piece_is_much_longer_than_this_2}}' + (wear.skel ? '{{js:ed.choose_the_whole_piece_by_its_own}}' : '');
 });
 $('wAnchor').addEventListener('click', (e) => { const k = e.target.dataset.a; if (k !== undefined) setAnchor(+k); });
@@ -6769,7 +6796,7 @@ $('wHollow').onclick = async () => {
   await wearLoad(buf, wear.name, null, true);
   $('wStatus').textContent = js.log;
 };
-window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW });   // for the automated checks
+window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW, wearGroup, wearOthers, Box3: THREE.Box3 });   // for the automated checks
 $('wRingDel').onclick = () => { if (!wear || wear.ringSel < 0) return; wear.rings.splice(wear.ringSel, 1); wear.ringSel = wear.rings.length - 1; wear.ringMode = false; ringUi(); wearDeform(); wearEdited(); };
 for (const [id, key] of [['wRingS', 's'], ['wRingB', 'b']]) $(id).addEventListener('input', () => {
   const g = wear && wear.rings[wear.ringSel]; if (!g) return; g[key] = +$(id).value; wearDeform(); wearEdited(); });
