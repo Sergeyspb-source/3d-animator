@@ -42,6 +42,11 @@
   .wtile img { width:64px; height:64px; object-fit:contain; }
   .wtile span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .wtile.off span { color:var(--muted); }
+  .wtile { position:relative; }
+  .wtile i.wdel { position:absolute; top:2px; right:2px; width:18px; height:18px; display:flex; align-items:center; justify-content:center;
+    border-radius:4px; background:rgba(0,0,0,.55); color:#ddd; font-style:normal; opacity:.55; }
+  .wtile:hover i.wdel { opacity:1; }
+  .wtile i.wdel:hover { background:#c0392b; color:#fff; }
   .anchor { display:grid; grid-template-columns:repeat(3, 18px); gap:2px; }
   .anchor button { width:18px; height:18px; padding:0; border-radius:3px; font-size:10px; line-height:1; }
   .anchor button.on { background:var(--accent); color:var(--accent-fg); }
@@ -6499,7 +6504,14 @@ function wearListFits() {
   $('wSaved').innerHTML = wearFits.map((f, i) => `<option value="${i}">${f.item}${f.glb ? '' : '{{js:ed.not_put_on}}'}</option>`).join('');
   $('wSavedBox').hidden = !wearFits.length;
   wearTiles($('wSavedTiles'), wearFits.map((f) => ({ label: f.item, glb: f.src || f.glb, off: !f.glb, title: f.item + (f.glb ? '' : '{{js:ed.not_put_on}}') })),
-    (i) => { $('wSaved').value = String(i); $('wOpen').onclick(); });
+    (i) => { $('wSaved').value = String(i); $('wOpen').onclick(); },
+    async (i) => {   // the piece's own files (its .glb, .src.glb, .mask.json, .fit.json) into the Recycle Bin
+      const f = wearFits[i]; if (!f) return;
+      const js = await wearDelete({ rigged: DATA.rigged, item: f.item }, '/api/wear/delete');
+      if (!js.ok) { $('wStatus').textContent = '{{js:ed.wear_del_failed}}' + (js.log || f.item); return; }
+      wearFits.splice(i, 1); wearForget(f.item); wearListFits(); wearUnderList();
+      $('wStatus').textContent = '{{js:ed.wear_del_done}}'.replace('{0}', f.item);
+    });
 }
 async function wearSkinned(path) {   // a fitted piece (skeleton + skinned meshes) driven by the pose mode's skeleton
   const g = await new GLTFLoader().loadAsync(fileUrl(path) + '?t=' + Date.now());
@@ -6760,24 +6772,55 @@ $('wFile').onchange = async () => {
 // the export's armour (Models' category «Броня»): taken as a file picked by hand would be, without looking for it
 // a list of models as pictures (the app's /api/thumb renders each once; where there is no such route - the old
 // interface - the picture is left out and the name stays); a click takes it
-function wearTiles(box, items, pick) {
+// del: a bin in the tile's corner (on hover), asked first, then del(i) - the piece's files into the Recycle Bin
+const BIN_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+function wearTiles(box, items, pick, del) {
   box.innerHTML = '';
   items.forEach((it, i) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'wtile' + (it.off ? ' off' : ''); b.title = it.title || it.label;
     if (it.glb) { const im = document.createElement('img'); im.loading = 'lazy'; im.alt = ''; im.src = '/api/thumb?path=' + encodeURIComponent(it.glb); im.onerror = () => im.remove(); b.append(im); }
     const s = document.createElement('span'); s.textContent = it.label; b.append(s);
+    if (del) {
+      const x = document.createElement('i'); x.className = 'wdel'; x.title = '{{js:ed.wear_del}}'; x.innerHTML = BIN_SVG;
+      x.onclick = (e) => { e.stopPropagation(); if (confirm('{{js:ed.wear_del_q}}'.replace('{0}', it.label))) del(i); };
+      b.append(x);
+    }
     b.onclick = () => { for (const x of box.children) x.classList.toggle('on', x === b); pick(i); };
     box.append(b);
   });
 }
+async function wearDelete(body, url) {   // -> the answer, or null (the old interface: no such route)
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return r.ok ? await r.json() : { ok: false, log: 'HTTP ' + r.status };
+  } catch (e) { return { ok: false, log: e.message }; }
+}
+function wearForget(item) {   // the piece deleted was the one open: off the scene
+  for (const g of [...wearOthers.children]) if (g.userData.item === item) wearOthers.remove(g);
+  if (!wear || wear.item !== item) return;
+  if (wear.fitted) scene.remove(wear.fitted);
+  for (const g of [...wearGroup.children]) wearGroup.remove(g);
+  tcW.detach(); wear = null; $('wInfo').textContent = '';
+}
 const wearLib = [...(DATA.armor || [])];
-$('wLibRow').hidden = !wearLib.length;
-wearTiles($('wLibTiles'), wearLib.map((a) => ({ label: a.item, glb: a.src })), async (i) => {
-  const a = wearLib[i]; if (!a) return;
-  $('wStatus').textContent = '{{js:ed.loading}}';
-  try { await wearLoad(await (await fetch(fileUrl(a.src) + '?t=' + Date.now())).arrayBuffer(), a.item); }
-  catch (e) { $('wStatus').textContent = '{{js:ed.could_not_open}}' + e.message; }
-});
+function wearLibList() {
+  $('wLibRow').hidden = !wearLib.length;
+  wearTiles($('wLibTiles'), wearLib.map((a) => ({ label: a.item, glb: a.src })), async (i) => {
+    const a = wearLib[i]; if (!a) return;
+    $('wStatus').textContent = '{{js:ed.loading}}';
+    try { await wearLoad(await (await fetch(fileUrl(a.src) + '?t=' + Date.now())).arrayBuffer(), a.item); }
+    catch (e) { $('wStatus').textContent = '{{js:ed.could_not_open}}' + e.message; }
+  }, async (i) => {   // a model of the export's «Броня»: the whole model (its folder, its record) into the Recycle Bin
+    const a = wearLib[i]; if (!a) return;
+    const js = await wearDelete({ items: [{ id: 'armor/' + a.item }] }, '/api/models/remove');
+    if (!js.ok && !(js.done || []).length) {
+      $('wStatus').textContent = '{{js:ed.wear_del_failed}}' + (js.log || (js.lines || []).join(' ') || a.item); return;
+    }
+    wearLib.splice(i, 1); wearLibList();
+    $('wStatus').textContent = '{{js:ed.wear_del_done}}'.replace('{0}', a.item);
+  });
+}
+wearLibList();
 $('wOpen').onclick = async () => {
   const f = wearFits[+$('wSaved').value]; if (!f) return;
   $('wStatus').textContent = '{{js:ed.opening_2}}';

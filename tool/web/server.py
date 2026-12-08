@@ -434,6 +434,29 @@ async def model_remove(req: Request):
     return r
 
 
+@app.post("/api/wear/delete")
+async def wear_delete(req: Request):
+    """{rigged, item}: a piece saved for a character (in «Броня» of Equipment: its .glb, .src.glb, .mask.json, .fit.json in
+    the character's armor/clothes/weapons folder) into the Recycle Bin. The export's armour is a model of its own
+    (/api/models/remove)."""
+    import re
+    import wear_files as WF
+    p = await req.json()
+    rigged = _allowed(str(p.get("rigged") or ""))
+    item = str(p.get("item") or "")
+    if not re.fullmatch(r"[\w-][\w.-]*", item):
+        raise HTTPException(400, "bad item")
+    files = [f for f in (WF.path(rigged, item, x) for x in WF.SUFFIXES)
+             if f.is_file() and f.parent.parent == rigged.parent and f.parent.name in WF.CATS]
+    if not files:
+        return {"ok": False, "files": []}
+    try:
+        await asyncio.to_thread(RM.to_bin, files)
+    except OSError as e:
+        return {"ok": False, "files": [], "log": str(e)}
+    return {"ok": True, "files": [f.name for f in files]}
+
+
 # ------------------------------------------------------------------ «Models → Improve» (web/improve.py, tool/model_improve.py)
 import improve as IM  # noqa: E402
 
