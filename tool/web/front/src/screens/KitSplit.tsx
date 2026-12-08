@@ -2,10 +2,11 @@
 // laid out apart; ten relics) split into a model per object (web/kit_split.py: Blender in the heavy lane). The stage:
 // the kit before it is split, then the numbered overview and a card per part - its name (the item's prompt.txt «Kit
 // parts» suggests them), keep or drop it, «Join with...» for a stray piece (the kit split again with that join). The
-// panel: the kit (the models folder's GLBs and the export's props, or any GLB), the split, and saving the parts kept
-// beside the source (<folder>/parts/<name>.glb), each with its own small texture, and into export as items if asked.
-import { useEffect, useState } from 'react';
-import { Button, Checkbox, FileButton, Group, NumberInput, ScrollArea, Select, Stack, Text, TextInput } from '@mantine/core';
+// panel: the kit (the models folder's GLBs and the export's props, or any GLB - picked in Windows' own dialog, so its
+// folder is known), the split, and saving the parts kept beside the source (<folder>/parts/<name>.glb) or in another
+// folder chosen for the kit, each with its own small texture, and into export as items if asked.
+import { useEffect, useRef, useState } from 'react';
+import { Button, Checkbox, FileButton, Group, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconCut, IconDeviceFloppy, IconUpload } from '@tabler/icons-react';
@@ -20,7 +21,7 @@ import { CAT_KEY } from './ModelCheck';
 type Part = { part: string; glb: string; verts: number; size: number[]; kb: number; name: string };
 // (saved: the parts taken out of this kit before, in its parts folder - a kit taken apart already is marked, so it is not
 // split again by mistake)
-type KitState = { src: string; out: string; names: string[]; parts: Part[]; overview: string | null; work?: string; min_verts?: number; joins: string[][]; saved?: string[] };
+type KitState = { src: string; out: string; out_default?: string; uploaded?: boolean; names: string[]; parts: Part[]; overview: string | null; work?: string; min_verts?: number; joins: string[][]; saved?: string[] };
 type Src = { path: string; label: string; group: 'models' | 'export'; saved?: number };
 type Edit = { name: string; keep: boolean };
 
@@ -64,6 +65,24 @@ export default function KitSplit() {
     const [u] = await upload([f]);
     setSrc(u.path);
   };
+  // «Выбрать GLB…»: Windows' own dialog on this machine (the server's /api/pick) - the kit's real folder is known, its
+  // parts go beside it; an upload (the browser sends the file alone) only when that dialog cannot open
+  const fileRef = useRef<HTMLButtonElement>(null);
+  const pickNative = async () => {
+    try {
+      const r = await post<{ path: string | null }>('/api/pick', { kind: 'glb', initial: src || list?.models_dir || '', title: t('web.kit_pick_title') });
+      if (r.path) setSrc(r.path);
+    } catch { fileRef.current?.click(); }
+  };
+  // where the parts go: beside the kit (default) or a folder chosen in Windows' dialog, kept for this kit
+  const setOut = (out: string | null) => src && post<KitState>('/api/kit/out', { src, out }).then((x) => setSt((o) => (o ? { ...o, out: x.out, out_default: x.out_default, saved: x.saved } : x)))
+    .catch((e) => notifications.show({ color: 'rust', message: String(e) }));
+  const chooseOut = async () => {
+    try {
+      const r = await post<{ path: string | null }>('/api/pick', { kind: 'dir', initial: st?.out || '', title: t('web.kit_out_pick') });
+      if (r.path) setOut(r.path);
+    } catch (e) { notifications.show({ color: 'rust', message: String(e) }); }
+  };
   const save = async () => {
     if (!st || !src) return;
     setSaving(true);
@@ -101,6 +120,7 @@ export default function KitSplit() {
     { group: 'export', items: all.filter((x) => x.group === 'export').map(item) },
   ].filter((g) => g.items.length);
   const done = st?.src === src ? st?.saved || [] : [];
+  const custom = !!st && !!st.out_default && st.out !== st.out_default;
   const known = all.some((x) => x.path === src);
   if (src && !known) data.unshift({ group: t('web.kit_uploaded'), items: [{ value: src, label: src.split('/').pop() || src }] });
   const parts = st?.parts || [];
@@ -152,8 +172,9 @@ export default function KitSplit() {
             onChange={(v) => setSrc(v)} renderOption={kitOption} comboboxProps={{ width: 420, position: 'bottom-end' }} maxDropdownHeight={520}
             nothingFoundMessage={t('web.nothing_found')} />
         </Group>
+        <Button size="xs" variant="default" leftSection={<IconUpload size={14} />} onClick={pickNative}>{t('web.kit_upload')}</Button>
         <FileButton accept=".glb" onChange={pick}>
-          {(b) => <Button {...b} size="xs" variant="default" leftSection={<IconUpload size={14} />}>{t('web.kit_upload')}</Button>}
+          {(b) => <button {...b} ref={fileRef} type="button" hidden />}
         </FileButton>
         <div className="field-note">{t('web.kit_what')}</div>
         {done.length > 0 && st && (
@@ -169,7 +190,10 @@ export default function KitSplit() {
         </details>
         {parts.length > 0 && st && <>
           <Text size="sm" fw={600} mt="xs">{t('web.kit_out_title')}</Text>
-          <div className="field-note">{t('web.kit_out', st.out.replaceAll('/', '\\'))}</div>
+          <SegmentedControl size="xs" fullWidth value={custom ? 'other' : 'beside'} onChange={(v) => (v === 'beside' ? setOut(null) : chooseOut())}
+            data={[{ value: 'beside', label: st.uploaded ? t('web.kit_out_work') : t('web.kit_out_beside') }, { value: 'other', label: t('web.kit_out_other') }]} />
+          <div className="field-note">{t('web.kit_out', st.out.replaceAll('/', '\\'))}{st.uploaded && !custom ? ' ' + t('web.kit_out_uploaded') : ''}</div>
+          {custom && <Button size="compact-xs" variant="subtle" onClick={chooseOut}>{t('web.kit_out_change')}</Button>}
           <Checkbox size="sm" label={t('web.kit_own_tex')} checked={ownTex} onChange={(e) => setOwnTex(e.currentTarget.checked)} />
           <Checkbox size="sm" label={t('web.kit_export')} checked={toExport} onChange={(e) => { setToExport(e.currentTarget.checked); if (e.currentTarget.checked) setOwnTex(true); }} />
           {toExport && <Select size="xs" label={t('web.mat_add_cat')} value={cat} allowDeselect={false} onChange={(v) => v && setCat(v)}

@@ -4918,5 +4918,12 @@
  "web.about_eq_ready": "A finished piece (GLB): its file in the «Armour» panel on the left, the body part, the fit, «Put on».",
  "web.about_eq_outfit": "A dressed model cut into pieces (with the knife or by Tripo's parts), each put on the character.",
  "web.kit_done": "Taken apart already: {} parts in the parts folder",
- "web.kit_done_mark": "taken apart, {}"
+ "web.kit_done_mark": "taken apart, {}",
+ "web.kit_out_beside": "Beside the model",
+ "web.kit_out_work": "The work folder",
+ "web.kit_out_other": "Another folder…",
+ "web.kit_out_change": "Choose another folder…",
+ "web.kit_out_pick": "Where to save the kit's parts",
+ "web.kit_out_uploaded": "The file was uploaded into the program, its real folder is not known: choose the kit again with «Choose a GLB…» (Windows' own dialog opens) - the parts go beside it, or pick «Another folder…».",
+ "web.kit_pick_title": "The kit (GLB)"
 }

@@ -10,7 +10,8 @@ laid out apart; ten relics) split into a model per object.
    «Kit parts: a; b; c», the order the parts come in: left to right; without it the kit's own name and the part's
    number - crystal cluster 3d model.glb: crystal_cluster_00, base_name), the folder they will go to;
 3) save(src, parts, own_tex, to_export, category): the parts kept, under their names, to <the source's folder>/parts/
-   <name>.glb (an uploaded file's: the work folder's parts/); own_tex - each part's own small texture cut out of the
+   <name>.glb (an uploaded file's: the work folder's parts/) or the folder the user chose for this kit (set_out: the
+   page's «Другая папка…», Windows' own dialog); own_tex - each part's own small texture cut out of the
    kit's whole atlas (glb_own_atlas: a spoon was 4 MB of a 2048 atlas); to_export - each also one of the app's models,
    export/<category>/<name>/ (web/model_import.import_glb: Materials, Release see it).
 
@@ -96,9 +97,30 @@ def _uploaded(src: Path) -> bool:
     return (Path(T.load_config()["work_dir"]) / "web_uploads").resolve() in src.resolve().parents
 
 
-def out_dir(src: Path) -> Path:
-    """Where the parts go: beside the source (its folder's parts/), an uploaded file's into its work folder."""
+def default_out(src: Path) -> Path:
+    """Where the parts go by default: beside the source (its folder's parts/); an uploaded file's folder is not known
+    (the browser sends the file alone): into its work folder."""
     return _work(src) / "parts" if _uploaded(src) else src.parent / "parts"
+
+
+def out_dir(src: Path) -> Path:
+    """Where this kit's parts go: the folder the user chose for it (the work folder's out.txt), else beside it."""
+    f = _work(src) / "out.txt"
+    if f.is_file():
+        t = f.read_text(encoding="utf-8").strip()
+        if t:
+            return Path(t)
+    return default_out(src)
+
+
+def set_out(src: Path, out: str | None):
+    """the folder for this kit's parts (None: beside it again)"""
+    f = _work(Path(src)) / "out.txt"
+    if out:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(str(out), encoding="utf-8")
+    else:
+        f.unlink(missing_ok=True)
 
 
 def kit_names(src: Path) -> list[str]:
@@ -142,8 +164,8 @@ def state(src: str) -> dict:
     w = _work(s)
     kit = w / "kit.json"
     names = kit_names(s)
-    base = {"src": s.as_posix(), "out": out_dir(s).as_posix(), "names": names, "parts": [], "overview": None,
-            "saved": saved_parts(s)}
+    base = {"src": s.as_posix(), "out": out_dir(s).as_posix(), "out_default": default_out(s).as_posix(),
+            "uploaded": _uploaded(s), "names": names, "parts": [], "overview": None, "saved": saved_parts(s)}
     if not kit.is_file():
         return base
     try:

@@ -68,7 +68,27 @@ def _roots():
     import kit_split as KS   # (the folder of the user's generated models, G:/Models: Models -> Take a kit apart)
     if KS.models_dir():
         roots.append(KS.models_dir())
+    roots += [Path(x) for x in _picked() if Path(x).is_dir()]   # (folders the user chose in Windows' own dialog)
     return [r.resolve() for r in roots]
+
+
+def _picked_file() -> Path:
+    return Path(T.load_config()["work_dir"]) / "picked.json"
+
+
+def _picked() -> list:
+    """the files and folders the user chose in Windows' own dialog (/api/pick): the page may read those files and
+    write into those folders though they are outside export / work / input (a kit in Downloads, its parts beside it)"""
+    try:
+        return json.loads(_picked_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _remember_pick(path: str):
+    got = [x for x in _picked() if x != path] + [path]
+    _picked_file().parent.mkdir(parents=True, exist_ok=True)
+    _picked_file().write_text(json.dumps(got[-200:], ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def _allowed(path: str) -> Path:
@@ -76,9 +96,52 @@ def _allowed(path: str) -> Path:
         p = Path(path).resolve()
     except (OSError, ValueError):
         raise HTTPException(400, "bad path")
-    if not any(p == r or r in p.parents for r in _roots()):
+    if not any(p == r or r in p.parents for r in _roots()) and str(p) not in {str(Path(x).resolve()) for x in _picked()}:
         raise HTTPException(403, "outside export / work / input")
     return p
+
+
+# Windows' own «Open» / «Choose a folder» dialog, on this machine (the server and the app window are on the same one):
+# a file the browser uploads loses its folder, so a kit's parts could not go beside it. A small Python of its own
+# (tkinter), so the server's loop is not held; the dialog stays on top of the app window.
+PICK_SCRIPT = r"""
+import sys, tkinter as tk
+from tkinter import filedialog as fd
+kind, initial, title = sys.argv[1], sys.argv[2], sys.argv[3]
+r = tk.Tk(); r.withdraw(); r.attributes("-topmost", True); r.update()
+if kind == "dir":
+    p = fd.askdirectory(parent=r, title=title, initialdir=initial or None, mustexist=True)
+else:
+    p = fd.askopenfilename(parent=r, title=title, initialdir=initial or None, filetypes=[("GLB", "*.glb"), ("*", "*.*")])
+print(p or "")
+"""
+
+
+def _native_pick(kind: str, initial: str, title: str) -> str | None:
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    r = subprocess.run([sys.executable, "-c", PICK_SCRIPT, kind, initial or "", title or ""], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=1800, env=env)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or "")[-300:] or f"exit {r.returncode}")
+    p = r.stdout.strip().splitlines()[-1].strip() if r.stdout.strip() else ""
+    return str(Path(p)) if p else None
+
+
+@app.post("/api/pick")
+async def pick(req: Request):
+    """{kind: glb | dir, initial, title} -> {path} (None: cancelled)"""
+    p = await req.json()
+    kind = "dir" if p.get("kind") == "dir" else "glb"
+    initial = str(p.get("initial") or "")
+    if initial and not Path(initial).is_dir():
+        initial = str(Path(initial).parent) if Path(initial).parent.is_dir() else ""
+    try:
+        path = await asyncio.to_thread(_native_pick, kind, initial, str(p.get("title") or ""))
+    except Exception as e:  # noqa: BLE001  (no tkinter, no desktop: the page falls back to an upload)
+        raise HTTPException(500, f"no dialog: {e}")
+    if path:
+        _remember_pick(path)
+    return {"path": Path(path).as_posix() if path else None}
 
 
 # ------------------------------------------------------------------ GPU
@@ -1256,6 +1319,22 @@ async def kit_split(req: Request):
     t = tasks.submit(Task("kit", _t("web.kit_task") + " · " + src.stem, KS.split_task(str(src), int(p.get("min_verts") or 40), p.get("joins") or []),
                           meta={"job": "kit", "src": src.as_posix()}))
     return {"ok": True, "task": t.summary()}
+
+
+@app.post("/api/kit/out")
+async def kit_out(req: Request):
+    """{src, out}: where this kit's parts go - a folder the user chose in Windows' dialog, or null: beside the kit"""
+    import kit_split as KS
+    p = await req.json()
+    src = _allowed(p.get("src") or "")
+    out = p.get("out")
+    if out:
+        o = Path(out).resolve()
+        if str(o) not in {str(Path(x).resolve()) for x in _picked()} and not any(o == r or r in o.parents for r in _roots()):
+            raise HTTPException(403, "a folder not chosen in the dialog")
+        out = str(o)
+    KS.set_out(src, out or None)
+    return KS.state(str(src))
 
 
 @app.post("/api/kit/save")
