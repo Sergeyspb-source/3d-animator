@@ -48,6 +48,10 @@ from i18n import t as _t
 job = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text(encoding="utf-8"))
 report = {}
 KEEP = bool(job.get("keep_weights"))
+# «Заменить стопу» (a boot, a shoe): not fitted, not pushed - the piece exactly as placed in the editor; the body's
+# skin moving mostly with the bones below the limb's own (the foot, the toes) goes into the mask whole, so the game
+# shows the boot in the foot's place (a goblin's big toes stood out of a boot's flat toe)
+REPLACE = bool(job.get("replace"))
 
 
 def fail(msg):
@@ -195,6 +199,25 @@ for df in job.get("deforms", []):
             v.co += d * (1 - x * x * (3 - 2 * x))
 report["deforms"] = len(job.get("deforms", []))
 
+# a boot bent at the ankle onto the shin (the editor's bootBend: it stands upright, its sole flat on the floor, the
+# shaft along the shin that leans at rest): above the ankle turned by the shin's lean, coming in over the shaft's
+# lowest third. Piece space, glTF; after the points, as the editor
+bend = job.get("bend")
+if bend:
+    A, up, u = CONV @ Vector(bend["a"]), (CONV.to_3x3() @ Vector(bend["up"])).normalized(), (CONV.to_3x3() @ Vector(bend["u"])).normalized()
+    ang = up.angle(u, 0.0)
+    if ang > 1e-3:
+        ax = up.cross(u).normalized()
+        top = max(((v.co - A).dot(up) for v in src.data.vertices), default=0.0)
+        k = max(1e-6, top / 3)
+        for v in src.data.vertices:
+            d = v.co - A
+            h = d.dot(up)
+            if h > 0:
+                t = min(1.0, h / k)
+                v.co = A + Matrix.Rotation(ang * t * t * (3 - 2 * t), 3, ax) @ d
+    report["bend_deg"] = round(math.degrees(ang), 1)
+
 # the body at rest, for the fit and the weights
 verts, tris, owner = [], [], []
 for o in body:
@@ -247,6 +270,11 @@ rigidity = min(1.0, max(0.0, float(job.get("rigidity", 0.0))))
 
 # ---------------------------------------------------------------- fitting the limb's shape
 NT, NA = 16, 24   # cells along the limb and around it
+FOOT_T = .08   # a boot: below this share of the shin up from the ankle it is the foot part (not fitted, not pushed)
+# a boot's shaft widened by this much at most, and not pushed out vertex by vertex: an oval shin in a round shaft had
+# the shaft's top widened by half and the push swelled it further - «blown up». A closed boot keeps its look; the
+# shin it still cuts is hidden by the body mask (body_mask: skin just through a piece goes)
+BOOT_WIDEN = 1.2
 
 
 class Limb:
@@ -457,21 +485,30 @@ def fit_limb(me, limb, tight=(), foreign=(), tube=True):
                 fw = (skin[i][j] + offset) / wall[i][j] if wall[i][j] and wall[i][j] >= .75 * skin[i][j] else f
                 want[i][j] = f if f > 1 else 1 + c * (min(1.0, fw) - 1)   # loose cells drawn in by «conform»
     # a row with no skin around it (above the top of a head under a helmet's dome, past the end of a limb) stays as
-    # it is: filled from its neighbours it would take their widening and blow the dome up into a brim
+    # it is: filled from its neighbours it would take their widening and blow the dome up into a brim. A boot's foot
+    # (below the ankle - tube False: the limb is the shin, a = the ankle) is no tube round the shin's axis: its rays
+    # meet the instep and the heel, and widening those rows blew hero_armor_10 up by a third (0.113 -> 0.15 wide,
+    # 0.20 -> 0.27 long); it keeps the shape the editor gave it - the foot inside is hidden by the body mask
+    foot_rows = set()
+    if not tube:
+        foot_rows = {i for i in range(NT) if t0 + (i + .5) / NT * (t1 - t0) < FOOT_T}
     for i in range(NT):
-        if all(x is None for x in skin[i]):
+        if all(x is None for x in skin[i]) or i in foot_rows:
             need[i] = [1.0] * NA
             want[i] = [1.0] * NA
     # the cells that must widen keep their need through the smoothing (max first); the rest follow «conform» only,
     # so a widening near the elbow does not spread over the whole piece (a loose cell's need is 0, not 1: with 1 the
     # max below kept every cell at least as wide as it was, and «conform» never drew anything in)
-    need = soften([[min(1.8, n) for n in row] for row in fill(need)])
-    want = soften([[min(1.8, max(.6, w)) for w in row] for row in fill(want)], keep_max=False)
+    cap = 1.8 if tube else BOOT_WIDEN
+    need = soften([[min(cap, n) for n in row] for row in fill(need)])
+    want = soften([[min(cap, max(.6, w)) for w in row] for row in fill(want)], keep_max=False)
     grid = [[max(w, n) for w, n in zip(rw, rn)] for rw, rn in zip(want, need)]
     scale_radially(me, limb, t0, t1, grid)
     # what is still too close (the skin varies inside a cell, or the limb is no tube there, as at the ankle under
-    # a shoe): pushed out along the skin's normal, not away from the axis
-    left = push_out(me, .6 * near[len(near) // 2] if near else .1 * limb.len, foreign=foreign, skip=junk)   # about the limb's radius
+    # a shoe): pushed out along the skin's normal, not away from the axis. Not a boot: each vertex under the skin went
+    # out as far as it needed (no cap), its foot swelled at the toe and its shaft in bumps; a closed boot keeps its
+    # look, the shin and the foot it still cuts are hidden by the body mask
+    left = push_out(me, .6 * near[len(near) // 2] if near else .1 * limb.len, foreign=foreign, skip=junk) if tube else 0   # about the limb's radius
     rep = {"close_to_skin": left, "axis_shift": round(shift / max(limb.len, 1e-9), 3), "over_cells": over, "inside_limb": len(junk)}
     # a piece underneath can stand off the limb farther than a cell may widen (a bulky greave under a boot that
     # hugs the shin): what is still under it moves out along the ray from the axis, spread like the skin push
@@ -710,7 +747,8 @@ for pl in job["placements"]:
     elif pl.get("limb"):
         limb = Limb((CONV @ Vector(pl["limb"]["a"]).to_4d()).to_3d(), (CONV @ Vector(pl["limb"]["b"]).to_4d()).to_3d())
         tight = [(CONV @ Vector(p).to_4d()).to_3d() for p in pl.get("tight") or []]   # glTF -> Blender
-        rep.update(fit_limb(me, limb, tight, ("Arm", "Hand") if tight else (), pl.get("follow") != "down"))
+        if not REPLACE:   # («Заменить стопу»: the piece as the editor placed it - the foot it covers is taken away below)
+            rep.update(fit_limb(me, limb, tight, ("Arm", "Hand") if tight else (), pl.get("follow") != "down"))
     elif pl.get("hang"):   # a ready thing on a belt: out over the belt and the clothes whole (hang_out), rigid (its weights)
         lo = Vector([min(v.co[i] for v in me.vertices) for i in range(3)])
         size = (Vector([max(v.co[i] for v in me.vertices) for i in range(3)]) - lo).length
@@ -755,6 +793,18 @@ if job.get("mask"):   # what of the body the pieces hide (the game takes it away
     keys = {tuple(x) for x in body_mask(body, pieces)}
     if job.get("mask_keep") and Path(job["mask_keep"]).exists():
         keys |= {tuple(x) for x in json.loads(Path(job["mask_keep"]).read_text(encoding="utf-8"))}
+    if REPLACE:   # the foot under the boot whole: the skin moving mostly with the bones below the limb's own
+        from body_mask import where
+        below = set()
+        for pl in job["placements"]:
+            b = arm.data.bones.get(pl.get("bone") or "")
+            if b is not None:
+                below |= {c.name for c in b.children_recursive}
+        if below:
+            got = where(body, below, lambda p: True)
+            keys |= {tuple(x) for x in got}
+            for o in pieces:
+                report.setdefault(o.name, {})["replaced"] = len(got)
     Path(job["mask"]).write_text(json.dumps([list(x) for x in sorted(keys)]), encoding="utf-8")
 
 # export the skeleton and the pieces only

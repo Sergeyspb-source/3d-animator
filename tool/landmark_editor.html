@@ -217,6 +217,7 @@
         <option value="skeleton">{{ed.the_whole_piece_by_its_own_skeleton}}</option>
         <option value="ready">{{ed.ready_piece}}</option>
         <option value="belt">{{ed.on_the_belt}}</option></select></label>
+      <label class="chk" id="wReplaceRow" hidden title="{{ed.replace_foot_hint}}"><input type="checkbox" id="wReplace"> {{ed.replace_foot}}</label>
       <label class="notready">{{ed.side_2}} <select id="wSide"><option value="L">{{ed.left_on_the_right_of_the_screen}}</option><option value="R">{{ed.right_on_the_left_of_the_screen}}</option></select></label>
       <label class="chk notready"><input type="checkbox" id="wMirror" checked> {{ed.mirror_onto_the_other_side}}</label>
       <label class="beltonly" title="{{ed.belt_worn_hint}}">{{ed.belt_worn}} <select id="wBelt"></select></label>
@@ -4853,7 +4854,9 @@ tcW.addEventListener('objectChange', () => {
     const h = wear.handles[wear.sel], loc = wearPoint.position.clone().applyMatrix4(wearCopyM().clone().invert());
     h.d.add(loc.sub(handleNow(h))); wearDeform(); wearDraw(); return;
   }
-  wear.off = wearHelper.position.clone().sub(wear.mid); wearDraw();
+  wear.off = wearHelper.position.clone().sub(wear.mid);
+  if (wear.pca && wear.pca.boot) wearDeform();   // (a boot's bend at the ankle follows its place)
+  wearDraw();
 });
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
 
@@ -4876,7 +4879,7 @@ function eigen3(c) {   // symmetric 3x3 (row-major array) -> [[value, vector] x3
 function wearShapeUpright(parts, boot) {   // the piece's own vertical as its axis (glTF +Y), for a cuirass, a helmet, a boot
   const box = new THREE.Box3(); for (const p of parts) { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); }
   const mid = box.getCenter(new V3()), rs = [];
-  let toe = null;
+  let toe = null, soleLen = 0;
   if (boot) {   // the shaft's middle (the top third) is the axis; the toe: the sole's long axis, at its end farther from the shaft
     const h = box.max.y - box.min.y, top = new V3(), bot = new V3(), sole = []; let nt = 0;
     for (const p of parts) { const a = p.geo.attributes.position; for (let i = 0; i < a.count; i++) {
@@ -4899,11 +4902,16 @@ function wearShapeUpright(parts, boot) {   // the piece's own vertical as its ax
         toe = hi >= -lo ? ax : ax.negate();
       }
       toe = toe.lengthSq() > 1e-12 ? toe.normalize() : null;
+      if (toe) {   // the sole's length heel to toe (the boot's size against the character's foot: wearAuto)
+        let lo = Infinity, hi = -Infinity;
+        for (let i = 0; i < sole.length; i += 2) { const t = sole[i] * toe.x + sole[i + 1] * toe.z; lo = Math.min(lo, t); hi = Math.max(hi, t); }
+        soleLen = hi - lo;
+      }
     }
   }
   for (const p of parts) { const a = p.geo.attributes.position, st = Math.max(1, Math.floor(a.count / 4000)); for (let i = 0; i < a.count; i += st) rs.push(Math.hypot(a.getX(i) - mid.x, a.getZ(i) - mid.z)); }
   rs.sort((x, y) => x - y);
-  return { mid, axis: new V3(0, 1, 0), L: box.max.y - box.min.y, rin: rs[Math.floor(rs.length * .15)], upright: true, toe, boot: !!boot };
+  return { mid, axis: new V3(0, 1, 0), L: box.max.y - box.min.y, rin: rs[Math.floor(rs.length * .15)], upright: true, toe, boot: !!boot, soleLen };
 }
 // a pauldron: a dome over the shoulder. It keeps the orientation it was made in (an extraction from a dressed body,
 // a generated piece «as worn», seen from the front: up is up). The sphere of its upper part (least squares; below it
@@ -5228,8 +5236,11 @@ function wearFitCopy(c) {   // fits one copy; its correction goes into wear.fit[
 }
 function wearNodeStats(c) {   // the nodes of a placed copy: positions, colours and counts for the panel
   const L = c.L, G = wearGapDist(L), pos = [], col = [], nodes = wearNodes(c.M, L, c.geos); let under = 0, air = 0, n = 0, sumAir = 0;
+  const boot = $('wPart').value === 'boot';   // (a boot's foot part is not fitted: Blender's FOOT_T - its nodes say nothing)
   for (const nd of nodes) {
-    const p = nodeAt(nd, c.M, c.geos), sd = skinSigned(L, p); if (!sd) continue;
+    const p = nodeAt(nd, c.M, c.geos);
+    if (boot && limbCyl(L, p.x, p.y, p.z)[0] < BOOT_FOOT_T) continue;
+    const sd = skinSigned(L, p); if (!sd) continue;
     n++; pos.push(p.x, p.y, p.z);
     const a = (sd.d - G) / L.r; sumAir += Math.max(0, sd.d) / L.r;
     if (sd.d < 0) { under++; col.push(.9, .28, .3); } else if (a > .2) { air++; col.push(.25, .5, .95); } else col.push(.25, .8, .4);
@@ -5828,19 +5839,26 @@ function wearAuto() {
     if (part === 'boot') {   // the sole at the heel (or a little under the ankle when the markup has no heel)
       // the sole on the ground under this foot: the lowest point of the character's skin
       const ground = new THREE.Box3().setFromObject(model).min.y, foot = L.A.clone(); foot.y = ground;
-      const ts = foot.sub(L.A).dot(L.u) / L.len;
+      const ts = foot.sub(L.A).dot(bootUp(L)) / L.len;   // (the boot upright over the ankle: wearPlacement)
       $('wPos').value = ts + half;
     } else $('wPos').value = part === 'head' ? Math.max(.3, 1.04 - half) : WEAR_MID[part].pos;
   };
   fixPos();
+  if (part === 'boot') wearDeform();   // (its shaft bent onto the shin before it is measured round the shin's axis)
   // then by the skin where the piece really sits (a limb is thicker near the body); a boot only by its shaft on the
   // shin (its foot part has no limb axis to be measured on, and its height would feed back into its size)
-  for (let it = 0; it < 3; it++) {
-    const k = wearClearance(wearMatrices()[0], part === 'boot' ? .15 : -Infinity); if (!k || Math.abs(k - 1) < .01) break;
+  for (let it = 0; it < 4; it++) {
+    const k = wearClearance(wearMatrices()[0], part === 'boot' ? .15 : -Infinity, part === 'boot' ? .65 : .5); if (!k || Math.abs(k - 1) < .01) break;
     size(wear.s * k); fixPos();
+    if (part === 'boot') wearDeform();
   }
-  // then by the whole inner wall against the skin; not a boot: its foot part would lift it off the ground
-  if (part !== 'boot') wearFitAll();
+  if (part === 'boot' && P.soleLen > 0) {   // and its sole not shorter than the foot (a little longer: a boot's toe room)
+    const sf = 1.06 * footSpan(L) / P.soleLen;
+    if (sf > wear.s) { size(sf); fixPos(); wearDeform(); }
+  }
+  // then by the whole inner wall against the skin; not a boot: its foot part would lift it off the ground (a boot:
+  // bent at the ankle onto the shin now that it is placed - bootBend)
+  if (part !== 'boot') wearFitAll(); else wearDeform();
   // a piece much longer than this segment (a boot, a whole arm) cannot sit on one bone: it would be blown up
   wear.tooLong = P.L * wear.s > 1.6 * L.len;
   return true;
@@ -5848,7 +5866,12 @@ function wearAuto() {
 // how much wider the piece should be for its inner wall to sit on the skin + gap where it typically is: the inner
 // wall is the nearest vertex to the axis in each cell (along x around); the median cell decides. Blender widens the
 // cells still under the skin and draws in the loose ones, so the auto-size aims at the typical cell, not the worst
-function wearClearance({ M, L }, minT = -Infinity) {   // minT: only the part above this place on the limb (a boot's shaft)
+// q: the share of the cells that should clear the skin. The middle one for a tube (Blender widens the rest, cell by
+// cell); a boot's shaft by .65: with the middle one half its shaft was under the goblin's shin and Blender widened
+// that half alone (the shaft's top half as wide again, the boot «blown up»); by .8 the whole boot grew by 28 % (its
+// foot 24 cm on a 19 cm one) and an oval shin still stood out of a round shaft. Blender widens a boot's shaft by a
+// fifth at most (blender_wear_fit.BOOT_WIDEN): what is left the body mask hides
+function wearClearance({ M, L }, minT = -Infinity, q = .5) {   // minT: only the part above this place on the limb (a boot's shaft)
   const e = M.elements, A = L.A, u = L.u, g = 1 + wv('wGap'), CT = 12, CA = 16, inner = new Float32Array(CT * CA).fill(Infinity), skin = new Float32Array(CT * CA);
   const pts = [];
   for (const p of wear.parts) {
@@ -5871,7 +5894,7 @@ function wearClearance({ M, L }, minT = -Infinity) {   // minT: only the part ab
   const ratios = []; for (let k = 0; k < CT * CA; k++) if (skin[k] && inner[k] < Infinity) ratios.push(skin[k] * g / inner[k]);
   if (ratios.length < 20) return 0;
   ratios.sort((p, q) => p - q);
-  return Math.min(1.5, Math.max(.75, ratios[ratios.length >> 1]));
+  return Math.min(1.5, Math.max(.75, ratios[Math.min(ratios.length - 1, Math.floor(q * ratios.length))]));
 }
 function axisScale(a, sr, sa) {   // sr across the axis a, sa along it
   const k = sa - sr;
@@ -5894,17 +5917,20 @@ function wearPlacement(L) {   // armour space -> world, from the sliders (withou
   }
   const sr = wear.s * wv('wThick'), sa = wear.s * wv('wThick') * wear.lenFit * wv('wLen');
   const S3 = axisScale(a, sr, sa);
-  let q = new Q().setFromUnitVectors(a, L.u);
+  // a boot stands upright on the floor, over the ankle (the shin leans 10-15 degrees at rest: a boot along it had its
+  // sole's edge off the floor); its shaft is bent onto the shin at the ankle afterwards (bootBend)
+  const U = P.boot ? bootUp(L) : L.u;
+  let q = new Q().setFromUnitVectors(a, U);
   if (P.toe && L.toe) {   // a boot: its toe turned about the shin onto the foot's direction
     const t = P.toe.clone().applyQuaternion(q), f = L.toe;
-    t.addScaledVector(L.u, -t.dot(L.u)); const fp = f.clone().addScaledVector(L.u, -f.dot(L.u));
+    t.addScaledVector(U, -t.dot(U)); const fp = f.clone().addScaledVector(U, -f.dot(U));
     if (t.lengthSq() > 1e-12 && fp.lengthSq() > 1e-12) {
       t.normalize(); fp.normalize();
-      q = new Q().setFromAxisAngle(L.u, Math.atan2(t.clone().cross(fp).dot(L.u), t.dot(fp))).multiply(q);
+      q = new Q().setFromAxisAngle(U, Math.atan2(t.clone().cross(fp).dot(U), t.dot(fp))).multiply(q);
     }
   }
-  q = new Q().setFromAxisAngle(L.u, THREE.MathUtils.degToRad(wv('wTwist'))).multiply(q);
-  const c = L.A.clone().addScaledVector(L.u, wv('wPos') * L.len);
+  q = new Q().setFromAxisAngle(U, THREE.MathUtils.degToRad(wv('wTwist'))).multiply(q);
+  const c = L.A.clone().addScaledVector(U, wv('wPos') * L.len);
   const M = new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).multiply(new THREE.Matrix4().makeRotationFromQuaternion(q))
     .multiply(S3).multiply(new THREE.Matrix4().makeTranslation(-P.mid.x, -P.mid.y, -P.mid.z));
   return { M, c };
@@ -5933,10 +5959,11 @@ function wearMatrices() {   // [{side, M, M0, L}]: every copy (M0 as placed, M w
     const od = sd === 'L' ? 'R' : 'L', Lo = limbOf(part, od);
     if (Lo) {
       const refl = new THREE.Matrix4().set(-1, 0, 0, 2 * cx, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
-      const cm = c.clone().applyMatrix4(refl), um = new V3(-L.u.x, L.u.y, L.u.z);
-      const co = Lo.A.clone().addScaledVector(Lo.u, wv('wPos') * Lo.len);
+      const boot = !!(wear.pca && wear.pca.boot), Uo = boot ? bootUp(Lo) : Lo.u;   // (a boot: upright over each ankle)
+      const cm = c.clone().applyMatrix4(refl), um = boot ? bootUp(L) : new V3(-L.u.x, L.u.y, L.u.z);
+      const co = Lo.A.clone().addScaledVector(Uo, wv('wPos') * Lo.len);
       const align = new THREE.Matrix4().makeTranslation(co.x, co.y, co.z)
-        .multiply(new THREE.Matrix4().makeRotationFromQuaternion(new Q().setFromUnitVectors(um, Lo.u)))
+        .multiply(new THREE.Matrix4().makeRotationFromQuaternion(new Q().setFromUnitVectors(um, Uo)))
         .multiply(new THREE.Matrix4().makeTranslation(-cm.x, -cm.y, -cm.z));
       out.push({ side: od, M0: align.multiply(refl).multiply(M1.clone()), L: Lo });
     }
@@ -5991,6 +6018,70 @@ function wearDraw() {
 }
 // surface points: each pulls the piece around it (smooth falloff over its radius), all in the piece's own space,
 // so the mirrored copy and blender_wear_fit.py get the same shape
+// a boot's up: the world's (its sole flat on the floor), the shin's way round
+const bootUp = (L) => new V3(0, L.u.y < 0 ? -1 : 1, 0);
+const BOOT_FOOT_T = .08;   // (below this share of the shin up from the ankle: a boot's foot part - blender_wear_fit.FOOT_T)
+// «Заменить стопу» (a boot, a shoe): the piece goes on exactly as placed here - not fitted, not pushed - and the foot
+// under it (the body's skin moving mostly with the foot's and the toes' bones) is taken away whole while it is on:
+// a big foot (the goblin's toes) stood out of a boot's flat toe; the game shows the boot in its place
+const replaceOn = () => !!(wear && $('wReplace').checked && ['boot', 'foot'].includes($('wPart').value));
+const replaceUi = () => { $('wReplaceRow').hidden = !['boot', 'foot'].includes($('wPart').value); };
+// the character's foot under this ankle, heel to toe along the toes' way (its skin below the ankle, on this side of
+// the body): a boot sized by its shaft alone came out shorter than the goblin's long foot, the toes stood out of it
+function footSpan(L) {
+  if (L.footSpan !== undefined) return L.footSpan;
+  if (!L.toe) return (L.footSpan = 0);
+  const d = new V3(L.toe.x, 0, L.toe.z); if (d.lengthSq() < 1e-12) return (L.footSpan = 0);
+  d.normalize();
+  const R = 1.8 * L.toe.length(), side = Math.sign(L.A.x - cx), v = new V3();
+  let lo = Infinity, hi = -Infinity;
+  for (const m of meshes) {
+    const pos = m.geometry.attributes.position, st = Math.max(1, Math.floor(pos.count / 80000));
+    for (let i = 0; i < pos.count; i += st) {
+      m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld);
+      if (v.y > L.A.y || Math.sign(v.x - cx) !== side) continue;
+      const dx = v.x - L.A.x, dz = v.z - L.A.z; if (dx * dx + dz * dz > R * R) continue;
+      const t = dx * d.x + dz * d.z; lo = Math.min(lo, t); hi = Math.max(hi, t);
+    }
+  }
+  return (L.footSpan = hi > lo ? hi - lo : 0);
+}
+// a boot upright over the ankle, bent there onto the shin: everything above the ankle turned about it by the shin's
+// lean, coming in over the shaft's lowest third - the sole stays flat on the floor, the shaft lies along the shin
+// (Blender fits the shaft round the shin's axis: a shaft standing off it was widened). In the piece's own space,
+// from the first copy (the mirrored one gets it mirrored: the legs are alike); after the points and the openings
+// (its parameters in the piece's own space - the ankle, the piece's up, the shin's way -, for blender_wear_fit too:
+// it gets the piece as it came and lays the points, the openings and this bend on it itself)
+function bootBendParams() {
+  if (!wear || !wear.pca || !wear.pca.boot || $('wPart').value !== 'boot') return null;
+  if (!(wear.s > 0) || !wear.mid || !wear.q0) return null;   // (not placed yet: wearAuto bends it once it is)
+  const m = wearMatrices()[0]; if (!m || !m.L) return null;
+  const inv = m.M.clone().invert(), R = new THREE.Matrix3().setFromMatrix4(inv), L = m.L;
+  if (!inv.elements.every(Number.isFinite)) return null;
+  const A = L.A.clone().applyMatrix4(inv), up = bootUp(L).applyMatrix3(R).normalize(), u = L.u.clone().applyMatrix3(R).normalize();
+  if (u.dot(up) < 0) u.negate();
+  return Math.acos(Math.min(1, up.dot(u))) < 1e-3 ? null : { a: A, up, u };
+}
+function bootBend() {
+  const b = bootBendParams(); if (!b) return false;
+  const { a: A, up, u } = b, ang = Math.acos(Math.min(1, up.dot(u)));
+  const ax = up.clone().cross(u).normalize();
+  let top = 0;
+  for (const p of wear.parts) { const a = p.geo.attributes.position.array; for (let i = 0; i < a.length; i += 3) top = Math.max(top, (a[i] - A.x) * up.x + (a[i + 1] - A.y) * up.y + (a[i + 2] - A.z) * up.z); }
+  const k = Math.max(1e-6, top / 3), q = new Q(), v = new V3();
+  for (const p of wear.parts) {
+    const a = p.geo.attributes.position.array;
+    for (let i = 0; i < a.length; i += 3) {
+      v.set(a[i] - A.x, a[i + 1] - A.y, a[i + 2] - A.z);
+      const h = v.dot(up); if (h <= 0) continue;
+      const t = Math.min(1, h / k);
+      v.applyQuaternion(q.setFromAxisAngle(ax, ang * t * t * (3 - 2 * t)));
+      a[i] = v.x + A.x; a[i + 1] = v.y + A.y; a[i + 2] = v.z + A.z;
+    }
+    p.geo.attributes.position.needsUpdate = true; p.geo.computeVertexNormals(); p.geo.computeBoundingSphere();
+  }
+  return true;
+}
 function wearDeform() {
   wear.ver = (wear.ver || 0) + 1;   // (the fit preview's cache: the shape changed)
   for (const p of wear.parts) {
@@ -6009,6 +6100,7 @@ function wearDeform() {
     }
     a.needsUpdate = true; p.geo.computeVertexNormals(); p.geo.computeBoundingSphere();
   }
+  bootBend();
 }
 const wearCopyM = () => { const all = wearMatrices(); return (all[wear.selCopy || 0] || all[0]).M; };   // the copy being edited
 // a surface point where the reshaped surface has it NOW: its nearest vertex of the piece as it came (cached), moved as
@@ -6280,7 +6372,7 @@ function wearState() {
                handles: wear.handles.map((h) => ({ p: h.p.toArray(), d: h.d.toArray(), r: h.r })),
                rings: (wear.rings || []).map((g) => ({ pts: g.pts.map((p) => p.toArray()), s: g.s, b: g.b, sym: g.sym })),
                under: wear.under ? [...wear.under] : null, anchor: wear.anchor ?? 4,
-               belt: $('wBelt').value, beltSide: $('wBeltSide').value };
+               belt: $('wBelt').value, beltSide: $('wBeltSide').value, replace: $('wReplace').checked };
   for (const id of WEAR_SLIDERS) st[id] = wv(id);
   return st;
 }
@@ -6288,6 +6380,7 @@ function wearRestore(st) {
   $('wPart').value = st.part; $('wSide').value = st.side; $('wMirror').checked = st.mirror !== false;
   wear.under = st.under ? new Set(st.under) : null;
   wear.anchor = st.anchor ?? 4;
+  $('wReplace').checked = !!st.replace; replaceUi();
   if (st.part === 'belt') {   // its belt and numbers before it is placed by them
     beltPicked = st.belt != null; beltList(); if (st.belt != null) $('wBelt').value = st.belt; if (st.beltSide) $('wBeltSide').value = st.beltSide;
     for (const id of BELT_NUMS) if (st[id] != null) $(id).value = st[id];
@@ -6389,6 +6482,8 @@ async function wearLoad(buf, name, state, keepPart = false, ready = false) {
   $('wearPanel').classList.toggle('skel', isSkelMode());
   $('wearPanel').classList.toggle('ready', isReady());
   $('wearPanel').classList.toggle('belt', isBelt());
+  if (!state) $('wReplace').checked = false;
+  replaceUi();
   if (state ? wearRestore(state) : wearAuto()) {
     wearDraw();
     $('wStatus').textContent = state ? '{{js:ed.saved_fitting_opened}}' : '{{js:ed.the_piece_is_in_place_adjust_it_with}}';
@@ -6632,6 +6727,8 @@ async function wearRequest() {   // the piece, where it sits and how to fit it: 
            deforms: wear.handles.filter((h) => h.d.lengthSq() > 0).map((h) => ({ p: h.p.toArray(), d: h.d.toArray(), r: h.r })),
            rings: ringList().map((g) => ({ c: g.c.toArray(), n: g.n.toArray(), r: g.r, s: g.s, b: g.b })),
            under: [...(wear.under || [])],
+           replace: replaceOn(),   // («Заменить стопу»: put on as placed, the foot under it taken away whole)
+           bend: (() => { const b = bootBendParams(); return b ? { a: b.a.toArray(), up: b.up.toArray(), u: b.u.toArray() } : null; })(),
            placements: wearMatrices().map((p) => ({ side: mid ? 'C' : p.side, matrix: Array.from(p.M.elements), bone: boneOf(p.side),
                                                     follow: $('wPart').value === 'boot' ? 'down' : 'up',
                                                     ...(wear.pca.cap ? { weights: capWeights(p.side), joint: p.L.A.toArray(), r: p.L.r }
@@ -6651,7 +6748,9 @@ async function wearShowFitted(path) {
   wearGroup.visible = false; tcW.detach(); $('wInfo').textContent = '';
   $('wStatus').textContent += '{{js:ed.check_it_in_a_pose_check_pose_or}}';
 }
-const wearEdited = () => { if (wear) { wear.fittedShown = false; wearGroup.visible = true; if (wear.fitted) wear.fitted.visible = false; wearDraw(); } };
+const wearEdited = () => { if (wear) { wear.fittedShown = false; wearGroup.visible = true; if (wear.fitted) wear.fitted.visible = false;
+  if (wear.pca && wear.pca.boot) wearDeform();   // (a boot's bend at the ankle follows its place)
+  wearDraw(); } };
 $('mWear').onclick = () => wearMode(!wearOn);
 $('wFile').onchange = async () => {
   const f = $('wFile').files[0]; if (!f) return;
@@ -6704,6 +6803,7 @@ $('wConform').addEventListener('input', () => {
 });
 $('wOthers').addEventListener('change', () => { wearOthers.visible = wearOn && $('wOthers').checked; });
 for (const id of ['wPart', 'wSide']) $(id).addEventListener('change', () => {
+  replaceUi();
   if (!wear || !wearAuto()) return;
   wearEdited();
   wearUnderList();   // (the ticks of «Поверх этих вещей» follow the new place while the user has not set them)

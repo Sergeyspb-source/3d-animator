@@ -627,6 +627,8 @@ def _wear(cfg, req, rigged: Path, item: str, put_on: bool) -> dict:
            "placements": req["placements"], "offset": float(req.get("offset", 0.0)), "deforms": req.get("deforms", []),
            "conform": float(req.get("conform", 0.5)), "rigidity": float(req.get("rigidity", 0.8)), "wall": req.get("wall"),
            "rings": req.get("rings", []), "under": _under(rigged, item, req.get("under") or []),
+           "replace": bool(req.get("replace")),   # («Заменить стопу»: as placed, the foot under it taken away whole)
+           "bend": req.get("bend"),   # (a boot bent at the ankle onto the shin: the editor's bootBend)
            "report": str(work / "report.json"), "mask": None if hang else str(work / "mask.json")}
     (work / "job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
     blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
