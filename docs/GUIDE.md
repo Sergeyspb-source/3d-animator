@@ -507,7 +507,7 @@ The repository itself can live anywhere whose path has Latin letters only; space
 
 ### 2. Sources and local patches
 
-The scripts clone the engines next to the repository (`sf3d-src`, `hunyuan3d-src`, `unirig-src`) at pinned commits and apply the local patches (folder `patches\`): Hunyuan3D-Paint loads its UNet from `.safetensors` (the 3.5 GB `.bin` is not needed); UniRig takes the community Windows support (pull request #70) and the low-memory skeleton configs for 8 GB cards.
+The scripts clone the engines next to the repository (`sf3d-src`, `hunyuan3d-src`, `unirig-src`) at pinned commits and apply the local patches (folder `patches\`): Hunyuan3D-Paint loads its UNet from `.safetensors` (the 3.5 GB `.bin` is not needed; `hunyuan3d-texgen-weights.ps1` puts the same change into the paint model's own `unet\modules.py`, which the pipeline loads from the weights' folder); UniRig takes the community Windows support (pull request #70) and the low-memory skeleton configs for 8 GB cards.
 
 ### 3. SF3D environment (`sf3d`): the interface, SF3D, materials, glue code
 
