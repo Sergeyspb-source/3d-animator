@@ -30,6 +30,7 @@
   .wearpanel.ready .limbonly:not(.manual), .wearpanel.ready .notready { display:none; }
   /* an opening's and a point's sliders only while one is chosen (else they change nothing) */
   .wearpanel.noring .needring, .wearpanel.nopoint .needpoint, .wearpanel.nopts .needpts { display:none !important; }
+  .wearpanel:not(.glove) .gloveonly { display:none !important; }
   .wearpanel:not(.ready) .readyonly { display:none !important; }
   .wearpanel:not(.belt) .beltonly { display:none !important; }
   .wearpanel .beltonly input[type=number] { width:4.5em; }
@@ -234,6 +235,8 @@
         <label title="{{ed.item_size_hint}}">{{ed.item_size}} <input type="number" id="wSize" min="3" max="90" step="1" value="28"></label>
         <label>{{ed.item_turn}} <input type="number" id="wYaw" min="-180" max="180" step="5" value="0"></label>
         <label title="{{ed.item_tilt_hint}}">{{ed.item_tilt}} <input type="number" id="wTilt" min="-80" max="80" step="5" value="0"></label></div>
+      <label class="limbonly gloveonly" title="{{ed.glove_bend_hint}}">{{ed.glove_bend}} <input type="range" id="wGloveK" min="0" max="1" step="0.02" value="0"></label>
+      <label class="limbonly gloveonly" title="{{ed.glove_bend_hint}}">{{ed.glove_thumb}} <input type="range" id="wGloveT" min="0" max="1" step="0.02" value="0"></label>
       <label class="limbonly">{{ed.position_along}} <input type="range" id="wPos" min="-0.3" max="1.2" step="0.01"></label>
       <label class="limbonly">{{ed.length}} <input type="range" id="wLen" min="0.5" max="2" step="0.01" value="1"></label>
       <label class="limbonly" title="{{ed.scale_across_the_arm_the_whole_piece}}">{{ed.girth}} <input type="range" id="wThick" min="0.6" max="1.6" step="0.01" value="1"></label>
@@ -4851,7 +4854,7 @@ const CAP = { pauldron: { bones: ['shoulder', 'arm'], out: [0, 1, 0] }, elbow: {
 const isCap = (part) => !!CAP[part];
 const WEAR_BONE = { boot: 'leg' };   // the bone a piece follows when it is not its segment's first joint
 const BELT_NUMS = ['wAround', 'wDrop', 'wSize', 'wYaw', 'wTilt'];
-const WEAR_SLIDERS = ['wPos', 'wLen', 'wThick', 'wWall', 'wTwist', 'wGap', 'wConform', 'wRigid', ...BELT_NUMS];
+const WEAR_SLIDERS = ['wPos', 'wLen', 'wThick', 'wWall', 'wTwist', 'wGap', 'wConform', 'wRigid', 'wGloveK', 'wGloveT', ...BELT_NUMS];
 let wear = null, wearOn = false;
 const wearFits = [...(DATA.fits || [])];   // the saved fittings of this character: {item, fit, src, glb}
 const wearGroup = new THREE.Group(); scene.add(wearGroup);
@@ -5900,6 +5903,8 @@ async function wearExport() {   // the copies as shown, as one GLB (plain meshes
 }
 const wv = (id) => +$(id).value;
 function wearAuto() {
+  $('wearPanel').classList.toggle('glove', $('wPart').value === 'hand');
+  $('wGloveK').value = 0; $('wGloveT').value = 0; gloveCurl();
   $('wearPanel').classList.toggle('skel', isSkelMode());
   $('wearPanel').classList.toggle('ready', isReady());
   $('wearPanel').classList.toggle('belt', isBelt());
@@ -6541,6 +6546,7 @@ function wearRestore(st) {
   wear.handles = (st.handles || []).map((h) => ({ p: new V3().fromArray(h.p), d: new V3().fromArray(h.d), r: h.r }));
   wear.rings = (st.rings || []).map((g) => ({ pts: g.pts.map((p) => new V3().fromArray(p)), s: g.s, b: g.b, sym: g.sym }));
   wear.ringSel = wear.rings.length - 1; ringUi();
+  gloveCurl();   // (a glove's fingers bent as saved)
   wearDeform(); wearFitMissing(); return true;
 }
 // the body part a piece without its own skeleton is meant for, from its file name (generated pieces are named after
@@ -6941,6 +6947,15 @@ async function wearRequest() {   // the piece, where it sits and how to fit it: 
   }
   const L = limbOf($('wPart').value, $('wSide').value), mid = WEAR_MID[$('wPart').value];
   const part = WEAR_BONE[$('wPart').value] || WEAR_PARTS[$('wPart').value][0], boneOf = (sd) => (mid ? PBNAME[mid.bone] : PBNAME[part + '_' + sd]) || null;
+  const un = $('wPart').value === 'hand' ? gloveUnbend() : null;
+  if (un) {   // (the glove unbent with the fingers: its shape as sent, the original kept for «Открыть»)
+    const r = await wearRequestLimb(L, mid, boneOf);
+    return Object.assign(r, { glb: await gloveExport(un), src_glb: wear.b64, deforms: [], rings: [],
+      wall: { k: 1, mid: wear.pca.mid.toArray(), axis: wear.pca.axis.toArray() } });
+  }
+  return wearRequestLimb(L, mid, boneOf);
+}
+function wearRequestLimb(L, mid, boneOf) {
   return { item: wear.item, glb: wear.b64, offset: wv('wGap') * .5 * L.r, conform: wv('wConform'), rigidity: wv('wRigid'),
            wall: { k: wv('wWall'), mid: wear.pca.mid.toArray(), axis: wear.pca.axis.toArray() },
            deforms: deformList(),
@@ -6977,6 +6992,80 @@ $('wFile').onchange = async () => {
   try { await wearLoad(await f.arrayBuffer(), f.name.replace(/\.glb$/i, '')); } catch (e) { $('wStatus').textContent = '{{js:ed.could_not_open}}' + e.message; }
 };
 // the export's armour (Models' category «Броня»): taken as a file picked by hand would be, without looking for it
+// ---- a glove on fingers bent as its own are (a generated or cut glove is half a fist; the T-posed hand is flat, and
+// its fingers stood beside the glove's - the user, 2026-12-08: «подгонять перчатку к пальцам»). «Сгиб пальцев» and
+// «Большой палец» bend the character's fingers towards its fist (S.fistPose when one is remembered, else the hinges by
+// fistAngle) until they lie in the glove's; on «Надеть» each vertex of the glove goes back with them to the flat hand -
+// by the skinning of the skin nearest to it, the four nearest blended - and that glove goes to Blender: on the flat
+// fingers it takes their weights, each finger its own, and closes with them into a fist. The rest of the body at rest
+// while it is bent: the glove is placed on the hand at rest.
+function gloveCurl() {
+  if (!poseOn || !poseRoot) return;
+  const k = wv('wGloveK'), kt = wv('wGloveT'), on = $('wPart').value === 'hand' && (k > 0 || kt > 0);
+  if (!on && !gloveCurl.bent) return;
+  for (const [b, q] of REST) b.quaternion.copy(q);
+  for (const [b, p] of RESTP) b.position.copy(p);
+  poseRoot.updateMatrixWorld(true);
+  gloveCurl.bent = on; if (!on) return;
+  for (const sd of SIDES) for (const f of FINGERS) {
+    const share = f === 'thumb' ? kt : k; if (!(share > 0)) continue;
+    for (let j = 1; j <= 3; j++) {
+      const id = `${f}${j}_${sd}`, b = PB[id]; if (!b || !REST.has(b)) continue;
+      const fp = S.fistPose && S.fistPose[id];
+      if (fp) b.quaternion.copy(REST.get(b).clone().multiply(new Q().slerp(new Q(fp[0], fp[1], fp[2], fp[3]), share)));
+      else setHinge(id, share * fistAngle(f, j, sd));
+    }
+  }
+  poseRoot.updateMatrixWorld(true);
+}
+function gloveUnbend() {   // -> the piece's positions (its own space) per part, unbent with the fingers; null: not bent
+  if (!gloveCurl.bent || !poseRoot) return null;
+  const c = wearMatrices()[0]; if (!c || !c.L) return null;
+  const sd = c.side, M = c.M, Mi = M.clone().invert(), hand = PB['hand_' + sd]; if (!hand) return null;
+  // the bones of this hand as segments (a joint to its tip), bent as now, and each one's way back to the flat hand.
+  // By the bones, not the nearest skin: the skin of fingers lying together is near more than one of them, and the
+  // fingers of a thick plated glove do not hug the character's one to one - by the skin they were mixed up and the
+  // glove came out crumpled
+  const ids = ['hand_' + sd, ...FINGERS.map((f) => `meta_${f}_${sd}`), ...FINGERS.flatMap((f) => [1, 2, 3].map((k) => `${f}${k}_${sd}`))]
+    .filter((id) => PB[id] && PINFO[id]);
+  const bent = ids.map((id) => ({ id, s: [PB[id].getWorldPosition(new V3()), tailWorld(id)], m: PB[id].matrixWorld.clone() }));
+  for (const [bb, q] of REST) bb.quaternion.copy(q);
+  for (const [bb, q] of RESTP) bb.position.copy(q);
+  poseRoot.updateMatrixWorld(true);
+  for (const B of bent) B.back = PB[B.id].matrixWorld.clone().multiply(B.m.clone().invert());   // bent world -> flat world
+  gloveCurl.bent = false; gloveCurl();   // (bent again as the sliders say)
+  if (bent.length < 4) return null;
+  const out = [], g = new V3(), q1 = new V3(), q2 = new V3(), ab = new V3(), ap = new V3();
+  const dist = (pt, [s0, s1]) => {
+    ab.subVectors(s1, s0); const t = Math.max(0, Math.min(1, ap.subVectors(pt, s0).dot(ab) / Math.max(ab.lengthSq(), 1e-12)));
+    return ap.copy(s0).addScaledVector(ab, t).distanceTo(pt);
+  };
+  for (const part of wear.parts) {
+    const arr = part.geo.attributes.position.array, o = new Float32Array(arr.length);
+    for (let i = 0; i < arr.length; i += 3) {
+      g.set(arr[i], arr[i + 1], arr[i + 2]).applyMatrix4(M);
+      let b1 = null, d1 = Infinity, b2 = null, d2 = Infinity;
+      for (const B of bent) { const d = dist(g, B.s); if (d < d1) { b2 = b1; d2 = d1; b1 = B; d1 = d; } else if (d < d2) { b2 = B; d2 = d; } }
+      // the nearest bone's way back, blended with the next one's near a joint (where the two are about as near)
+      const w1 = 1 / (d1 + 1e-4) ** 4, w2 = b2 ? 1 / (d2 + 1e-4) ** 4 : 0, g0 = g.clone();
+      q1.copy(g).applyMatrix4(b1.back); if (b2) q2.copy(g).applyMatrix4(b2.back);
+      g.copy(q1).multiplyScalar(w1); if (b2) g.addScaledVector(q2, w2); g.multiplyScalar(1 / (w1 + w2));
+      if (gloveUnbend.dbg && g.distanceTo(g0) > .04) gloveUnbend.dbg.push([b1.id, +d1.toFixed(4), +g.distanceTo(g0).toFixed(4)]);
+      g.applyMatrix4(Mi);
+      o[i] = g.x; o[i + 1] = g.y; o[i + 2] = g.z;
+    }
+    out.push(o);
+  }
+  return out;
+}
+async function gloveExport(pos) {   // the piece with these positions (its own space), as a GLB, base64
+  const sc = new THREE.Scene();
+  wear.parts.forEach((p, i) => { const g = p.geo.clone(); g.setAttribute('position', new THREE.BufferAttribute(pos[i], 3)); g.computeVertexNormals(); sc.add(new THREE.Mesh(g, p.mat)); });
+  const buf = await new GLTFExporter().parseAsync(sc, { binary: true });
+  let bin = ''; const u8 = new Uint8Array(buf);
+  for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
 // a list of models as pictures (the app's /api/thumb renders each once; where there is no such route - the old
 // interface - the picture is left out and the name stays); a click takes it
 // del: a bin in the tile's corner (on hover), asked first, then del(i) - the piece's files into the Recycle Bin
@@ -7052,6 +7141,7 @@ $('wConform').addEventListener('input', () => {
   _pvFrame = requestAnimationFrame(() => { _pvFrame = 0; if (wear) wearDraw(); });
 });
 $('wOthers').addEventListener('change', () => { wearOthers.visible = wearOn && $('wOthers').checked; });
+for (const id of ['wGloveK', 'wGloveT']) $(id).addEventListener('input', () => { gloveCurl(); if (wear) wearDraw(); });
 for (const id of ['wPart', 'wSide']) $(id).addEventListener('change', () => {
   replaceUi();
   if (wear && !wear.handles.length) $('wSymPts').checked = !!WEAR_MID[$('wPart').value];   // (no points yet: as for a new piece)
@@ -7148,7 +7238,7 @@ $('wHollow').onclick = async () => {
   await wearLoad(buf, wear.name, null, true);
   $('wStatus').textContent = js.log;
 };
-window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW, wearGroup, wearOthers, Box3: THREE.Box3, wearSelect, selHandle, handlesAll, wearNodeStats, wearFitAll, get cur() { return wear; }, camera, orbit });   // for the automated checks
+window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW, wearGroup, wearOthers, Box3: THREE.Box3, wearSelect, selHandle, handlesAll, wearNodeStats, wearFitAll, get cur() { return wear; }, camera, orbit, gloveUnbend, gloveCurl });   // for the automated checks
 $('wRingDel').onclick = () => { if (!wear || wear.ringSel < 0) return; wear.rings.splice(wear.ringSel, 1); wear.ringSel = wear.rings.length - 1; wear.ringMode = false; ringUi(); wearDeform(); wearEdited(); };
 for (const [id, key] of [['wRingS', 's'], ['wRingB', 'b']]) $(id).addEventListener('input', () => {
   const g = wear && wear.rings[wear.ringSel]; if (!g) return; g[key] = +$(id).value; wearDeform(); wearEdited(); });
