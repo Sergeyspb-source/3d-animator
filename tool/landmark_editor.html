@@ -1003,7 +1003,9 @@ function refreshHint() {
     h.hidden = false; h.textContent = `{{raw:ed.click_of_the_hand}}`;
   } else if (S.phase === 'place' && !poseOn) {
     const m = current ? MMAP[current] : null;
-    h.hidden = !m; if (m) h.textContent = (S.marks[m.id] ? '{{js:ed.move_4}}' : '{{js:ed.click}}') + m.label;
+    h.hidden = !m;
+    if (m) h.textContent = missAt && missAt.id === m.id ? '{{js:ed.lm_miss}}'.replace('{0}', m.label).replace('{1}', missAt.why)
+      : (S.marks[m.id] ? '{{js:ed.move_4}}' : '{{js:ed.click}}') + m.label;
   } else h.hidden = true;
 }
 function refreshFields() {
@@ -1045,8 +1047,9 @@ function refreshAll() {
   $('faceClear').hidden = !S.pos.jaw;
   $('fClear').hidden = !Object.keys(S.pos).some((k) => FINGER_RE.test(k));
   $('phBox').hidden = !phalMode; $('fPhal').classList.toggle('on', !!phalMode);
-  const w = (S.phase === 'edit' ? bendWarnings() : []).concat(markupMismatch ? [{ text: markupMismatch }] : []);
-  $('warn').innerHTML = w.length ? w.map((x) => '⚠ ' + x.text).join('<br>') : (S.phase === 'edit' ? '{{js:ed.joint_bends_are_normal}}' : '');
+  const w = markMisses().concat(S.phase === 'edit' ? bendWarnings() : []).concat(markupMismatch ? [{ text: markupMismatch }] : []);
+  $('warn').innerHTML = w.length ? w.map((x) => '⚠ ' + x.text + (x.miss ? ` <button data-replace="${x.id}" style="padding:1px 8px">` + '{{js:ed.lm_replace}}' + '</button>' : '')).join('<br>')
+    : (S.phase === 'edit' ? '{{js:ed.joint_bends_are_normal}}' : '');
   $('sym').checked = S.sym; $('faceSym').checked = S.face_sym !== false; $('faceSym').disabled = !S.sym; $('xray').classList.toggle('on', xray);
   $('yawTxt').textContent = S.yaw ? `{{raw:ed.model_turned_by}}` : '';
   $('rebuild').disabled = S.phase !== 'edit'; mainUndoUi();
@@ -1090,7 +1093,7 @@ undoKeys(undoRun);
 const snap = () => JSON.stringify(S);
 function pushUndo() { undoStack.push(snap()); if (undoStack.length > UNDO_MAX) undoStack.shift(); redoStack.length = 0; }
 function stepBack(from, to) {   // undo: from the undo stack, the state now onto the redo one (redo: the other way)
-  if (!from.length) return; to.push(snap()); Object.assign(S, JSON.parse(from.pop()));
+  if (!from.length) return; to.push(snap()); Object.assign(S, JSON.parse(from.pop())); missAt = null;
   if (selected && S.phase !== 'edit') select(null); else if (selected) attach();
   if (ovalMode) {   // (the mouth oval's handle may be gone with the step: its gizmo with it)
     if (S.phase !== 'edit') ovalExit();
@@ -1163,10 +1166,55 @@ function fieldChange() {
 }
 for (const k of ['px', 'py', 'pz', 'rx', 'ry', 'rz']) $(k).addEventListener('change', fieldChange);
 
+// A click that cannot be the asked landmark is a miss: the next point's place (a click the editor took for the one
+// before, and every point after it one off - the limbs then cross the body), the other side of the body, a shoulder
+// under the groin, a knee above it. The point is not placed and the hint says why; the same spot clicked again places
+// it all the same (an odd character). The finished markup is checked the same way: a miss shows under the list with
+// «Переставить». Only clear misses: a bent arm, knock knees or a hunched back pass.
+let missAt = null;   // { id, x, y, why }: the refused click
+function markMiss(id, p, marks) {
+  const M = (k) => (marks[k] ? V(marks[k]) : null), chin = M('chin'), groin = M('groin');
+  if (id === 'groin') {
+    if (!chin) return '';
+    if (p.y > chin.y - .12 * H) return '{{js:ed.lm_miss_groin_high}}';
+    return Math.abs(p.x - chin.x) > .05 * H ? '{{js:ed.lm_miss_groin_off}}' : '';
+  }
+  const k = /^(arm|forearm|hand|leg|foot)_([LR])$/.exec(id || '');
+  if (!k || !chin || !groin) return '';
+  const s = k[2], out = (q) => (q.x - (chin.x + groin.x) / 2) * (s === 'L' ? 1 : -1);   // the character's left: +x
+  if (k[1] === 'leg' || k[1] === 'foot') {
+    if (out(p) < -.01 * H) return '{{js:ed.lm_miss_side}}';
+    if (k[1] === 'leg') return p.y > groin.y - .05 * H ? '{{js:ed.lm_miss_knee_high}}' : '';
+    const knee = M('leg_' + s);
+    return knee && p.y > knee.y - .03 * H ? '{{js:ed.lm_miss_ankle_high}}' : '';
+  }
+  if (out(p) < .03 * H) return '{{js:ed.lm_miss_side}}';
+  if (k[1] === 'arm') return p.y < groin.y + .05 * H ? '{{js:ed.lm_miss_arm_low}}' : '';
+  const arm = M('arm_' + s), fore = M('forearm_' + s), prev = k[1] === 'forearm' ? arm : fore;
+  if (prev && p.distanceTo(prev) < .03 * H) return '{{js:ed.lm_miss_near}}';
+  return k[1] === 'hand' && arm && fore && p.distanceTo(arm) < .8 * fore.distanceTo(arm) ? '{{js:ed.lm_miss_order}}' : '';
+}
+function markMisses() {   // the finished markup: its landmarks that look like a miss (limbs as the joints are now)
+  if (S.phase !== 'edit') return [];
+  const marks = { ...S.marks };
+  for (const m of MARKS) if (m.id !== 'chin' && m.id !== 'groin' && S.pos[m.id]) marks[m.id] = S.pos[m.id];
+  const out = [];
+  for (const m of activeMarks()) {
+    const why = marks[m.id] ? markMiss(m.id, V(marks[m.id]), marks) : '';
+    if (why) out.push({ id: m.id, miss: true, text: '{{js:ed.lm_miss_edit}}'.replace('{0}', m.label).replace('{1}', why) });
+  }
+  return out;
+}
 function placeAt(x, y) {
   if (!current) return;
+  const m = MMAP[current], p = new THREE.Vector3(x, y, depthAt(x, y, m.t, !!m.full));
+  const why = markMiss(current, p, S.marks);
+  if (why && !(missAt && missAt.id === current && Math.hypot(x - missAt.x, y - missAt.y) < .03 * H)) {
+    missAt = { id: current, x, y, why }; refreshAll(); return;
+  }
+  missAt = null;
   pushUndo();
-  const m = MMAP[current]; S.marks[current] = arr(new THREE.Vector3(x, y, depthAt(x, y, m.t, !!m.full)));
+  S.marks[current] = arr(p);
   if (S.sym && (current === 'chin' || current === 'groin') && S.marks.chin && S.marks.groin) cx = (S.marks.chin[0] + S.marks.groin[0]) / 2;
   current = nextMark()?.id || null;
   if (!current) finishPlacing(); else refreshAll();
@@ -2552,9 +2600,18 @@ $('rebuild').onclick = () => {
   for (const m of MARKS) if (m.id !== 'chin' && m.id !== 'groin' && S.pos[m.id]) S.marks[m.id] = S.pos[m.id];
   derive(); select(null); sync();
 };
+// «Переставить» by a landmark that looks like a miss: back to placing that one point (front view), the others stay;
+// its click finishes the markup again (as «Пересчитать производные»: the computed joints anew)
+$('warn').addEventListener('click', (e) => {
+  const id = e.target.dataset && e.target.dataset.replace; if (!id || !MMAP[id]) return;
+  pushUndo();
+  for (const m of MARKS) if (m.id !== 'chin' && m.id !== 'groin' && S.pos[m.id]) S.marks[m.id] = S.pos[m.id];
+  fingerMode = null; faceMode = null; ovalExit();
+  S.phase = 'place'; current = id; missAt = null; selected = null; tc.detach(); setView('front'); sync();
+});
 $('reset').onclick = () => {
   if (!confirm('{{js:ed.delete_the_whole_markup_and_start}}')) return;
-  pushUndo(); S.phase = 'place'; S.marks = {}; S.pos = {}; S.rot = {}; S.fmarks = {}; S.face = {}; fingerMode = null; faceMode = null; ovalExit(); select(null); current = nextMark().id; showGuide(true); setView('front'); sync();
+  pushUndo(); S.phase = 'place'; S.marks = {}; S.pos = {}; S.rot = {}; S.fmarks = {}; S.face = {}; fingerMode = null; faceMode = null; ovalExit(); missAt = null; select(null); current = nextMark().id; showGuide(true); setView('front'); sync();
 };
 const turn = (d) => {
   if (S.phase === 'edit' && !confirm('{{js:ed.turning_the_model_resets_the_markup}}')) return;
