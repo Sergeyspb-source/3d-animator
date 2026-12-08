@@ -105,10 +105,14 @@ def destr_task(p):
 
 
 def asset_model(asset: str) -> str | None:
-    """The model of «category/name»: the file its post-processing record writes (a draft too), else the export's."""
+    """The model of «category/name»: the file its post-processing record writes (a draft too), else - not released
+    yet: the record's final in export is not there - the record's own source (what «Analyse» groups, the thumbnail
+    shows; the 3D view stayed empty on work/hunyuan/item/leather_boot), else the export's."""
     _work, d = UI._mat_params(asset)
-    if d and d.get("final") and Path(d["final"]).exists():
-        return str(d["final"])
+    if d and d.get("final"):
+        m = UI._mat_model(d)
+        if m.exists() and m.suffix.lower() == ".glb":
+            return str(m)
     src = MI.resolve(asset)   # (an export id: its own file; «category/name» of a nested piece found too)
     return str(src) if src else UI.preview_pick(None, asset)
 
