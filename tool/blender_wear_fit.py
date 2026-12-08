@@ -191,13 +191,21 @@ for g in job.get("rings", []):
         v.co += rad * (-s * r * (1 - t * t * (3 - 2 * t)) / rho)
 report["rings"] = len(job.get("rings", []))
 
-# surface points pulled in the editor (piece space, glTF): the same smooth falloff as the editor's preview
+# surface points pulled in the editor (piece space, glTF): the same smooth falloff as the editor's preview. _edited: how
+# much each vertex was moved by hand (0..1, the falloff's weight) - the fit by the limb below does not draw those back
+# in by «conform» (a cuirass's strap pulled out was pulled back onto the body by «Надеть»: the user, 2026-12-08); it
+# still pushes them out of the skin
+_edited = [0.0] * len(src.data.vertices)
 for df in job.get("deforms", []):
     p, d, r = CONV @ Vector(df["p"]), CONV.to_3x3() @ Vector(df["d"]), float(df["r"])
-    for v, o in zip(src.data.vertices, _orig):
+    moved = d.length > 1e-9
+    for k, (v, o) in enumerate(zip(src.data.vertices, _orig)):
         x = (o - p).length / r
         if x < 1:
-            v.co += d * (1 - x * x * (3 - 2 * x))
+            w = 1 - x * x * (3 - 2 * x)
+            v.co += d * w
+            if moved and w > _edited[k]:
+                _edited[k] = w
 report["deforms"] = len(job.get("deforms", []))
 
 # a boot bent at the ankle onto the shin (the editor's bootBend: it stands upright, its sole flat on the floor, the
@@ -463,6 +471,12 @@ def fit_limb(me, limb, tight=(), foreign=(), tube=True):
         elif r > 1e-9:
             rs[i][j].append(r)
     inner = [[sorted(c)[len(c) // 10] if c else None for c in row] for row in rs]
+    edited = [[0.0] * NA for _ in range(NT)]   # the cells the editor's points moved: kept as shaped, not drawn in
+    for v in me.vertices:
+        e = _edited[v.index] if v.index < len(_edited) else 0.0
+        if e > 0:
+            i, j, _r = cell(limb, t0, t1, v.co)
+            edited[i][j] = max(edited[i][j], e)
     # the pieces underneath: where one lies on the limb, its outer wall is the surface to clear
     over = 0
     if under_bvh is not None and near:
@@ -483,7 +497,7 @@ def fit_limb(me, limb, tight=(), foreign=(), tube=True):
         for j in range(NA):
             if inner[i][j] and skin[i][j]:
                 f = (skin[i][j] + offset) / inner[i][j]
-                c = conform + (1 - conform) * side[j]
+                c = (conform + (1 - conform) * side[j]) * (1 - edited[i][j])
                 need[i][j] = f if f > 1 else 0.0                        # never inside the skin (a loose cell needs nothing)
                 fw = (skin[i][j] + offset) / wall[i][j] if wall[i][j] and wall[i][j] >= .75 * skin[i][j] else f
                 want[i][j] = f if f > 1 else 1 + c * (min(1.0, fw) - 1)   # loose cells drawn in by «conform»
@@ -503,7 +517,11 @@ def fit_limb(me, limb, tight=(), foreign=(), tube=True):
     # so a widening near the elbow does not spread over the whole piece (a loose cell's need is 0, not 1: with 1 the
     # max below kept every cell at least as wide as it was, and «conform» never drew anything in)
     cap = 1.8 if tube else BOOT_WIDEN
-    need = soften([[min(cap, n) for n in row] for row in fill(need)])
+    own = [[min(cap, n) for n in row] for row in fill(need)]
+    need = soften([row[:] for row in own])
+    # a cell the points moved needs only its own widening (out of the skin), not its neighbours' spread over it: a
+    # cuirass's edge pulled in at the waist was pushed back out by the wider cells beside it
+    need = [[n + (o - n) * edited[i][j] for j, (n, o) in enumerate(zip(rn, ro))] for i, (rn, ro) in enumerate(zip(need, own))]
     want = soften([[min(cap, max(.6, w)) for w in row] for row in fill(want)], keep_max=False)
     grid = [[max(w, n) for w, n in zip(rw, rn)] for rw, rn in zip(want, need)]
     scale_radially(me, limb, t0, t1, grid)

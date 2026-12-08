@@ -250,6 +250,7 @@
         <button data-a="0">↖</button><button data-a="1">↑</button><button data-a="2">↗</button><button data-a="3">←</button><button data-a="4" class="on">•</button><button data-a="5">→</button><button data-a="6">↙</button><button data-a="7">↓</button><button data-a="8">↘</button></span></div>
       <div class="row limbonly manual"><button id="wMove" title="{{ed.arrows_on_the_piece_move_g}}">{{ed.move}}</button><button id="wRot" title="{{ed.rotate_about_the_middle_of_the_bone}}">{{ed.rotate}}</button><button id="wScale" title="{{ed.size_the_green_axis_is_the_length}}">{{ed.size}}</button></div>
       <div class="row limbonly manual"><button id="wPoints" title="{{ed.a_click_on_the_piece_places_a_point}}">{{ed.points}}</button><button id="wContour" title="{{ed.contour_hint}}">{{ed.contour}}</button><button id="wDel" title="{{ed.remove_the_selected_point_delete}}">{{ed.remove}}</button><button id="wDelAll" title="{{ed.remove_all_points_the_piece_returns}}">{{ed.remove_all}}</button></div>
+      <label class="chk limbonly manual" title="{{ed.sym_pts_hint}}"><input type="checkbox" id="wSymPts"> {{ed.sym_pts}}</label>
       <div class="row limbonly manual"><button id="wRing" title="{{ed.click_on_the_edge_of_an_opening_arm}}">{{ed.opening}}</button><button id="wRingDel" title="{{ed.remove_the_selected_opening}}">{{ed.remove_the_opening}}</button></div>
       <label class="limbonly manual needring" title="{{ed.draws_the_edge_of_the_selected}}">{{ed.narrow_the_opening}} <input type="range" id="wRingS" min="0" max="0.6" step="0.01" value="0"></label>
       <label class="limbonly manual needring" title="{{ed.how_far_around_the_edge_the_armour}}">{{ed.edge_width}} <input type="range" id="wRingB" min="0.2" max="1.5" step="0.05" value="0.6"></label>
@@ -4856,8 +4857,9 @@ tcW.addEventListener('objectChange', () => {
   if (tcW.object === wearPoint && wear.sel >= 0) {   // a surface point dragged: its offset in the piece's own space
     // (its offset grows by what is left between the arrows and where the reshaped surface has the point now: the
     // other points and the openings move it too)
-    const h = wear.handles[wear.sel], loc = wearPoint.position.clone().applyMatrix4(wearCopyM().clone().invert());
-    h.d.add(loc.sub(handleNow(h))); wearDeform(); wearDraw(); return;
+    const h = wear.handles[wear.sel], s = selHandle(), loc = wearPoint.position.clone().applyMatrix4(wearCopyM().clone().invert());
+    const dd = loc.sub(handleNow(s)); if (s !== h) dd.x = -dd.x;   // (the twin dragged: its point moves the mirrored way)
+    h.d.add(dd); wearDeform(); wearDraw(); return;
   }
   wear.off = wearHelper.position.clone().sub(wear.mid);
   if (wear.pca && wear.pca.boot) wearDeform();   // (a boot's bend at the ankle follows its place)
@@ -5389,22 +5391,29 @@ function fitPreview(c) {   // -> geometries per part (the piece's own space) for
   const key = `${wear.ver || 0}|${off}|${conform}|${L.underKey}|${M.elements.join(',')}`;
   wear.pvCache = wear.pvCache || {};
   const old = wear.pvCache[c.side]; if (old && old.key === key) return old.geos;
+  // how much each vertex the points moved (their falloff, as blender_wear_fit _edited): those cells are not drawn in
+  const moved = handlesAll().map(({ h }) => h).filter((h) => h.d.lengthSq() > 0);
   const per = wear.parts.map((p) => {
     const a = p.geo.attributes.position.array, W = new Float32Array(a.length), C = new Float32Array(a.length), e = M.elements;
+    const o = p.geo.userData.orig, E = new Float32Array(a.length / 3);
+    for (const h of moved) for (let i = 0; i < o.length; i += 3) {
+      const x = Math.hypot(o[i] - h.p.x, o[i + 1] - h.p.y, o[i + 2] - h.p.z) / h.r;
+      if (x < 1) E[i / 3] = Math.max(E[i / 3], 1 - x * x * (3 - 2 * x));
+    }
     for (let i = 0; i < a.length; i += 3) {
       const x = a[i], y = a[i + 1], z = a[i + 2];
       W[i] = e[0] * x + e[4] * y + e[8] * z + e[12]; W[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; W[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
       const q = limbCyl(L, W[i], W[i + 1], W[i + 2]); C[i] = q[0]; C[i + 1] = q[1]; C[i + 2] = q[2];
     }
-    return { W, C };
+    return { W, C, E };
   });
   let t0 = Infinity, t1 = -Infinity;
   for (const { C } of per) for (let i = 0; i < C.length; i += 3) { t0 = Math.min(t0, C[i]); t1 = Math.max(t1, C[i]); }
   if (!(t1 - t0 > 1e-6)) return null;
   t1 += 1e-6;
-  const skin = [], rs = [];
+  const skin = [], rs = [], ed = [];
   for (let i = 0; i < PV_T; i++) {
-    skin.push([]); rs.push([]);
+    skin.push([]); rs.push([]); ed.push(new Array(PV_A).fill(0));
     for (let j = 0; j < PV_A; j++) { const R = skinAt(L, t0 + (i + .5) / PV_T * (t1 - t0), -Math.PI + (j + .5) / PV_A * 2 * Math.PI); skin[i].push(R > 0 ? R : null); rs[i].push([]); }
   }
   let over = 0;   // (cells over a piece underneath: Blender's report counts the same, «поверх других вещей в N ячейках»)
@@ -5419,8 +5428,9 @@ function fitPreview(c) {   // -> geometries per part (the piece's own space) for
       }
     }
   }
-  for (const { C } of per) for (let k = 0; k < C.length; k += 3) {
+  for (const { C, E } of per) for (let k = 0; k < C.length; k += 3) {
     const i = Math.min(PV_T - 1, Math.max(0, Math.floor((C[k] - t0) / (t1 - t0) * PV_T))), j = Math.min(PV_A - 1, Math.floor((C[k + 1] + Math.PI) / (2 * Math.PI) * PV_A));
+    if (E[k / 3] > ed[i][j]) ed[i][j] = E[k / 3];
     const r = C[k + 2]; if (skin[i][j] && r < .75 * skin[i][j]) continue; if (r > 1e-9) rs[i][j].push(r);
   }
   let need = [], want = [];
@@ -5431,7 +5441,7 @@ function fitPreview(c) {   // -> geometries per part (the piece's own space) for
       if (cs.length) { cs.sort((x, y) => x - y); inner = cs[Math.floor(cs.length / 10)]; }
       if (inner && skin[i][j]) {
         const f = (skin[i][j] + off) / inner;
-        need[i].push(f > 1 ? f : 0); want[i].push(f > 1 ? f : 1 + conform * (Math.min(1, f) - 1));
+        need[i].push(f > 1 ? f : 0); want[i].push(f > 1 ? f : 1 + conform * (1 - ed[i][j]) * (Math.min(1, f) - 1));
       } else { need[i].push(null); want[i].push(null); }
     }
     if (skin[i].every((x) => x === null)) { need[i] = need[i].map(() => 1); want[i] = want[i].map(() => 1); }
@@ -5991,16 +6001,16 @@ function wearDraw() {
   const r = .011 * H / Math.max(1, camera.zoom);   // the surface points, on every copy (near side bright, far side faint)
   if (pointsShown()) for (const { M, L } of mats) if (L || isReady()) {
     const centre = (wear.pca && wear.pca.mid ? wear.pca.mid.clone() : new V3()).applyMatrix4(M);
-    wear.handles.forEach((hd, i) => {
-      const q = handleNow(hd).applyMatrix4(M), near = nearSide(q, centre);
-      const sp = new THREE.Mesh(sphereGeo, i === wear.sel ? COL.sel : near ? COL.bad : COL_FAR.bad);
-      sp.scale.setScalar(near || i === wear.sel ? r : .75 * r); sp.renderOrder = 999;
+    handlesAll().forEach(({ h: hd, i, tw }) => {
+      const q = handleNow(hd).applyMatrix4(M), near = nearSide(q, centre), on = i === wear.sel && tw === !!wear.selTw;
+      const sp = new THREE.Mesh(sphereGeo, on ? COL.sel : near ? COL.bad : COL_FAR.bad);
+      sp.scale.setScalar(near || on ? r : .75 * r); sp.renderOrder = 999;
       sp.position.copy(q); wearGroup.add(sp);
     });
   }
   ringDraw(mats);
   if (wear.contour) contourDraw(mats);
-  if (wear.sel >= 0 && !tcW.dragging && tcW.object === wearPoint) wearPoint.position.copy(handleNow(wear.handles[wear.sel]).applyMatrix4(wearCopyM()));
+  if (wear.sel >= 0 && !tcW.dragging && tcW.object === wearPoint) wearPoint.position.copy(handleNow(selHandle()).applyMatrix4(wearCopyM()));
   // the inner wall's nodes, seen through the body: red under the skin, green on it, blue with air; the body's near side
   // bright, its far side faint; none while the edge is pulled («Контур»: the edge alone, no crowd of dots)
   const withL = mats.filter((c) => c.L), st = $('wInside').checked && !wear.contour ? withL.map(wearNodeStats) : [];
@@ -6094,7 +6104,7 @@ function wearDeform() {
     arr.set(o);
     if (wear.wall && Math.abs(wv('wWall') - 1) > 1e-3) wallApply(arr, o, wear.pca, wear.wall, wv('wWall'));
     ringApply(arr, o, ringList());
-    for (const h of wear.handles) {
+    for (const { h } of handlesAll()) {
       if (h.d.lengthSq() === 0) continue;
       for (let i = 0; i < arr.length; i += 3) {
         const dx = o[i] - h.p.x, dy = o[i + 1] - h.p.y, dz = o[i + 2] - h.p.z, x = Math.sqrt(dx * dx + dy * dy + dz * dz) / h.r;
@@ -6123,6 +6133,26 @@ function handleVert(h) {
   });
   h.vi = bi; return bi;
 }
+// «Зеркально по вещи»: every point has a twin on the other side of the piece's own middle (left-right is its X, as
+// the openings' «и симметричное»), one point pulled pulls the other the mirrored way - a cuirass, a helmet are one
+// piece with two sides (the user, 2026-12-08). The twin is not stored: it follows its point; a point on the middle
+// line is its own twin
+const symPts = () => !!(wear && $('wSymPts').checked);
+function twinOf(h) {
+  const mx = wear.pca && wear.pca.mid ? wear.pca.mid.x : 0;
+  if (Math.abs(h.p.x - mx) < .15 * h.r) return null;
+  const t = h.tw || (h.tw = { p: new V3(Infinity, 0, 0), d: new V3(), r: h.r });
+  if (Math.abs(t.p.x - (2 * mx - h.p.x)) > 1e-9 || t.p.y !== h.p.y || t.p.z !== h.p.z) { t.p.set(2 * mx - h.p.x, h.p.y, h.p.z); t.vi = null; }
+  t.d.set(-h.d.x, h.d.y, h.d.z); t.r = h.r;
+  return t;
+}
+function handlesAll() {   // [{h, i, tw}]: the points, and their twins while «Зеркально по вещи» is on
+  const out = [], sym = symPts();
+  wear.handles.forEach((h, i) => { out.push({ h, i, tw: false }); const t = sym && twinOf(h); if (t) out.push({ h: t, i, tw: true }); });
+  return out;
+}
+const selHandle = () => { const h = wear.handles[wear.sel]; return h && wear.selTw && symPts() ? (twinOf(h) || h) : h; };
+const deformList = () => handlesAll().filter(({ h }) => h.d.lengthSq() > 0).map(({ h }) => ({ p: h.p.toArray(), d: h.d.toArray(), r: h.r }));
 function handleNow(h) {   // in the piece's own space
   const v = handleVert(h); if (!v) return h.p.clone().add(h.d);
   const g = wear.parts[v[0]].geo, a = g.attributes.position.array, o = g.userData.orig, i = v[1];
@@ -6222,9 +6252,9 @@ orbit.addEventListener('change', () => {
 function contourPick(e) {   // a click by the edge line: an existing point there, or a new one on the edge's nearest vertex
   const rc = canvas.getBoundingClientRect(), mats = wearMatrices();
   const scr = (w) => { const q = w.clone().project(camera); return [rc.left + (q.x + 1) / 2 * rc.width, rc.top + (1 - q.y) / 2 * rc.height]; };
-  for (let c = 0; c < mats.length; c++) for (let i = 0; i < wear.handles.length; i++) {
-    const [x, y] = scr(handleNow(wear.handles[i]).applyMatrix4(mats[c].M));
-    if (Math.hypot(x - e.clientX, y - e.clientY) < 12) return wearSelect(i, c);
+  for (let c = 0; c < mats.length; c++) for (const { h, i, tw } of handlesAll()) {
+    const [x, y] = scr(handleNow(h).applyMatrix4(mats[c].M));
+    if (Math.hypot(x - e.clientX, y - e.clientY) < 12) return wearSelect(i, c, tw);
   }
   let best = 16, pick = null;
   for (const s of wear.contourSeg || []) for (const k of [0, 1]) {
@@ -6330,14 +6360,14 @@ function wearPick(e) {   // a click on the first copy: an existing point (by scr
   let got = null;
   for (let c = 0; c < mats.length; c++) {
     const centre = (wear.pca && wear.pca.mid ? wear.pca.mid.clone() : new V3()).applyMatrix4(mats[c].M);
-    for (let i = 0; i < wear.handles.length; i++) {
-      const w = handleNow(wear.handles[i]).applyMatrix4(mats[c].M), q = w.clone().project(camera);
+    for (const { h, i, tw } of handlesAll()) {
+      const w = handleNow(h).applyMatrix4(mats[c].M), q = w.clone().project(camera);
       if (Math.hypot(rc.left + (q.x + 1) / 2 * rc.width - e.clientX, rc.top + (1 - q.y) / 2 * rc.height - e.clientY) >= 12) continue;
       const near = nearSide(w, centre);
-      if (!got || (near && !got.near)) got = { i, c, near };
+      if (!got || (near && !got.near)) got = { i, c, near, tw };
     }
   }
-  if (got) return wearSelect(got.i, got.c);
+  if (got) return wearSelect(got.i, got.c, got.tw);
   const n = new THREE.Vector2(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
   const r = new THREE.Raycaster(); r.setFromCamera(n, camera);
   // either copy: the point goes into the piece's own space through the matrix of the copy that was hit
@@ -6359,12 +6389,12 @@ function wearPick(e) {   // a click on the first copy: an existing point (by scr
   wearSelect(wear.handles.length - 1, copy);
   $('wStatus').textContent = `{{raw:ed.point_placed_yellow_drag_its_arrows}}`;
 }
-function wearSelect(i, copy = wear.selCopy || 0) {
-  wear.sel = i; wear.selCopy = copy; for (const id of ['wMove', 'wRot', 'wScale']) $(id).classList.remove('on');
+function wearSelect(i, copy = wear.selCopy || 0, tw = false) {
+  wear.sel = i; wear.selCopy = copy; wear.selTw = i >= 0 && tw; for (const id of ['wMove', 'wRot', 'wScale']) $(id).classList.remove('on');
   $('wearPanel').classList.toggle('nopoint', i < 0);
   if (i >= 0) {
     const h = wear.handles[i]; $('wRad').value = h.r / pointUnit();
-    wearPoint.position.copy(handleNow(h).applyMatrix4(wearCopyM())); wearPoint.quaternion.copy(wearHelper.quaternion);
+    wearPoint.position.copy(handleNow(selHandle()).applyMatrix4(wearCopyM())); wearPoint.quaternion.copy(wearHelper.quaternion);
     tcW.setMode('translate'); tcW.attach(wearPoint);
   } else tcW.detach();
   wearDraw();
@@ -6377,7 +6407,8 @@ function wearState() {
                handles: wear.handles.map((h) => ({ p: h.p.toArray(), d: h.d.toArray(), r: h.r })),
                rings: (wear.rings || []).map((g) => ({ pts: g.pts.map((p) => p.toArray()), s: g.s, b: g.b, sym: g.sym })),
                under: wear.under ? [...wear.under] : null, anchor: wear.anchor ?? 4,
-               belt: $('wBelt').value, beltSide: $('wBeltSide').value, replace: $('wReplace').checked };
+               belt: $('wBelt').value, beltSide: $('wBeltSide').value, replace: $('wReplace').checked,
+               symPts: $('wSymPts').checked };
   for (const id of WEAR_SLIDERS) st[id] = wv(id);
   return st;
 }
@@ -6386,6 +6417,7 @@ function wearRestore(st) {
   wear.under = st.under ? new Set(st.under) : null;
   wear.anchor = st.anchor ?? 4;
   $('wReplace').checked = !!st.replace; replaceUi();
+  $('wSymPts').checked = !!st.symPts;
   if (st.part === 'belt') {   // its belt and numbers before it is placed by them
     beltPicked = st.belt != null; beltList(); if (st.belt != null) $('wBelt').value = st.belt; if (st.beltSide) $('wBeltSide').value = st.beltSide;
     for (const id of BELT_NUMS) if (st[id] != null) $(id).value = st[id];
@@ -6488,6 +6520,7 @@ async function wearLoad(buf, name, state, keepPart = false, ready = false) {
   $('wearPanel').classList.toggle('ready', isReady());
   $('wearPanel').classList.toggle('belt', isBelt());
   if (!state) $('wReplace').checked = false;
+  if (!state) $('wSymPts').checked = !!WEAR_MID[$('wPart').value];   // (one piece on the body's middle: its two sides alike)
   replaceUi();
   if (state ? wearRestore(state) : wearAuto()) {
     wearDraw();
@@ -6713,7 +6746,7 @@ async function wearRequest() {   // the piece, where it sits and how to fit it: 
     const weights = hip && leg ? { [hip]: BELT_HIP, [leg]: 1 - BELT_HIP } : { [hip || leg]: 1 };
     return { item: beltItem(), glb: wear.b64, offset: 0, conform: 0, rigidity: 1,
              wall: { k: wv('wWall'), mid: wear.pca.mid.toArray(), axis: wear.pca.axis.toArray() },
-             deforms: wear.handles.filter((hd) => hd.d.lengthSq() > 0).map((hd) => ({ p: hd.p.toArray(), d: hd.d.toArray(), r: hd.r })),
+             deforms: deformList(),
              rings: ringList().map((g) => ({ c: g.c.toArray(), n: g.n.toArray(), r: g.r, s: g.s, b: g.b })), under: beltUnder(),
              placements: [{ side: 'C', matrix: Array.from(wearMatrices()[0].M.elements), weights,
                             hang: { dir: (wear.beltDir || new V3(0, 0, 1)).toArray(), gap: 6 * H / 1750 } }],
@@ -6722,7 +6755,7 @@ async function wearRequest() {   // the piece, where it sits and how to fit it: 
   if (isReady()) {   // the piece as made goes as it is: its move, its reshaping; its weights stay
     return { item: wear.item, glb: wear.b64, keep_weights: true, offset: 0, conform: 0, rigidity: 0,
              wall: { k: wv('wWall'), mid: wear.pca.mid.toArray(), axis: wear.pca.axis.toArray() },
-             deforms: wear.handles.filter((h) => h.d.lengthSq() > 0).map((h) => ({ p: h.p.toArray(), d: h.d.toArray(), r: h.r })),
+             deforms: deformList(),
              rings: ringList().map((g) => ({ c: g.c.toArray(), n: g.n.toArray(), r: g.r, s: g.s, b: g.b })), under: [],
              placements: [{ side: 'C', matrix: Array.from(wearMatrices()[0].M.elements) }], state: wearState() };
   }
@@ -6736,7 +6769,7 @@ async function wearRequest() {   // the piece, where it sits and how to fit it: 
   const part = WEAR_BONE[$('wPart').value] || WEAR_PARTS[$('wPart').value][0], boneOf = (sd) => (mid ? PBNAME[mid.bone] : PBNAME[part + '_' + sd]) || null;
   return { item: wear.item, glb: wear.b64, offset: wv('wGap') * .5 * L.r, conform: wv('wConform'), rigidity: wv('wRigid'),
            wall: { k: wv('wWall'), mid: wear.pca.mid.toArray(), axis: wear.pca.axis.toArray() },
-           deforms: wear.handles.filter((h) => h.d.lengthSq() > 0).map((h) => ({ p: h.p.toArray(), d: h.d.toArray(), r: h.r })),
+           deforms: deformList(),
            rings: ringList().map((g) => ({ c: g.c.toArray(), n: g.n.toArray(), r: g.r, s: g.s, b: g.b })),
            under: [...(wear.under || [])],
            replace: replaceOn(),   // («Заменить стопу»: put on as placed, the foot under it taken away whole)
@@ -6939,11 +6972,12 @@ $('wHollow').onclick = async () => {
   await wearLoad(buf, wear.name, null, true);
   $('wStatus').textContent = js.log;
 };
-window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW, wearGroup, wearOthers, Box3: THREE.Box3 });   // for the automated checks
+window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW, wearGroup, wearOthers, Box3: THREE.Box3, wearSelect, selHandle, handlesAll });   // for the automated checks
 $('wRingDel').onclick = () => { if (!wear || wear.ringSel < 0) return; wear.rings.splice(wear.ringSel, 1); wear.ringSel = wear.rings.length - 1; wear.ringMode = false; ringUi(); wearDeform(); wearEdited(); };
 for (const [id, key] of [['wRingS', 's'], ['wRingB', 'b']]) $(id).addEventListener('input', () => {
   const g = wear && wear.rings[wear.ringSel]; if (!g) return; g[key] = +$(id).value; wearDeform(); wearEdited(); });
 $('wRingSym').addEventListener('change', () => { const g = wear && wear.rings[wear.ringSel]; if (!g) return; g.sym = $('wRingSym').checked; wearDeform(); wearEdited(); });
+$('wSymPts').addEventListener('change', () => { if (wear) { wearDeform(); wearEdited(); } });
 $('wRad').addEventListener('input', () => { if (wear && wear.sel >= 0) { wear.handles[wear.sel].r = +$('wRad').value * pointUnit(); wearDeform(); wearDraw(); } });
 canvas.addEventListener('pointerdown', (e) => {
   if (wearOn && wear && wear.ringMode && e.button === 0 && !tcW.axis) { ringPick(e); e.stopImmediatePropagation(); return; }
