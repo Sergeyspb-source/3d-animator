@@ -281,4 +281,5 @@ body { overflow: hidden; font-variant-numeric: tabular-nums; background: var(--r
 .kit-overview img { width: 100%; max-height: 300px; object-fit: contain; display: block; cursor: zoom-in; }
 .kit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; padding: 10px 12px 16px; }
 .kit-card { border: 1px solid var(--seam); border-radius: 6px; padding: 8px; background: var(--lift); }
+.kit-done { border-left: 3px solid var(--mantine-color-patina-5); padding: 4px 8px; background: var(--lift); border-radius: 0 6px 6px 0; }
 .kit-card.off { opacity: .45; }

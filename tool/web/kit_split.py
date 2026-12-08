@@ -5,7 +5,8 @@ laid out apart; ten relics) split into a model per object.
    (tool/blender_queue.py), into the kit's work folder work/kit_split/<name>_<hash>/ - part_NN.glb, overview.png
    (numbered), kit.json; nothing is written beside the source yet. joins: [[«part_03», «part_01»], ...] the page's
    «Join with...» (the same run's names);
-2) state(src): that split as the page shows it - the parts, their sizes, the names to suggest (the item's prompt.txt
+2) state(src): that split as the page shows it - the parts saved from this kit before (saved_parts: the parts folder
+   and its kit_parts.json; the list of kits marks them too), the parts, their sizes, the names to suggest (the item's prompt.txt
    «Kit parts: a; b; c», the order the parts come in: left to right; without it the kit's own name and the part's
    number - crystal cluster 3d model.glb: crystal_cluster_00, base_name), the folder they will go to;
 3) save(src, parts, own_tex, to_export, category): the parts kept, under their names, to <the source's folder>/parts/
@@ -53,12 +54,37 @@ def sources() -> list[dict]:
     if md and md.is_dir():
         for p in sorted(md.rglob("*.glb")):
             if "parts" not in p.relative_to(md).parts[:-1]:
-                out.append({"path": p.as_posix(), "label": p.relative_to(md).as_posix(), "group": "models"})
+                out.append({"path": p.as_posix(), "label": p.relative_to(md).as_posix(), "group": "models",
+                            "saved": len(saved_parts(p))})
     import model_import as MI
     for k, v in MI.export_assets().items():
         if k.split("/", 1)[0] in PROPS:
-            out.append({"path": v, "label": k, "group": "export"})
+            out.append({"path": v, "label": k, "group": "export", "saved": len(saved_parts(Path(v)))})
     return out
+
+
+MANIFEST = "kit_parts.json"   # (in a parts folder: {a kit's file name: [the names of the parts saved from it]})
+
+
+def saved_parts(src: Path) -> list[str]:
+    """the parts this kit was taken apart into already (its parts folder's GLBs): those the folder's list gives it -
+    two kits in one folder share it -, else every GLB there no other kit on the list owns (parts saved before the list)"""
+    d = out_dir(src)
+    if not d.is_dir():
+        return []
+    have = {p.stem for p in d.glob("*.glb")}
+    if not have:
+        return []
+    mf = {}
+    if (d / MANIFEST).is_file():
+        try:
+            mf = json.loads((d / MANIFEST).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            mf = {}
+    if src.name in mf:
+        return [n for n in mf[src.name] if n in have]
+    others = {n for k, v in mf.items() for n in v}
+    return sorted(have - others)
 
 
 def _work(src: Path) -> Path:
@@ -116,7 +142,8 @@ def state(src: str) -> dict:
     w = _work(s)
     kit = w / "kit.json"
     names = kit_names(s)
-    base = {"src": s.as_posix(), "out": out_dir(s).as_posix(), "names": names, "parts": [], "overview": None}
+    base = {"src": s.as_posix(), "out": out_dir(s).as_posix(), "names": names, "parts": [], "overview": None,
+            "saved": saved_parts(s)}
     if not kit.is_file():
         return base
     try:
@@ -200,4 +227,12 @@ def save(src: str, parts: list, own_tex: bool = True, to_export: bool = False, c
                 exported.append(MI.import_glb(str(dst), category, name)["asset"])
             except ValueError as e:
                 errors.append(f"{name}: {e}")
+    if saved:   # (the folder's list: which kit these parts came from - the page marks a kit taken apart already)
+        m = dst_dir / MANIFEST
+        try:
+            mf = json.loads(m.read_text(encoding="utf-8")) if m.is_file() else {}
+        except (OSError, ValueError):
+            mf = {}
+        mf[s.name] = [x["name"] for x in saved]
+        m.write_text(json.dumps(mf, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"ok": bool(saved), "out": dst_dir.as_posix(), "saved": saved, "exported": exported, "errors": errors}

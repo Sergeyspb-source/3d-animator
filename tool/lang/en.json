@@ -4907,5 +4907,7 @@
  "web.step_eq_ready": "Finished armour",
  "web.step_eq_outfit": "Armour off a model",
  "web.about_eq_ready": "A finished piece (GLB): its file in the «Armour» panel on the left, the body part, the fit, «Put on».",
- "web.about_eq_outfit": "A dressed model cut into pieces (with the knife or by Tripo's parts), each put on the character."
+ "web.about_eq_outfit": "A dressed model cut into pieces (with the knife or by Tripo's parts), each put on the character.",
+ "web.kit_done": "Taken apart already: {} parts in the parts folder",
+ "web.kit_done_mark": "taken apart, {}"
 }

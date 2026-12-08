@@ -112,6 +112,8 @@ TEXTS = {
                      "A kit: one GLB with several objects standing apart (Tripo's «kit sheet»). Each separate piece becomes a model of its own; what is inside an object (a mug's foam, a shelf's brackets) or stands on it (a lid) stays with it."),
     "web.kit_go": ("Разобрать", "Take apart"),
     "web.kit_again": ("Разобрать заново", "Take apart again"),
+    "web.kit_done": ("Уже разобран: {} шт. лежат в папке частей", "Taken apart already: {} parts in the parts folder"),
+    "web.kit_done_mark": ("разобран, {} шт.", "taken apart, {}"),
     "web.kit_busy": ("Разбираю набор в Blender…", "Blender takes the kit apart…"),
     "web.kit_adv": ("Тонкая настройка", "Fine tuning"),
     "web.kit_min": ("Куски мельче (вершин) — к ближайшей части", "Pieces smaller than this (vertices) join the nearest part"),

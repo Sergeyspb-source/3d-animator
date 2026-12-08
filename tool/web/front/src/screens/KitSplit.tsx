@@ -13,13 +13,15 @@ import { fileUrl, get, live, onTaskFinished, post, upload, useStore } from '../a
 import { plain, useT } from '../i18n';
 import Viewer3D from '../components/Viewer3D';
 import LoadingVeil from '../components/LoadingVeil';
-import ModelThumb, { assetOption } from '../components/ModelThumb';
+import ModelThumb from '../components/ModelThumb';
 import { ZoomImage } from '../components/Zoom';
 import { CAT_KEY } from './ModelCheck';
 
 type Part = { part: string; glb: string; verts: number; size: number[]; kb: number; name: string };
-type KitState = { src: string; out: string; names: string[]; parts: Part[]; overview: string | null; work?: string; min_verts?: number; joins: string[][] };
-type Src = { path: string; label: string; group: 'models' | 'export' };
+// (saved: the parts taken out of this kit before, in its parts folder - a kit taken apart already is marked, so it is not
+// split again by mistake)
+type KitState = { src: string; out: string; names: string[]; parts: Part[]; overview: string | null; work?: string; min_verts?: number; joins: string[][]; saved?: string[] };
+type Src = { path: string; label: string; group: 'models' | 'export'; saved?: number };
 type Edit = { name: string; keep: boolean };
 
 const m2 = (x: number) => x.toFixed(2).replace('.', ',');
@@ -74,14 +76,31 @@ export default function KitSplit() {
           r.exported.length ? t('web.kit_exported', r.exported.join(', ')) : '', ...r.errors].filter(Boolean).join('\n') });
     } catch (e) { notifications.show({ color: 'rust', message: String(e) }); }
     setSaving(false);
+    loadList();
+    if (src) get<KitState>(`/api/kit/state?src=${encodeURIComponent(src)}`).then((x) => setSt((o) => (o ? { ...o, saved: x.saved } : x))).catch(() => {});
   };
 
   const all = list?.list || [];
-  const paths = Object.fromEntries(all.map((x) => [x.path, x.path]));
+  const item = (x: Src) => ({ value: x.path, label: x.label });
+  const byPath = Object.fromEntries(all.map((x) => [x.path, x]));
+  // (a kit's line: its picture, its path and, when it was taken apart already, a mark under the path - the path is
+  // long and cut short, a mark after it was cut off)
+  const kitOption = ({ option }: { option: { value: string; label: string } }) => {
+    const x = byPath[option.value];
+    return (
+      <Group gap={10} wrap="nowrap" w="100%">
+        <ModelThumb path={option.value} size={64} zoom />
+        <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
+          <Text size="sm" truncate title={option.label}>{option.label}</Text>
+          {x?.saved ? <Text size="xs" fw={600} c="patina.4">✓ {t('web.kit_done_mark', x.saved)}</Text> : null}
+        </Stack>
+      </Group>);
+  };
   const data = [
-    { group: list?.models_dir ? list.models_dir.replaceAll('/', '\\') : t('web.kit_models'), items: all.filter((x) => x.group === 'models').map((x) => ({ value: x.path, label: x.label })) },
-    { group: 'export', items: all.filter((x) => x.group === 'export').map((x) => ({ value: x.path, label: x.label })) },
+    { group: list?.models_dir ? list.models_dir.replaceAll('/', '\\') : t('web.kit_models'), items: all.filter((x) => x.group === 'models').map(item) },
+    { group: 'export', items: all.filter((x) => x.group === 'export').map(item) },
   ].filter((g) => g.items.length);
+  const done = st?.src === src ? st?.saved || [] : [];
   const known = all.some((x) => x.path === src);
   if (src && !known) data.unshift({ group: t('web.kit_uploaded'), items: [{ value: src, label: src.split('/').pop() || src }] });
   const parts = st?.parts || [];
@@ -130,13 +149,18 @@ export default function KitSplit() {
         <Group gap={8} wrap="nowrap" align="flex-end">
           {src && <ModelThumb path={src} size={56} zoom />}
           <Select style={{ flex: 1 }} label={t('web.kit_src')} placeholder={t('web.kit_pick_ph')} searchable value={src} data={data}
-            onChange={(v) => setSrc(v)} renderOption={assetOption(paths)} comboboxProps={{ width: 420, position: 'bottom-end' }} maxDropdownHeight={520}
+            onChange={(v) => setSrc(v)} renderOption={kitOption} comboboxProps={{ width: 420, position: 'bottom-end' }} maxDropdownHeight={520}
             nothingFoundMessage={t('web.nothing_found')} />
         </Group>
         <FileButton accept=".glb" onChange={pick}>
           {(b) => <Button {...b} size="xs" variant="default" leftSection={<IconUpload size={14} />}>{t('web.kit_upload')}</Button>}
         </FileButton>
         <div className="field-note">{t('web.kit_what')}</div>
+        {done.length > 0 && st && (
+          <div className="kit-done">
+            <Text size="sm" fw={600} c="patina.4">✓ {t('web.kit_done', done.length)}</Text>
+            <Text size="xs" c="dimmed">{st.out.replaceAll('/', '\\')}: {done.join(', ')}</Text>
+          </div>)}
         <Button leftSection={<IconCut size={16} />} disabled={!src || busy} loading={busy} onClick={() => split([])}>{parts.length ? t('web.kit_again') : t('web.kit_go')}</Button>
         <details className="files">
           <summary>{t('web.kit_adv')}</summary>
