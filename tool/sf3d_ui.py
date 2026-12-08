@@ -2389,7 +2389,7 @@ def mat_analyze(asset):
     if found is None:
         return None, _t("ui.this_model_has_no_colour_texture"), *_hidden_groups()
     tex, uv, faces = found
-    an = MT.analyze(tex, uv, faces, k=6, category=d["category"])
+    an = MT.analyze(tex, uv, faces, k=6, category=d["category"], name=d["name"])
     MAT_LAST.clear()   # (the texels' groups, for the web page's highlight on the model)
     MAT_LAST.update(asset=asset, labels=an["labels"], mask=an["mask"])
     groups = []
@@ -2422,7 +2422,7 @@ def mat_apply(asset, *values):
         if found is None:
             return _t("ui.this_model_has_no_colour_texture"), None, []
         tex, uv, faces = found
-        an = MT.analyze(tex, uv, faces, k=6, category=d["category"])
+        an = MT.analyze(tex, uv, faces, k=6, category=d["category"], name=d["name"])
         names = (list(assign) + [assign[-1]] * an["k"])[:an["k"]]
         mat_write_glb(final, MT.build_maps(an, names))
         stats = {"materials": [dict(cluster=k + 1, share=round(s["share"], 3), material=names[k], label=MT.MATERIALS[names[k]][0],

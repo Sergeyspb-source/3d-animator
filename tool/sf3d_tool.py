@@ -343,7 +343,7 @@ def postprocess(src: Path, dst: Path, preset: dict, height, pivot, metallic, rou
                 # recognise materials on the original albedo, then write a glTF metallicRoughness map
                 import materials as MT
 
-                an = MT.analyze(base, m.visual.uv, m.faces, k=material_k, category=category)
+                an = MT.analyze(base, m.visual.uv, m.faces, k=material_k, category=category, name=dst.stem)
                 names = [s for s, _ in an["suggestions"]] if materials == "auto" else list(materials)
                 names = (names + [names[-1] if names else "other"] * an["k"])[:an["k"]]
                 mat.metallicRoughnessTexture = MT.build_maps(an, names)

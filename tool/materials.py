@@ -2,9 +2,12 @@
 
 Pipeline (all on the UV atlas, so it works for any model):
   1. mask the texels that are really used (UV islands),
-  2. k-means in Lab colour space -> K colour groups,
+  2. cut the atlas into small pieces of one look (SLIC) and group the pieces into K groups by their colour relative to
+     their lightness - near-black, grey and coloured pieces apart, so a small grey toe cap or buckle gets a group of
+     its own instead of sharing one with the brown leather of the same lightness,
   3. zero-shot CLIP (laion ViT-B/32, already in the local HF cache) names each group from a few
-     texture patches ("wood", "metal", "stone", ...), or a colour heuristic if CLIP is unavailable,
+     texture patches ("wood", "metal", "stone", ...), or a colour heuristic if CLIP is unavailable; the asset's name
+     («leather_boot») and the group's colour (brown or near-black is not bare steel) weigh in,
   4. each group gets a roughness / metallic value; boundaries are soft, with a little albedo-driven detail.
 
 The result is a glTF metallicRoughness image: G = roughness, B = metallic (R = 1, unused occlusion).
@@ -53,7 +56,7 @@ CANDIDATES = {
 PRIOR = {
     "building": {"wood": 3.0, "thatch": 1.5, "stone": 1.5, "plaster": 1.0, "metal": -4.0, "glass": -4.0, "fabric": -3.0},
     "prop":     {"wood": 1.0, "plaster": -1.0, "glass": -3.0, "wax_plastic": -2.0},
-    "item":     {"metal": 1.5, "wood": 1.0, "glass": -4.0, "wax_plastic": -4.0},
+    "item":     {"wood": 1.0, "glass": -4.0, "wax_plastic": -4.0},   # (metal: by the name and the colour)
     "character": {"skin": 2.0, "gold": -2.0},
 }
 _clip = {}
@@ -67,24 +70,92 @@ def _uv_mask(uv, faces, W, H):
     return np.asarray(img) > 0
 
 
-def _kmeans(x, k, iters=14, seed=0):
+def _kmeans(x, k, iters=14, seed=0, w=None):
     rng = np.random.default_rng(seed)
-    centers = [x[rng.integers(len(x))]]
-    for _ in range(k - 1):  # k-means++ init
-        d2 = np.min(((x[:, None, :] - np.array(centers)[None]) ** 2).sum(-1), axis=1)
-        centers.append(x[rng.choice(len(x), p=d2 / d2.sum())] if d2.sum() > 0 else x[rng.integers(len(x))])
+    w = np.ones(len(x)) if w is None else np.asarray(w, np.float64)
+    p0 = w / w.sum()
+    centers = [x[rng.choice(len(x), p=p0)]]
+    for _ in range(k - 1):  # k-means++ init (weighted)
+        d2 = np.min(((x[:, None, :] - np.array(centers)[None]) ** 2).sum(-1), axis=1) * w
+        centers.append(x[rng.choice(len(x), p=d2 / d2.sum())] if d2.sum() > 0 else x[rng.choice(len(x), p=p0)])
     c = np.array(centers)
     for _ in range(iters):
         lab = ((x[:, None, :] - c[None]) ** 2).sum(-1).argmin(1)
         for j in range(k):
-            if (lab == j).any():
-                c[j] = x[lab == j].mean(0)
+            sel = lab == j
+            if sel.any():
+                c[j] = (x[sel] * w[sel, None]).sum(0) / w[sel].sum()
     return c
 
 
+SEG_TEXELS, SEG_COMPACT = 400, 10.0
+
+
+def _segments(lab, mask):
+    """Pieces of the atlas of one look (~20x20 texels, cut along colour edges): a group is made of whole pieces, so a
+    highlight or a scratch on leather goes with the leather around it, not with the steel of the same colour."""
+    from skimage.segmentation import slic
+    H, W = mask.shape
+    f = max(1, int(np.ceil(max(H, W) / 1024)))
+    small_lab, small_mask = lab[::f, ::f], mask[::f, ::f]
+    n = int(np.clip(small_mask.sum() / SEG_TEXELS, 100, 6000))
+    seg = slic(small_lab, n_segments=n, compactness=SEG_COMPACT, mask=small_mask, channel_axis=-1,
+               convert2lab=False, start_label=1, enforce_connectivity=True)
+    if f > 1:
+        seg = np.repeat(np.repeat(seg, f, 0), f, 1)[:H, :W]
+    return np.where(mask, seg, 0)
+
+
+FEAT_L, FEAT_C, FEAT_K = 0.8, 2.5, 12.0
+DARK_L, GREY_REL, MIN_SHARE = 10.0, 0.15, 0.015
+GREY_MIN_L = 22.0   # (a grey piece darker than this is dark leather or cloth in shade more often than steel)
+
+
+def _rel(lab_mean):
+    """Colour relative to lightness: ~0.1 grey steel, 0.2-0.4 brown leather or wood."""
+    L, a, b = lab_mean[..., 0], lab_mean[..., 1], lab_mean[..., 2]
+    return np.hypot(a, b) / (L + FEAT_K)
+
+
+def _group_centers(sf, sl, area, k, seed):
+    """k group centres for the pieces: near-black pieces (shadow, the inside) get one group, grey ones (steel, stone,
+    ash) and coloured ones the rest by their area, each kind at least one if it covers 1.5 % - so a small grey buckle
+    is not swallowed by a big brown boot of the same lightness."""
+    kind = np.where(sl[:, 0] < DARK_L, 0, np.where((_rel(sl) < GREY_REL) & (sl[:, 0] >= GREY_MIN_L), 1, 2))
+    share = np.array([area[kind == i].sum() for i in range(3)]) / max(area.sum(), 1)
+    n = np.array([int(s >= MIN_SHARE) for s in share])
+    n[0] = min(n[0], 1)
+    free = k - n.sum()
+    while free > 0:   # the rest to the grey and coloured kinds, by area per group
+        cand = [i for i in (1, 2) if share[i] > 0 and n[i] < (kind == i).sum()]
+        if not cand:
+            break
+        i = max(cand, key=lambda i: share[i] / (n[i] + 1))
+        n[i] += 1
+        free -= 1
+    cs, ck = [], []
+    for i in range(3):
+        sel = (kind == i) & (area > 0)
+        if n[i] and sel.any():
+            c = _kmeans(sf[sel], int(min(n[i], sel.sum())), seed=seed, w=area[sel])
+            cs.append(c)
+            ck += [i] * len(c)
+    if not cs:
+        c = _kmeans(sf[area > 0], k, seed=seed, w=area[area > 0])
+        return c, np.argmin(((sf[:, None] - c[None]) ** 2).sum(-1), 1)
+    c, ck = np.concatenate(cs), np.array(ck)
+    d = ((sf[:, None] - c[None]) ** 2).sum(-1)
+    d_kind = np.where(ck[None] == kind[:, None], d, np.inf)   # a piece goes to a group of its own kind if there is one
+    d = np.where(np.isfinite(d_kind).any(1)[:, None], d_kind, d)
+    return c, d.argmin(1)
+
+
 def _features(lab):
-    # lightness matters more than hue for materials; chroma channels are compressed
-    return np.stack([lab[..., 0] / 100.0 * 1.3, lab[..., 1] / 128.0, lab[..., 2] / 128.0], axis=-1)
+    # A material is one paint in light and shade: its colour relative to its lightness stays while the lightness
+    # wanders, so groups are cut by that (grey steel apart from brown leather of the same lightness), the lightness
+    # itself counts less.
+    s = FEAT_C / (lab[..., 0] + FEAT_K)
+    return np.stack([lab[..., 0] / 100.0 * FEAT_L, lab[..., 1] * s, lab[..., 2] * s], axis=-1)
 
 
 def _load_clip():
@@ -133,15 +204,50 @@ def _heuristic(rgb_mean, lab_mean, chroma):
     return "other"
 
 
-def suggest(patches_per_cluster, stats, use_clip=True, candidates=None, prior=None):
+NAME_W, GREY_BOOST = 2.0, 3.0          # (CLIP logits are ~100 x cosine: a few units decide)
+REL_LO, REL_W = 0.20, 4.0              # (a warm tint baked into steel is allowed up to ~0.2)
+SHARE_LO, SHARE_HI = 0.12, 0.25        # (a grey part up to 12 % of the texture is a fitting; from 25 % the body)
+NAME_HINTS = {   # words of the asset's name -> the material it is mostly made of (stems; English and Russian)
+    "leather": ["leather", "boot", "shoe", "glove", "belt", "strap", "vest", "bag", "pouch", "saddle", "quiver",
+                "кож", "сапог", "ботин", "ремен", "ремн", "перчат", "сумк", "колчан"],
+    "wood": ["wood", "barrel", "crate", "plank", "table", "chair", "bench", "door", "log", "cart", "bow", "staff",
+             "дерев", "бочк", "ящик", "стол", "стул", "скамь", "дверь", "телег", "лук", "посох"],
+    "metal": ["iron", "steel", "metal", "sword", "blade", "axe", "dagger", "helm", "plate", "cuisse", "pauldron",
+              "gauntlet", "greave", "armor", "armour", "chain", "anvil",
+              "желез", "стал", "метал", "меч", "клинок", "топор", "кинжал", "шлем", "латы", "доспех", "наковальн"],
+    "stone": ["stone", "rock", "statue", "ruin", "obelisk", "column", "pillar", "камен", "камн", "стату", "руин",
+              "колонн"],
+    "fabric": ["cloth", "robe", "cape", "cloak", "banner", "shirt", "tunic", "rag", "ткан", "плащ", "рубах", "мантия",
+               "знам", "тряп"],
+    "gold": ["gold", "brass", "bronze", "золот", "латун", "бронз"],
+}
+
+
+def name_prior(name) -> dict:
+    """The asset's own name says what it is mostly made of: «leather_boot» is leather, «iron_cuisse» is metal."""
+    import re
+    words = [w for w in re.split(r"[^a-zа-яё]+", (name or "").lower()) if w]
+    return {key: NAME_W for key, stems in NAME_HINTS.items() if any(w.startswith(s) for w in words for s in stems)}
+
+
+def colour_prior(st, category=None) -> dict:
+    """What the group's colour rules out: steel and iron are grey and not dark (a brown or a near-black group is not
+    bare metal), gold and brass are a light warm yellow. On a thing worn or carried a light grey group is most likely
+    its metal (a boot's toe cap and buckles, a sword's blade) - not on a building or a prop (stone, ash, plaster)."""
+    L = float(st["lab"][0])
+    rel = float(_rel(np.asarray(st["lab"], np.float64)))
+    ramp = lambda v, lo, hi: float(np.clip((v - lo) / (hi - lo), 0.0, 1.0))  # noqa: E731
+    metal = -REL_W * ramp(rel, REL_LO, REL_LO + 0.12) - 3.0 * ramp(-L, -20.0, -8.0)
+    if category in ("item", "character", "prop"):
+        metal += (GREY_BOOST * ramp(-rel, -GREY_REL, -GREY_REL + 0.06) * ramp(L, 12.0, 24.0)
+                  * ramp(-float(st["share"]), -SHARE_HI, -SHARE_LO))   # (grey as a part: all-grey is a statue's)
+    return {"metal": metal, "gold": -4.0 * ramp(-rel, -0.30, -0.18) - 3.0 * ramp(-L, -40.0, -25.0)}
+
+
+def suggest(patches_per_cluster, stats, use_clip=True, candidates=None, prior=None, category=None):
     """-> list of (material key, confidence) per cluster, restricted to `candidates` if given."""
     out = []
     allowed = [KEYS.index(c) for c in (candidates or KEYS)]
-    bias = None
-    if prior:
-        import torch
-
-        bias = torch.tensor([prior.get(KEYS[i], 0.0) for i in allowed], dtype=torch.float32)
     clip = None
     if use_clip:
         try:
@@ -152,13 +258,15 @@ def suggest(patches_per_cluster, stats, use_clip=True, candidates=None, prior=No
         if clip is not None and patches:
             import torch
 
+            pr = dict(prior or {})
+            for key, v in colour_prior(st, category).items():
+                pr[key] = pr.get(key, 0.0) + v
+            bias = torch.tensor([pr.get(KEYS[i], 0.0) for i in allowed], dtype=torch.float32)
             with torch.no_grad():
                 x = torch.stack([clip["pre"](_exposure(p)) for p in patches])
                 f = clip["model"].encode_image(x)
                 f = f / f.norm(dim=-1, keepdim=True)
-                sim = 100.0 * f @ clip["text"][allowed].T
-                if bias is not None:
-                    sim = sim + bias
+                sim = 100.0 * f @ clip["text"][allowed].T + bias
                 probs = sim.softmax(-1).mean(0)
             i = int(probs.argmax())
             out.append((KEYS[allowed[i]], float(probs[i])))
@@ -167,8 +275,9 @@ def suggest(patches_per_cluster, stats, use_clip=True, candidates=None, prior=No
     return out
 
 
-def analyze(tex: Image.Image, uv, faces, k=6, use_clip=True, seed=0, category=None):
-    """Group the used texels of the albedo atlas into k colour clusters and name them."""
+def analyze(tex: Image.Image, uv, faces, k=6, use_clip=True, seed=0, category=None, name=None):
+    """Group the used texels of the albedo atlas into k colour clusters and name them. `name` (the asset's) only
+    sways the names, never the groups - so the groups seen in the window are the ones a map is written for."""
     from skimage import color
 
     rgb = np.asarray(tex.convert("RGB"))
@@ -176,16 +285,23 @@ def analyze(tex: Image.Image, uv, faces, k=6, use_clip=True, seed=0, category=No
     mask = _uv_mask(uv, faces, W, H)
     lab = color.rgb2lab(rgb / 255.0)
     feat = _features(lab)
-    used = feat[mask]
     rng = np.random.default_rng(seed)
-    sample = used[rng.choice(len(used), min(len(used), 60000), replace=False)]
-    centers = _kmeans(sample, k, seed=seed)
-    # label every texel (chunked to keep memory low)
+    seg = _segments(lab, mask)
+    ns = int(seg.max()) + 1
+    area = np.bincount(seg.ravel(), minlength=ns).astype(np.float64)
+    sf = np.stack([np.bincount(seg.ravel(), weights=feat[..., i].ravel(), minlength=ns) for i in range(3)], -1)
+    sf = sf / np.maximum(area, 1)[:, None]
+    sl = np.stack([np.bincount(seg.ravel(), weights=lab[..., i].ravel(), minlength=ns) for i in range(3)], -1)
+    sl = sl / np.maximum(area, 1)[:, None]
+    centers, seg_label = _group_centers(sf, sl, area * (np.arange(ns) > 0), k, seed)
+    # label every texel by its colour (chunked to keep memory low), then the pieces' texels by the piece
     flat = feat.reshape(-1, 3)
     labels = np.empty(len(flat), dtype=np.int16)
     for i in range(0, len(flat), 500_000):
         labels[i:i + 500_000] = ((flat[i:i + 500_000, None, :] - centers[None]) ** 2).sum(-1).argmin(1)
     labels = labels.reshape(H, W)
+    labels = np.where(seg > 0, seg_label.astype(np.int16)[seg], labels)
+    k = len(centers)
     # drop empty clusters, order by area (largest first) so the numbering is stable and meaningful
     counts = np.array([(labels[mask] == j).sum() for j in range(k)])
     order = [j for j in np.argsort(-counts) if counts[j] > 0.002 * mask.sum()]
@@ -219,7 +335,10 @@ def analyze(tex: Image.Image, uv, faces, k=6, use_clip=True, seed=0, category=No
             if len(got) >= 3:
                 break
         patches.append(got)
-    sugg = suggest(patches, stats, use_clip, CANDIDATES.get(category), PRIOR.get(category))
+    prior = dict(PRIOR.get(category) or {})
+    for key, v in name_prior(name).items():
+        prior[key] = prior.get(key, 0.0) + v
+    sugg = suggest(patches, stats, use_clip, CANDIDATES.get(category), prior, category)
     return dict(labels=labels, mask=mask, centers=centers, lab=lab, stats=stats, suggestions=sugg,
                 size=(W, H), k=n)
 
