@@ -1284,6 +1284,8 @@
  "ed.normal_2": "normal ${i.hinge.L.min}…${i.hinge.L.max}°",
  "ed.normal_green_sector_where_the_joint": "${hf.L.what}: normal ${hf.L.min}…${hf.L.max}°. Green sector — where the joint bends, red — where it does not.",
  "ed.not_put_on": " (not put on)",
+ "ed.scale_uniform": "Scale",
+ "ed.scale_uniform_hint": "Make the whole piece bigger or smaller with its proportions kept: pull any handle (unlike «Size», where each axis goes on its own).",
  "ed.glove_bend": "Finger bend (to the glove)",
  "ed.glove_thumb": "Thumb",
  "ed.glove_bend_hint": "Bend the character's fingers until they lie in the glove's. «Put on» unbends the glove with them into the T-pose: each of its fingers lies on its own finger and takes its weights.",

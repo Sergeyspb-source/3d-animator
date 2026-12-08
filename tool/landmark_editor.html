@@ -251,7 +251,7 @@
       <div class="small limbonly" id="wInfo"></div>
       <div class="row readyonly" title="{{ed.anchor_hint}}"><span class="small">{{ed.anchor}}</span><span class="anchor" id="wAnchor">
         <button data-a="0">↖</button><button data-a="1">↑</button><button data-a="2">↗</button><button data-a="3">←</button><button data-a="4" class="on">•</button><button data-a="5">→</button><button data-a="6">↙</button><button data-a="7">↓</button><button data-a="8">↘</button></span></div>
-      <div class="row limbonly manual"><button id="wMove" title="{{ed.arrows_on_the_piece_move_g}}">{{ed.move}}</button><button id="wRot" title="{{ed.rotate_about_the_middle_of_the_bone}}">{{ed.rotate}}</button><button id="wScale" title="{{ed.size_the_green_axis_is_the_length}}">{{ed.size}}</button></div>
+      <div class="row limbonly manual"><button id="wMove" title="{{ed.arrows_on_the_piece_move_g}}">{{ed.move}}</button><button id="wRot" title="{{ed.rotate_about_the_middle_of_the_bone}}">{{ed.rotate}}</button><button id="wScale" title="{{ed.size_the_green_axis_is_the_length}}">{{ed.size}}</button><button id="wScaleU" title="{{ed.scale_uniform_hint}}">{{ed.scale_uniform}}</button></div>
       <div class="row limbonly manual"><button id="wPoints" title="{{ed.a_click_on_the_piece_places_a_point}}">{{ed.points}}</button><button id="wContour" title="{{ed.contour_hint}}">{{ed.contour}}</button><button id="wDel" title="{{ed.remove_the_selected_point_delete}}">{{ed.remove}}</button><button id="wDelAll" title="{{ed.remove_all_points_the_piece_returns}}">{{ed.remove_all}}</button></div>
       <label class="limbonly manual needpts" title="{{ed.point_area_hint}}">{{ed.point_area}} <input type="range" id="wRad" min="0.05" max="1" step="0.01" value="0.25"></label>
       <label class="chk limbonly manual" title="{{ed.sym_pts_hint}}"><input type="checkbox" id="wSymPts"> {{ed.sym_pts}}</label>
@@ -4862,7 +4862,7 @@ const wearOthers = new THREE.Group(); scene.add(wearOthers);   // the other piec
 const wearHelper = new THREE.Object3D(); scene.add(wearHelper);
 const wearPoint = new THREE.Object3D(); scene.add(wearPoint);
 const tcW = new TransformControls(camera, canvas); tcW.setSpace('local'); tcW.setSize(.7); scene.add(tcW);
-tcW.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value; });
+tcW.addEventListener('dragging-changed', (e) => { orbit.enabled = !e.value; if (e.value && wear) wear.scaleAt = wearHelper.scale.clone(); });
 tcW.addEventListener('objectChange', () => {
   if (!wear) return;
   if (tcW.object === wearPoint && wear.sel >= 0) {   // a surface point dragged: its offset in the piece's own space
@@ -4871,6 +4871,11 @@ tcW.addEventListener('objectChange', () => {
     const h = wear.handles[wear.sel], s = selHandle(), loc = wearPoint.position.clone().applyMatrix4(wearCopyM().clone().invert());
     const dd = loc.sub(handleNow(s)); if (s !== h) dd.x = -dd.x;   // (the twin dragged: its point moves the mirrored way)
     h.d.add(dd); wearDeform(); wearDraw(); return;
+  }
+  if (wear.uniform && tcW.mode === 'scale' && wear.scaleAt) {   // «Масштаб»: the axis pulled most sizes all three
+    const a = wear.scaleAt, sc = wearHelper.scale; let r = 1, far = 0;
+    for (const ax of ['x', 'y', 'z']) { const k = sc[ax] / a[ax]; if (Math.abs(Math.log(k)) > far) { far = Math.abs(Math.log(k)); r = k; } }
+    sc.copy(a).multiplyScalar(r);
   }
   wear.off = wearHelper.position.clone().sub(wear.mid);
   if (wear.pca && wear.pca.boot) wearDeform();   // (a boot's bend at the ankle follows its place)
@@ -6504,7 +6509,7 @@ function wearPick(e) {   // a click on the first copy: an existing point (by scr
   $('wStatus').textContent = `{{raw:ed.point_placed_yellow_drag_its_arrows}}`;
 }
 function wearSelect(i, copy = wear.selCopy || 0, tw = false) {
-  wear.sel = i; wear.selCopy = copy; wear.selTw = i >= 0 && tw; for (const id of ['wMove', 'wRot', 'wScale']) $(id).classList.remove('on');
+  wear.sel = i; wear.selCopy = copy; wear.selTw = i >= 0 && tw; for (const id of ['wMove', 'wRot', 'wScale', 'wScaleU']) $(id).classList.remove('on');
   $('wearPanel').classList.toggle('nopoint', i < 0);
   $('wearPanel').classList.toggle('nopts', !(wear.points || wear.contour || i >= 0));   // (the area: while points are edited)
   if (i >= 0) {
@@ -6794,13 +6799,14 @@ async function wearMode(on) {
   if (!on) tcW.detach();
   if (on) wearHistCommit(); mainUndoUi();   // (the footer's ↶ ↷ now the armour's, or back to the pose's)
 }
-function wearGizmo(mode) {
+function wearGizmo(mode, uniform = false) {   // uniform: «Масштаб» - any handle sizes the piece evenly
   if (!wear || isSkelMode()) return;
-  const same = tcW.object === wearHelper && tcW.mode === mode; tcW.detach();
-  for (const id of ['wMove', 'wRot', 'wScale']) $(id).classList.remove('on');
+  const same = tcW.object === wearHelper && tcW.mode === mode && !!wear.uniform === uniform; tcW.detach();
+  for (const id of ['wMove', 'wRot', 'wScale', 'wScaleU']) $(id).classList.remove('on');
   if (same) return;
   wear.sel = -1; wear.points = wear.contour = false; $('wPoints').classList.remove('on'); $('wContour').classList.remove('on');
-  tcW.setMode(mode); tcW.attach(wearHelper); $({ translate: 'wMove', rotate: 'wRot', scale: 'wScale' }[mode]).classList.add('on'); wearDraw();
+  wear.uniform = uniform;
+  tcW.setMode(mode); tcW.attach(wearHelper); $(uniform ? 'wScaleU' : { translate: 'wMove', rotate: 'wRot', scale: 'wScale' }[mode]).classList.add('on'); wearDraw();
 }
 // ---------------------------------------------------------------- «Проверить рот»: the mouth cut with the markup as it is now
 // SF3D cuts the mouth again on the last build's model (landmarks._mouth_check; the character stays as it is) and answers
@@ -7157,6 +7163,7 @@ for (const id of [...BELT_NUMS, 'wBelt', 'wBeltSide']) $(id).addEventListener(id
   if (wear && isBelt()) { beltPlace(); wearEdited(); }
 });
 $('wMove').onclick = () => wearGizmo('translate'); $('wRot').onclick = () => wearGizmo('rotate'); $('wScale').onclick = () => wearGizmo('scale');
+$('wScaleU').onclick = () => wearGizmo('scale', true);
 $('wReset').onclick = () => { if (wear && wearAuto()) wearEdited(); };
 $('wFit').onclick = () => { if (!wear) return; wearFitAll(); wearEdited(); $('wStatus').textContent = '{{js:ed.fitted_to_the_skin_over_the_whole}}'; };
 $('wApply').onclick = wearApply;
@@ -7172,7 +7179,7 @@ function pointMode(kind) {
   wear.points = kind === 'points' && on; wear.contour = kind === 'contour' && on;
   $('wPoints').classList.toggle('on', wear.points); $('wContour').classList.toggle('on', wear.contour);
   if (on) {
-    tcW.detach(); for (const id of ['wMove', 'wRot', 'wScale']) $(id).classList.remove('on');
+    tcW.detach(); for (const id of ['wMove', 'wRot', 'wScale', 'wScaleU']) $(id).classList.remove('on');
     if (wear.ringMode) { wear.ringMode = false; ringUi(); }
   }
   $('wStatus').textContent = wear.points ? '{{js:ed.click_on_the_piece_a_point_appears}}' : wear.contour ? '{{js:ed.contour_click}}' : '';
