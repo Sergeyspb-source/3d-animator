@@ -298,6 +298,56 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
                 </div>}
                 {st.retexture?.kept && <div className="field-note">{t('web.rt_kept', st.retexture.kept.choice, st.retexture.kept.when, st.retexture.kept.files.length)}
                   {' '}<Button size="compact-xs" variant="subtle" onClick={restoreRetex}>{t('web.rt_restore')}</Button></div>}</div>);
+  // the run step's options, each with the item it belongs to (and all of them on the page with no item): the pictures'
+  // projection with «Texture by pins», the relief with «Shape detail», the symmetry and the texture's light in «Other».
+  // «Apply» in every item runs the one improvement (it starts from the model as it came, every item's settings
+  // together - one item's run alone would undo the others')
+  const projEl = () => st && opts && (<>
+              <Switch label={t('web.imp_project')} description={t('web.imp_project_note')} checked={opts.project} onChange={(e) => set('project', e.currentTarget.checked)} />
+              {char && <Switch label={t('web.imp_mirror')} checked={opts.mirror} disabled={!opts.project} onChange={(e) => set('mirror', e.currentTarget.checked)} />}
+              {char && st.pictures.front && (   // the front picture's face fitted by its points (MediaPipe)
+                <Switch label={t('web.imp_face')} checked={!!opts.face && !!st.face?.available} disabled={!opts.project || !st.face?.available}
+                  onChange={(e) => set('face', e.currentTarget.checked)}
+                  description={!st.face?.available ? t('web.imp_face_na') : st.face?.found === false ? t('web.imp_face_none')
+                    : st.face?.found ? `${t('web.imp_face_found')} · ${t('web.imp_face_note')}` : t('web.imp_face_note')} />)}
+              <div><Text size="sm">{t('web.imp_sharp')}</Text><div className="field-note">{t('web.imp_sharp_note')}</div>
+                <Slider size="sm" min={1} max={8} step={0.5} value={opts.sharp} onChange={(x) => set('sharp', x)} disabled={!opts.project} /></div>
+              <Switch label={t('web.imp_level')} description={t('web.imp_level_note')} checked={opts.level ?? true} disabled={!opts.project}
+                onChange={(e) => set('level', e.currentTarget.checked)} />
+              <div><Text size="sm">{t('web.imp_seam')}</Text><div className="field-note">{t('web.imp_seam_note')}</div>
+                <Slider size="sm" min={0} max={0.1} step={0.01} value={opts.seam ?? 0.06} onChange={(x) => set('seam', x)} disabled={!opts.project}
+                  label={(x) => `${Math.round(x * 100)} %`} /></div>
+              <div><Text size="sm">{t('web.imp_delight')}</Text><div className="field-note">{t('web.imp_delight_note')}</div>
+                <Slider size="sm" min={0} max={1} step={0.05} value={opts.delight} onChange={(x) => set('delight', x)} disabled={!opts.project} /></div>
+            </>);
+  const symEl = () => opts && (
+              <div><Text size="sm">{t('web.imp_sym')}</Text><div className="field-note">{t('web.imp_sym_note')}</div>
+                <SegmentedControl size="xs" mt={4} value={opts.sym} onChange={(x) => set('sym', x)} data={[
+                  { value: 'off', label: t('web.imp_sym_off') }, { value: 'auto', label: t('web.imp_sym_auto') },
+                  { value: 'pos', label: t('web.imp_sym_left') }, { value: 'neg', label: t('web.imp_sym_right') }]} /></div>);
+  const reliefEl = () => st && opts && (
+              <Switch label={t('web.imp_relief')} description={st.has_raw ? t('web.imp_relief_note') : t('web.imp_relief_none')} checked={opts.relief && st.has_raw}
+                disabled={!st.has_raw} onChange={(e) => set('relief', e.currentTarget.checked)} />);
+  const unshadeEl = () => opts && (
+              <div><Text size="sm">{t('web.imp_unshade')}</Text><div className="field-note">{t('web.imp_unshade_note')}</div>
+                <Slider size="sm" min={0} max={1} step={0.05} value={opts.unshade ?? 0} onChange={(x) => set('unshade', x)}
+                  label={(x) => `${Math.round(x * 100)} %`} /></div>);
+  const waitingEl = () => st && waiting.length > 0 && (   // (an AI's picture not taken yet: «Improve» leaves it out)
+              <div className="imp-block">
+                <Text size="sm" c="yellow.5">{t('web.imp_waiting', waiting.length)}</Text>
+                <Button size="compact-sm" variant="default" onClick={() => toStep(waiting.some((v) => v.startsWith('cu') || v.startsWith('head_')) ? 'tex' : 'pics')}>
+                  {t('web.imp_waiting_go')}</Button>
+              </div>);
+  const applyEl = (full = false) => st && opts && (
+              <div className="imp-block">
+                {!full && <div className="field-note">{t('web.imp_apply_note')}</div>}
+                <Button onClick={runImprove} disabled={!opts.project && opts.sym === 'off' && !(opts.relief && st.has_raw) && !opts.uv}>
+                  {t('web.imp_apply')}</Button>
+                <Button variant="default" leftSection={<IconArrowBackUp size={16} />} disabled={!st.can_undo} onClick={undo}>{t('web.imp_undo')}</Button>
+                <div className="field-note">{t('web.imp_time_note')}</div>
+                {st.improved && <div className="field-note">{t('web.imp_last', st.improved.when, st.improved.seconds?.total ?? '—', st.improved.steps.join(', '))}</div>}
+                {!rel && <Button variant="subtle" color="gray" onClick={() => go({ section: 'models', step: 'check' })}>{t('web.imp_to_check')}</Button>}
+              </div>);
   const openFingers = async () => { await savePending(); setPaint(null); setPinView(null); setAlign(null); setFcut(true); };
   const saveFingers = async (f: Fingers) => {
     if (!m) return;
@@ -564,52 +614,22 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
                 {Object.keys(st.codex).filter((v) => v.startsWith('cu')).sort().map((v) => viewRow(v))}
               </div>)}
 
-            {only === 'detail' && <div className="imp-block"><div className="imp-head">{t('web.imp_sub_detail')}</div>{detailEl()}</div>}
+            {only === 'detail' && <div className="imp-block"><div className="imp-head">{t('web.imp_sub_detail')}</div>{detailEl()}{reliefEl()}</div>}
             {only === 'retex' && <div className="imp-block">{retexEl()}</div>}
-            {step === 'run' && show('run') && <>
-            {waiting.length > 0 && (   // (an AI's picture not taken yet: «Improve» leaves it out)
-              <div className="imp-block">
-                <Text size="sm" c="yellow.5">{t('web.imp_waiting', waiting.length)}</Text>
-                <Button size="compact-sm" variant="default" onClick={() => toStep(waiting.some((v) => v.startsWith('cu') || v.startsWith('head_')) ? 'tex' : 'pics')}>
-                  {t('web.imp_waiting_go')}</Button>
-              </div>)}
+            {only === 'pics' && <>{waitingEl()}<div className="imp-block"><div className="imp-head">{t('web.imp_proj_head')}</div>{projEl()}</div></>}
+            {only === 'tex' && waitingEl()}
+            {only === 'run' && <div className="imp-block"><div className="imp-head">{t('web.imp_sub_run')}</div>
+              <div className="field-note">{t('web.imp_other_note')}</div>{symEl()}{unshadeEl()}</div>}
+            {only && ['uv', 'pics', 'tex', 'detail', 'run'].includes(only) && applyEl()}
+            {step === 'run' && !only && <>
+            {waitingEl()}
             <div className="imp-block">
               <div className="imp-head">{t('web.imp_steps')}</div>
               <div className="field-note">{t('web.imp_step_run_note', Object.keys(st.pictures).length, st.brush3d || 0,
                 t(opts.uv && char ? 'web.imp_step_run_uv_on' : 'web.imp_step_run_uv_off'))}</div>
-              <Switch label={t('web.imp_project')} description={t('web.imp_project_note')} checked={opts.project} onChange={(e) => set('project', e.currentTarget.checked)} />
-              {char && <Switch label={t('web.imp_mirror')} checked={opts.mirror} disabled={!opts.project} onChange={(e) => set('mirror', e.currentTarget.checked)} />}
-              {char && st.pictures.front && (   // the front picture's face fitted by its points (MediaPipe)
-                <Switch label={t('web.imp_face')} checked={!!opts.face && !!st.face?.available} disabled={!opts.project || !st.face?.available}
-                  onChange={(e) => set('face', e.currentTarget.checked)}
-                  description={!st.face?.available ? t('web.imp_face_na') : st.face?.found === false ? t('web.imp_face_none')
-                    : st.face?.found ? `${t('web.imp_face_found')} · ${t('web.imp_face_note')}` : t('web.imp_face_note')} />)}
-              <div><Text size="sm">{t('web.imp_sym')}</Text><div className="field-note">{t('web.imp_sym_note')}</div>
-                <SegmentedControl size="xs" mt={4} value={opts.sym} onChange={(x) => set('sym', x)} data={[
-                  { value: 'off', label: t('web.imp_sym_off') }, { value: 'auto', label: t('web.imp_sym_auto') },
-                  { value: 'pos', label: t('web.imp_sym_left') }, { value: 'neg', label: t('web.imp_sym_right') }]} /></div>
-              <Switch label={t('web.imp_relief')} description={st.has_raw ? t('web.imp_relief_note') : t('web.imp_relief_none')} checked={opts.relief && st.has_raw}
-                disabled={!st.has_raw} onChange={(e) => set('relief', e.currentTarget.checked)} />
-              {!only && <>{detailEl()}{retexEl()}</>}
-              <div><Text size="sm">{t('web.imp_sharp')}</Text><div className="field-note">{t('web.imp_sharp_note')}</div>
-                <Slider size="sm" min={1} max={8} step={0.5} value={opts.sharp} onChange={(x) => set('sharp', x)} disabled={!opts.project} /></div>
-              <Switch label={t('web.imp_level')} description={t('web.imp_level_note')} checked={opts.level ?? true} disabled={!opts.project}
-                onChange={(e) => set('level', e.currentTarget.checked)} />
-              <div><Text size="sm">{t('web.imp_seam')}</Text><div className="field-note">{t('web.imp_seam_note')}</div>
-                <Slider size="sm" min={0} max={0.1} step={0.01} value={opts.seam ?? 0.06} onChange={(x) => set('seam', x)} disabled={!opts.project}
-                  label={(x) => `${Math.round(x * 100)} %`} /></div>
-              <div><Text size="sm">{t('web.imp_unshade')}</Text><div className="field-note">{t('web.imp_unshade_note')}</div>
-                <Slider size="sm" min={0} max={1} step={0.05} value={opts.unshade ?? 0} onChange={(x) => set('unshade', x)}
-                  label={(x) => `${Math.round(x * 100)} %`} /></div>
-              <div><Text size="sm">{t('web.imp_delight')}</Text><div className="field-note">{t('web.imp_delight_note')}</div>
-                <Slider size="sm" min={0} max={1} step={0.05} value={opts.delight} onChange={(x) => set('delight', x)} disabled={!opts.project} /></div>
+              {projEl()}{symEl()}{reliefEl()}{detailEl()}{retexEl()}{unshadeEl()}
             </div>
-
-            <Button onClick={runImprove} disabled={!opts.project && opts.sym === 'off' && !(opts.relief && st.has_raw) && !opts.uv}>{t('web.imp_run')}</Button>
-            <Button variant="default" leftSection={<IconArrowBackUp size={16} />} disabled={!st.can_undo} onClick={undo}>{t('web.imp_undo')}</Button>
-            <div className="field-note">{t('web.imp_time_note')}</div>
-            {st.improved && <div className="field-note">{t('web.imp_last', st.improved.when, st.improved.seconds?.total ?? '—', st.improved.steps.join(', '))}</div>}
-            {!rel && <Button variant="subtle" color="gray" onClick={() => go({ section: 'models', step: 'check' })}>{t('web.imp_to_check')}</Button>}
+            {applyEl(true)}
             </>}
             {step !== 'run' && !only && (() => {   // (on to the next step)
               const i = IMP_STEPS.findIndex(([id]) => id === step), next = IMP_STEPS[i + 1];
