@@ -58,12 +58,18 @@ export default function NavMenu({ route, go, small, toggle, canToggle }: { route
                 const right = m === true ? <IconCheck size={14} color="var(--mantine-color-patina-4)" aria-label={t('web.done_mark')} />
                   : m ? <Badge size="sm" variant="light" color="gray">{m}</Badge> : null;
                 if (x.subs) {   // (a step with parts of its own: they open under it, each one a click away)
+                  // a click on the step folds its parts or opens them again (they stayed open while one was on it); from
+                  // another step it goes there and opens them
                   const k = `${s.id}-${x.id}`;
+                  const shown = open[k] ?? here;
                   return (
                     <NavLink key={x.id} active={here && !route.sub} label={<Text size="sm">{t(x.key)}</Text>}
                       leftSection={<span className="step-n">{i + 1}</span>} rightSection={right} childrenOffset={18}
-                      opened={!!open[k] || here} onChange={(o) => setOpen({ ...open, [k]: o })}
-                      onClick={() => { if (!here) go({ section: s.id, step: x.id }); }}>
+                      opened={shown} onChange={() => {}}
+                      onClick={() => {
+                        if (!here) { setOpen({ ...open, [k]: true }); go({ section: s.id, step: x.id }); }
+                        else setOpen({ ...open, [k]: !shown });
+                      }}>
                       {x.subs.map((y) => (
                         <NavLink key={y.id} active={here && route.sub === y.id} label={<Text size="xs">{t(y.key)}</Text>}
                           onClick={() => go({ section: s.id, step: x.id, sub: y.id })} />))}
