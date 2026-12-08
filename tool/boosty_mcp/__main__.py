@@ -6,6 +6,7 @@ import argparse
 import getpass
 import sys
 import time
+from pathlib import Path
 
 from .config import load_settings
 from .server import build_server, make_tools, setup_logging
@@ -33,7 +34,8 @@ def import_token(settings) -> int:
     save_tokens(settings.auth_file, tokens)
     until = time.strftime("%Y-%m-%d %H:%M", time.localtime(tokens.expires_at)) if tokens.expires_at else "неизвестно"
     print(f"Сохранено в {settings.auth_file}. Токен действует до {until}, дальше сервер обновит его сам.")
-    print("Проверка: python run.py check")
+    run = Path(__file__).resolve().parent / "run.py"
+    print(f'Проверка: & "{sys.executable}" -I "{run}" check')
     return 0
 
 
