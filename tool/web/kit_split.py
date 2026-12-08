@@ -6,7 +6,8 @@ laid out apart; ten relics) split into a model per object.
    (numbered), kit.json; nothing is written beside the source yet. joins: [[«part_03», «part_01»], ...] the page's
    «Join with...» (the same run's names);
 2) state(src): that split as the page shows it - the parts, their sizes, the names to suggest (the item's prompt.txt
-   «Kit parts: a; b; c», the order the parts come in: left to right), the folder they will go to;
+   «Kit parts: a; b; c», the order the parts come in: left to right; without it the kit's own name and the part's
+   number - crystal cluster 3d model.glb: crystal_cluster_00, base_name), the folder they will go to;
 3) save(src, parts, own_tex, to_export, category): the parts kept, under their names, to <the source's folder>/parts/
    <name>.glb (an uploaded file's: the work folder's parts/); own_tex - each part's own small texture cut out of the
    kit's whole atlas (glb_own_atlas: a spoon was 4 MB of a 2048 atlas); to_export - each also one of the app's models,
@@ -96,6 +97,20 @@ def kit_names(src: Path) -> list[str]:
     return out
 
 
+FILLER = {"3d", "model", "models", "kit", "set", "sheet", "mesh", "textured", "glb", "final", "variant", "variants",
+          "pbr", "lowpoly", "low", "poly", "highpoly", "high", "obj", "tripo", "export", "new", "copy", "asset"}
+
+
+def base_name(src: Path) -> str:
+    """the kit's own name for its parts (crystal cluster 3d model.glb -> crystal_cluster): the file's name without the
+    words every generated file carries, its folder's when nothing is left (not an upload's: a random name)"""
+    for text in (src.stem, "" if "web_uploads" in src.parts else src.parent.name):
+        words = [w for w in T.slug(text).split("_") if w and w not in FILLER and not re.fullmatch(r"v?\d+", w)]
+        if words:
+            return "_".join(words)[:40].strip("_")
+    return "part"
+
+
 def state(src: str) -> dict:
     s = Path(src)
     w = _work(s)
@@ -109,12 +124,14 @@ def state(src: str) -> dict:
     except (OSError, ValueError):
         return base
     parts = []
+    own = base_name(s)
     for it in d.get("items", []):
         glb = w / f"{it['name']}.glb"
         i = int(it["name"].rsplit("_", 1)[-1]) if it["name"].rsplit("_", 1)[-1].isdigit() else -1   # (by its number:
         if glb.is_file():                                                                            # a join leaves a gap)
             parts.append({"part": it["name"], "glb": glb.as_posix(), "verts": it.get("verts"), "size": it.get("size"),
-                          "kb": round(glb.stat().st_size / 1024), "name": names[i] if 0 <= i < len(names) else it["name"]})
+                          "kb": round(glb.stat().st_size / 1024),
+                          "name": names[i] if 0 <= i < len(names) else f"{own}_{it['name'].rsplit('_', 1)[-1]}"})
     ov = w / "overview.png"
     return {**base, "parts": parts, "overview": ov.as_posix() if ov.is_file() else None, "work": w.as_posix(),
             "min_verts": d.get("min_verts"), "joins": d.get("joins") or []}
