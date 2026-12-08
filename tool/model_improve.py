@@ -2616,6 +2616,19 @@ def cut_fingers(cat: str, stem: str, cfg: dict, draft_dir: Path, log=None) -> di
     return {"cuts": len(cuts), "draft_updated": draft, "seconds": round(time.time() - t, 1), "blender": res.get("fingers"), "fill": fill}
 
 
+def cut_piece_fingers(glb_in: Path, cuts: list, gap: float, centre, out: Path, cfg: dict) -> dict:
+    """A glove's fused fingers cut apart (the armour editor's glove markup gives the gaps: between two fingers, from
+    the middle of their tips to the web): the same slabs, Boolean and walls' fill as «Разделить пальцы», on a piece's
+    file, no rounding. Its working files beside out -> {cuts, blender, fill}"""
+    d = Path(out).parent
+    V, F, frames, mids = finger_cutter(cuts, gap, centre)
+    npz = d / "fingers_cutter.npz"
+    np.savez(npz, V=V, F=F, frames=frames, mids=mids)
+    res = blender(cfg, [glb_in, d / "fingers_raw.glb", f"fingers={npz}", f"walls={d / 'fingers_walls.npy'}"])
+    fill = finger_walls_fill(d / "fingers_raw.glb", d / "fingers_walls.npy", Path(out), npz)
+    return {"cuts": len(cuts), "blender": res.get("fingers"), "fill": fill}
+
+
 def restore_fingers(cat: str, stem: str, cfg: dict, draft_dir: Path) -> bool:
     """the model as before any cut back as the base (and as the draft while it is not improved); the marks kept"""
     d = improve_dir(cfg, cat, stem)

@@ -237,6 +237,8 @@
         <label title="{{ed.item_tilt_hint}}">{{ed.item_tilt}} <input type="number" id="wTilt" min="-80" max="80" step="5" value="0"></label></div>
       <label class="limbonly gloveonly" title="{{ed.glove_bend_hint}}">{{ed.glove_bend}} <input type="range" id="wGloveK" min="0" max="1" step="0.02" value="0"></label>
       <label class="limbonly gloveonly" title="{{ed.glove_bend_hint}}">{{ed.glove_thumb}} <input type="range" id="wGloveT" min="0" max="1" step="0.02" value="0"></label>
+      <div class="row limbonly gloveonly"><button id="wGMark" title="{{ed.gm_hint}}">{{ed.gm_mark}}</button><button id="wGSkip">{{ed.gm_skip}}</button><button id="wGBack">{{ed.gm_back}}</button></div>
+      <div class="row limbonly gloveonly"><button id="wGCut" title="{{ed.gm_cut_hint}}">{{ed.gm_cut}}</button><button id="wGFit" title="{{ed.gm_fit_hint}}">{{ed.gm_fit}}</button></div>
       <label class="limbonly">{{ed.position_along}} <input type="range" id="wPos" min="-0.3" max="1.2" step="0.01"></label>
       <label class="limbonly">{{ed.length}} <input type="range" id="wLen" min="0.5" max="2" step="0.01" value="1"></label>
       <label class="limbonly" title="{{ed.scale_across_the_arm_the_whole_piece}}">{{ed.girth}} <input type="range" id="wThick" min="0.6" max="1.6" step="0.01" value="1"></label>
@@ -4878,7 +4880,7 @@ tcW.addEventListener('objectChange', () => {
     sc.copy(a).multiplyScalar(r);
   }
   wear.off = wearHelper.position.clone().sub(wear.mid);
-  if (wear.pca && wear.pca.boot) wearDeform();   // (a boot's bend at the ankle follows its place)
+  if ((wear.pca && wear.pca.boot) || wear.gfit) wearDeform();   // (a boot's bend at the ankle follows its place)
   wearDraw();
 });
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
@@ -6131,6 +6133,7 @@ function wearDraw() {
     });
   }
   ringDraw(mats);
+  gmDraw(mats);
   if (wear.contour) contourDraw(mats);
   if (wear.sel >= 0 && !tcW.dragging && tcW.object === wearPoint) wearPoint.position.copy(handleNow(selHandle()).applyMatrix4(wearCopyM()));
   // the inner wall's nodes, seen through the body: red under the skin, green on it, blue with air; the body's near side
@@ -6237,6 +6240,7 @@ function wearDeform() {
     }
     a.needsUpdate = true; p.geo.computeVertexNormals(); p.geo.computeBoundingSphere();
   }
+  gfApply();   // (a glove fitted onto the hand's bones)
   bootBend();
 }
 const wearCopyM = () => { const all = wearMatrices(); return (all[wear.selCopy || 0] || all[0]).M; };   // the copy being edited
@@ -6532,7 +6536,7 @@ function wearState() {
                rings: (wear.rings || []).map((g) => ({ pts: g.pts.map((p) => p.toArray()), s: g.s, b: g.b, sym: g.sym })),
                under: wear.under ? [...wear.under] : null, anchor: wear.anchor ?? 4,
                belt: $('wBelt').value, beltSide: $('wBeltSide').value, replace: $('wReplace').checked,
-               symPts: $('wSymPts').checked, capTurn: !!wear.capTurn };
+               symPts: $('wSymPts').checked, capTurn: !!wear.capTurn, gmarks: wear.gmarks || null, gfit: !!wear.gfit };
   for (const id of WEAR_SLIDERS) st[id] = wv(id);
   return st;
 }
@@ -6542,6 +6546,7 @@ function wearRestore(st) {
   wear.anchor = st.anchor ?? 4;
   $('wReplace').checked = !!st.replace; replaceUi();
   $('wSymPts').checked = !!st.symPts;
+  wear.gmarks = st.gmarks || null; wear.gfit = !!st.gfit; $('wGFit').classList.toggle('on', wear.gfit);
   if (st.part === 'belt') {   // its belt and numbers before it is placed by them
     beltPicked = st.belt != null; beltList(); if (st.belt != null) $('wBelt').value = st.belt; if (st.beltSide) $('wBeltSide').value = st.beltSide;
     for (const id of BELT_NUMS) if (st[id] != null) $(id).value = st[id];
@@ -6957,7 +6962,7 @@ async function wearRequest() {   // the piece, where it sits and how to fit it: 
   }
   const L = limbOf($('wPart').value, $('wSide').value), mid = WEAR_MID[$('wPart').value];
   const part = WEAR_BONE[$('wPart').value] || WEAR_PARTS[$('wPart').value][0], boneOf = (sd) => (mid ? PBNAME[mid.bone] : PBNAME[part + '_' + sd]) || null;
-  const un = $('wPart').value === 'hand' ? gloveUnbend() : null;
+  const un = $('wPart').value !== 'hand' ? null : wear.gfit ? wear.parts.map((q) => q.geo.attributes.position.array.slice()) : gloveUnbend();
   if (un) {   // (the glove unbent with the fingers: its shape as sent, the original kept for «Открыть»)
     const r = await wearRequestLimb(L, mid, boneOf);
     return Object.assign(r, { glb: await gloveExport(un), src_glb: wear.b64, deforms: [], rings: [],
@@ -6993,7 +6998,7 @@ async function wearShowFitted(path) {
   $('wStatus').textContent += '{{js:ed.check_it_in_a_pose_check_pose_or}}';
 }
 const wearEdited = () => { if (wear) { wear.fittedShown = false; wearGroup.visible = true; if (wear.fitted) wear.fitted.visible = false;
-  if (wear.pca && wear.pca.boot) wearDeform();   // (a boot's bend at the ankle follows its place)
+  if ((wear.pca && wear.pca.boot) || wear.gfit) wearDeform();   // (a boot's bend at the ankle, a glove's fit on the bones follow its place)
   wearDraw(); } };
 $('mWear').onclick = () => wearMode(!wearOn);
 $('wFile').onchange = async () => {
@@ -7075,6 +7080,172 @@ async function gloveExport(pos) {   // the piece with these positions (its own s
   let bin = ''; const u8 = new Uint8Array(buf);
   for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   return btoa(bin);
+}
+// ---- a glove's markup and its fit onto the hand's bones (the user, 2026-12-08: «как и для разметки костей кистей …
+// кончик большого пальца и т д и совместить с костями кисти»; «они же не разрезаны по пальцам»). The wrist, then each
+// finger's base (its knuckle), two joints and tip, clicked on the glove (each point in the middle of the finger: between
+// where the click's ray goes into the glove and out of it); joints may be skipped (a third and two thirds of the way).
+// «Разрезать пальцы»: the gaps between neighbouring fingers from the marks (from the middle of their tips to the web, a
+// third of the way past their bases) cut out in Blender as «Разделить пальцы» does, the walls filled. «Совместить с
+// костями»: each glove finger put on the character's finger at rest bone by bone (its segment turned onto the bone and
+// stretched along it to the bone's length, its thickness kept), the palm turned and moved with the hand's frame (the
+// wrist, the bases' middle, the line across the bases); a vertex goes with the segment nearest to it, blended with the
+// next one near a joint. Kept on as the glove is moved (wearDeform), the points then work on the fitted shape; «Надеть»
+// sends the glove so.
+const GM = ['wrist', ...FINGERS.flatMap((f) => [0, 1, 2, 3].map((k) => f + k))];
+const GM_F = { thumb: '{{js:ed.gm_thumb}}', index: '{{js:ed.gm_index}}', middle: '{{js:ed.gm_middle}}', ring: '{{js:ed.gm_ring}}', pinky: '{{js:ed.gm_pinky}}' };
+const GM_J = ['{{js:ed.gm_j0}}', '{{js:ed.gm_j1}}', '{{js:ed.gm_j2}}', '{{js:ed.gm_j3}}'];
+const GM_COL = { wrist: 0xffffff, thumb: 0xff5c5c, index: 0xffb02e, middle: 0x4fd36b, ring: 0x46a3ff, pinky: 0xc07bff };
+const gmLabel = (k) => (k === 'wrist' ? '{{js:ed.gm_wrist}}' : `${GM_F[k.slice(0, -1)]}: ${GM_J[+k.slice(-1)]}`);
+const gmNext = () => GM.find((k) => !(k in (wear.gmarks || {})));
+function gmPrompt() {
+  const k = gmNext();
+  $('wStatus').textContent = k ? '{{js:ed.gm_click}}'.replace('{0}', gmLabel(k)) : '{{js:ed.gm_done}}';
+}
+function gmPick(e) {
+  const rc = canvas.getBoundingClientRect();
+  const n = new THREE.Vector2(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
+  const r = new THREE.Raycaster(); r.setFromCamera(n, camera);
+  const copies = wearGroup.children.filter((g) => g.isGroup);
+  const hits = r.intersectObjects(copies, true); if (!hits.length) { $('wStatus').textContent = '{{js:ed.missed_the_piece_click_on_the_armour}}'; return; }
+  let g = hits[0].object; while (g.parent && g.parent !== wearGroup) g = g.parent;
+  const size = wear.box ? wear.box.getSize(new V3()).length() : .2;
+  const out = hits.find((h, i) => i > 0 && h.distance - hits[0].distance > 1e-4 && h.distance - hits[0].distance < .5 * size);
+  const p = out ? hits[0].point.clone().add(out.point).multiplyScalar(.5) : hits[0].point.clone();   // (the finger's middle)
+  const k = gmNext(); if (!k) return;
+  wear.gmarks[k] = p.applyMatrix4(g.matrix.clone().invert()).toArray().map((x) => +x.toFixed(6));
+  gmPrompt(); wearDraw();
+}
+const gmP = (k, M) => { const a = (wear.gmarks || {})[k]; return a ? new V3().fromArray(a).applyMatrix4(M) : null; };
+function gfSource(M) {   // the glove's hand in the world: the wrist and per finger [base, joint, joint, tip]
+  const wrist = gmP('wrist', M); if (!wrist) return null;
+  const out = { wrist };
+  for (const f of FINGERS) {
+    const b = gmP(f + '0', M), t = gmP(f + '3', M); if (!b || !t) continue;
+    out[f] = [b, gmP(f + '1', M) || b.clone().lerp(t, 1 / 3), gmP(f + '2', M) || b.clone().lerp(t, 2 / 3), t];
+  }
+  return out;
+}
+const gfRestCache = {};
+function gfRest(sd) {   // the character's hand at rest, the same way
+  if (gfRestCache[sd]) return gfRestCache[sd];
+  const keep = [...REST.keys()].map((b) => [b, b.quaternion.clone(), b.position.clone()]);
+  for (const [b, q] of REST) b.quaternion.copy(q);
+  for (const [b, q] of RESTP) b.position.copy(q);
+  poseRoot.updateMatrixWorld(true);
+  const w = PB['hand_' + sd], out = w ? { wrist: w.getWorldPosition(new V3()) } : null;
+  if (out) for (const f of FINGERS) {
+    const ids = [1, 2, 3].map((k) => `${f}${k}_${sd}`); if (!ids.every((id) => PB[id] && PINFO[id])) continue;
+    out[f] = [...ids.map((id) => PB[id].getWorldPosition(new V3())), tailWorld(ids[2])];
+  }
+  for (const [b, q, t] of keep) { b.quaternion.copy(q); b.position.copy(t); }
+  poseRoot.updateMatrixWorld(true);
+  return (gfRestCache[sd] = out);
+}
+function gfFrame(J) {   // the hand's frame: along (the wrist to the bases' middle), across the bases
+  const fs = FINGERS.filter((f) => f !== 'thumb' && J[f]); if (fs.length < 2) return null;
+  const c = fs.reduce((sum, f) => sum.add(J[f][0]), new V3()).multiplyScalar(1 / fs.length);
+  const x = c.sub(J.wrist).normalize(), a = J[fs[fs.length - 1]][0].clone().sub(J[fs[0]][0]);
+  const z = x.clone().cross(a).normalize(), y = z.clone().cross(x);
+  return new THREE.Matrix4().makeBasis(x, y, z);
+}
+function gfSegs(S, T) {   // the glove's segments, each with its way onto the character's hand
+  const Fs = gfFrame(S), Ft = gfFrame(T); if (!Fs || !Ft) return null;
+  const R = Ft.clone().multiply(Fs.clone().transpose());
+  const palm = (pt) => pt.clone().sub(S.wrist).applyMatrix4(R).add(T.wrist);
+  const segs = [];
+  for (const f of FINGERS) {
+    if (!S[f]) continue;
+    segs.push({ a: S.wrist, b: S[f][0], map: palm });   // the palm: wrist to each base
+    if (!T[f]) continue;
+    for (let k = 0; k < 3; k++) {
+      const a1 = palm(S[f][k]), b1 = palm(S[f][k + 1]), at = T[f][k], bt = T[f][k + 1];
+      const d1 = b1.clone().sub(a1), L1 = Math.max(d1.length(), 1e-9); d1.multiplyScalar(1 / L1);
+      const dt = bt.clone().sub(at), Lt = dt.length(); dt.multiplyScalar(1 / Math.max(Lt, 1e-9));
+      const q = new Q().setFromUnitVectors(d1, dt), r = Lt / L1;
+      segs.push({ a: S[f][k], b: S[f][k + 1], map: (pt) => {
+        const v = palm(pt).sub(a1), al = v.dot(d1);
+        return v.addScaledVector(d1, al * (r - 1)).applyQuaternion(q).add(at);
+      } });
+    }
+  }
+  return segs;
+}
+const _ab = new V3(), _ap = new V3();
+function gfDist(pt, a, b) {
+  _ab.subVectors(b, a); const t = Math.max(0, Math.min(1, _ap.subVectors(pt, a).dot(_ab) / Math.max(_ab.lengthSq(), 1e-12)));
+  return _ap.copy(a).addScaledVector(_ab, t).distanceTo(pt);
+}
+function gfMap(pt, segs) {   // a world point of the glove onto the hand: its nearest segment's way, the next one's near a joint
+  let s1 = null, d1 = Infinity, s2 = null, d2 = Infinity;
+  for (const sg of segs) { const d = gfDist(pt, sg.a, sg.b); if (d < d1) { s2 = s1; d2 = d1; s1 = sg; d1 = d; } else if (d < d2) { s2 = sg; d2 = d; } }
+  const w1 = 1 / (d1 + 1e-4) ** 4, w2 = s2 ? 1 / (d2 + 1e-4) ** 4 : 0, p1 = s1.map(pt);
+  return s2 ? p1.multiplyScalar(w1).addScaledVector(s2.map(pt), w2).multiplyScalar(1 / (w1 + w2)) : p1;
+}
+function gfApply() {   // (wearDeform) the glove's positions fitted onto the bones, in its own space
+  if (!wear || !wear.gfit || $('wPart').value !== 'hand' || !poseRoot || !(wear.s > 0) || !wear.mid) return false;   // (placed first)
+  const c = wearMatrices()[0]; if (!c) return false;
+  const M = c.M, Mi = M.clone().invert(), S = gfSource(M), T = gfRest(c.side); if (!S || !T) return false;
+  const segs = gfSegs(S, T); if (!segs) return false;
+  const g = new V3();
+  for (const p of wear.parts) {
+    const a = p.geo.attributes.position.array;
+    for (let i = 0; i < a.length; i += 3) {
+      g.set(a[i], a[i + 1], a[i + 2]).applyMatrix4(M);
+      const m = gfMap(g, segs).applyMatrix4(Mi);
+      a[i] = m.x; a[i + 1] = m.y; a[i + 2] = m.z;
+    }
+    p.geo.attributes.position.needsUpdate = true; p.geo.computeVertexNormals(); p.geo.computeBoundingSphere();
+  }
+  wear.gfSegs = segs;
+  return true;
+}
+function gmDraw(mats) {   // the marks on every copy, each finger in its colour, joined along the finger
+  if (!wear || !wear.gmarks || !(wear.gmMode || wear.gfit) || !mats.length) return;
+  const M0 = mats[0].M, r = .006 * H / Math.max(1, camera.zoom);
+  for (const { M } of mats) {
+    const toCopy = M.clone().multiply(M0.clone().invert());
+    const at = (k) => { const w = gmP(k, M0); if (!w) return null; return (wear.gfit && wear.gfSegs ? gfMap(w, wear.gfSegs) : w).applyMatrix4(toCopy); };
+    for (const f of ['wrist', ...FINGERS]) {
+      const ks = f === 'wrist' ? ['wrist'] : [0, 1, 2, 3].map((k) => f + k), pts = [];
+      for (const k of ks) {
+        const w = at(k); if (!w) continue; pts.push(w);
+        const sp = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({ color: GM_COL[f], depthTest: false }));
+        sp.scale.setScalar(r); sp.position.copy(w); sp.renderOrder = 1000; wearGroup.add(sp);
+      }
+      const w0 = at('wrist'); if (f !== 'wrist' && w0 && pts.length) pts.unshift(w0);
+      if (pts.length > 1) {
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: GM_COL[f], depthTest: false }));
+        line.renderOrder = 1000; wearGroup.add(line);
+      }
+    }
+  }
+}
+async function gloveCut() {   // the fingers cut apart from the marks, in Blender; the glove taken anew, its fitting kept
+  const I = new THREE.Matrix4(), S = gfSource(I);
+  const pairs = [['index', 'middle'], ['middle', 'ring'], ['ring', 'pinky']].filter(([a, b]) => S && S[a] && S[b]);
+  const F = S && gfFrame(S);
+  if (!pairs.length || !F) { $('wStatus').textContent = '{{js:ed.gm_cut_need}}'; return; }
+  const v = new V3().setFromMatrixColumn(F, 2);   // (through the hand: palm to back)
+  const spacing = pairs.reduce((sum, [a, b]) => sum + S[a][0].distanceTo(S[b][0]), 0) / pairs.length;
+  const h = .6 * spacing, gap = Math.max(.12 * spacing, 1e-4);
+  const cuts = pairs.map(([a, b]) => {
+    const mid = [3, 2, 1].map((k) => S[a][k].clone().add(S[b][k]).multiplyScalar(.5));
+    const base = S[a][0].clone().add(S[b][0]).multiplyScalar(.5);
+    mid.push(base.lerp(mid[2], .35));   // (the web: a third of the way past the bases)
+    return { top: mid.map((m) => m.clone().addScaledVector(v, h).toArray()), bottom: mid.map((m) => m.clone().addScaledVector(v, -h).toArray()) };
+  });
+  $('wStatus').textContent = '{{js:ed.gm_cutting}}';
+  let js;
+  try {
+    const r = await fetch('/api/wear/glove_cut', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glb: wear.b64, cuts, gap, centre: S.wrist.toArray() }) });
+    js = r.ok ? await r.json() : { ok: false, log: 'HTTP ' + r.status };
+  } catch (e) { js = { ok: false, log: e.message }; }
+  if (!js.ok) { $('wStatus').textContent = '{{js:ed.gm_cut_failed}}' + (js.log || ''); return; }
+  const bin = atob(js.glb), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  await wearLoad(u8.buffer, wear.name, wearState(), true);
+  $('wStatus').textContent = '{{js:ed.gm_cut_done}}'.replace('{0}', pairs.length);
 }
 // a list of models as pictures (the app's /api/thumb renders each once; where there is no such route - the old
 // interface - the picture is left out and the name stays); a click takes it
@@ -7168,6 +7339,33 @@ for (const id of [...BELT_NUMS, 'wBelt', 'wBeltSide']) $(id).addEventListener(id
 });
 $('wMove').onclick = () => wearGizmo('translate'); $('wRot').onclick = () => wearGizmo('rotate'); $('wScale').onclick = () => wearGizmo('scale');
 $('wScaleU').onclick = () => wearGizmo('scale', true);
+$('wGMark').onclick = () => {
+  if (!wear) return;
+  wear.gmMode = !wear.gmMode; wear.gmarks = wear.gmarks || {};
+  if (wear.gmMode) {   // (marked on the glove as it is: the fit off meanwhile; the points and openings off)
+    wear.gfit = false; $('wGFit').classList.remove('on');
+    wear.points = wear.contour = false; $('wPoints').classList.remove('on'); $('wContour').classList.remove('on');
+    if (wear.ringMode) { wear.ringMode = false; ringUi(); }
+    tcW.detach(); wearDeform(); gmPrompt();
+  } else $('wStatus').textContent = '';
+  $('wGMark').classList.toggle('on', wear.gmMode); wearDraw();
+};
+$('wGSkip').onclick = () => { if (!wear || !wear.gmMode) return; const k = gmNext(); if (!k) return; wear.gmarks[k] = null; gmPrompt(); wearDraw(); };
+$('wGBack').onclick = () => {
+  if (!wear || !wear.gmarks) return;
+  const last = GM.filter((k) => k in wear.gmarks).pop(); if (last) delete wear.gmarks[last];
+  if (wear.gmMode) gmPrompt(); wearDeform(); wearDraw();
+};
+$('wGCut').onclick = () => { if (wear) gloveCut(); };
+$('wGFit').onclick = () => {
+  if (!wear) return;
+  const ok = !wear.gfit && gfSource(new THREE.Matrix4()) && gfFrame(gfSource(new THREE.Matrix4()));
+  if (!wear.gfit && !ok) { $('wStatus').textContent = '{{js:ed.gm_fit_need}}'; return; }
+  wear.gfit = !wear.gfit; wear.gmMode = false; $('wGMark').classList.remove('on');
+  $('wGloveK').value = 0; $('wGloveT').value = 0; gloveCurl();   // (the fingers flat: the glove goes onto them so)
+  $('wGFit').classList.toggle('on', wear.gfit); wearDeform(); wearEdited();
+  $('wStatus').textContent = wear.gfit ? '{{js:ed.gm_fitted}}' : '';
+};
 $('wReset').onclick = () => { if (wear && wearAuto()) wearEdited(); };
 $('wFit').onclick = () => { if (!wear) return; wearFitAll(); wearEdited(); $('wStatus').textContent = '{{js:ed.fitted_to_the_skin_over_the_whole}}'; };
 $('wApply').onclick = wearApply;
@@ -7249,7 +7447,7 @@ $('wHollow').onclick = async () => {
   await wearLoad(buf, wear.name, null, true);
   $('wStatus').textContent = js.log;
 };
-window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW, wearGroup, wearOthers, Box3: THREE.Box3, wearSelect, selHandle, handlesAll, wearNodeStats, wearFitAll, get cur() { return wear; }, camera, orbit, gloveUnbend, gloveCurl });   // for the automated checks
+window.sf3dWearTest = () => ({ wear, V3, wearMatrices, wearDeform, wearDraw, ringUi, ringFit, wearHelper, setAnchor, handleNow, wearPoint, tcW, wearGroup, wearOthers, Box3: THREE.Box3, wearSelect, selHandle, handlesAll, wearNodeStats, wearFitAll, get cur() { return wear; }, camera, orbit, gloveUnbend, gloveCurl, PB, tailWorld, gfSource, gfFrame });   // for the automated checks
 $('wRingDel').onclick = () => { if (!wear || wear.ringSel < 0) return; wear.rings.splice(wear.ringSel, 1); wear.ringSel = wear.rings.length - 1; wear.ringMode = false; ringUi(); wearDeform(); wearEdited(); };
 for (const [id, key] of [['wRingS', 's'], ['wRingB', 'b']]) $(id).addEventListener('input', () => {
   const g = wear && wear.rings[wear.ringSel]; if (!g) return; g[key] = +$(id).value; wearDeform(); wearEdited(); });
@@ -7258,6 +7456,7 @@ $('wSymPts').addEventListener('change', () => { if (wear) { wearDeform(); wearEd
 $('wRad').addEventListener('input', () => { if (wear && wear.sel >= 0) { wear.handles[wear.sel].r = +$('wRad').value * pointUnit(); wearDeform(); wearDraw(); } });
 canvas.addEventListener('pointerdown', (e) => {
   if (wearOn && wear && wear.ringMode && e.button === 0 && !tcW.axis) { ringPick(e); e.stopImmediatePropagation(); return; }
+  if (wearOn && wear && wear.gmMode && e.button === 0 && !tcW.axis) { gmPick(e); e.stopImmediatePropagation(); return; }
   if (!wearOn || !wear || !(wear.points || wear.contour) || e.button !== 0 || tcW.axis) return;
   if (wear.contour) contourPick(e); else wearPick(e);
   e.stopImmediatePropagation();

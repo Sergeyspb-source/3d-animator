@@ -457,6 +457,28 @@ async def wear_delete(req: Request):
     return {"ok": True, "files": [f.name for f in files]}
 
 
+@app.post("/api/wear/glove_cut")
+async def glove_cut(req: Request):
+    """{glb: the piece (base64), cuts: [{top, bottom}] (its own space, glTF), gap, centre}: a glove's fingers cut
+    apart in Blender (model_improve.cut_piece_fingers) -> {ok, glb (base64), log}. CPU, about half a minute"""
+    import base64
+    import model_improve as MI
+    p = await req.json()
+    cuts = p.get("cuts") or []
+    if not cuts or not p.get("glb"):
+        raise HTTPException(400, "no cuts or no piece")
+    cfg = T.load_config()
+    work = Path(cfg["work_dir"]) / "wear" / f"glove_cut_{time.strftime('%Y%m%d_%H%M%S')}"
+    work.mkdir(parents=True, exist_ok=True)
+    src, out = work / "in.glb", work / "out.glb"
+    src.write_bytes(base64.b64decode(p["glb"]))
+    try:
+        res = await asyncio.to_thread(MI.cut_piece_fingers, src, cuts, float(p.get("gap") or 0.002), p.get("centre") or [0, 0, 0], out, cfg)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "log": str(e)[-500:]}
+    return {"ok": True, "glb": base64.b64encode(out.read_bytes()).decode(), "res": res}
+
+
 # ------------------------------------------------------------------ «Models → Improve» (web/improve.py, tool/model_improve.py)
 import improve as IM  # noqa: E402
 

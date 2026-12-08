@@ -178,13 +178,13 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
         sc.collection.objects.link(o_)
         return o_
 
-    def boolean(target, tool, op="DIFFERENCE", hole=False, guard=False):
+    def boolean(target, tool, op="DIFFERENCE", hole=False, guard=False, solver="EXACT"):
         """the Boolean applied; with guard (the model itself) a cut that throws most of it away (the exact solver
         misled) is undone -> whether it held"""
         before = len(target.data.polygons)
         keep = target.data.copy() if guard else None
         md = target.modifiers.new("b", "BOOLEAN")
-        md.operation, md.object, md.solver, md.material_mode = op, tool, "EXACT", "TRANSFER"
+        md.operation, md.object, md.solver, md.material_mode = op, tool, solver, "TRANSFER"
         if hole:
             md.use_hole_tolerant = True
         bpy.ops.object.select_all(action="DESELECT")
@@ -273,8 +273,14 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
     undone = []
     for i_, co in enumerate(cutters):   # (one at a time: a hand's piece, or the gaps' slabs)
         if not boolean(ob, co, hole=bool(open_edges) or bool(open_pieces), guard=True):   # (holes: the exact solver told to take them as closed)
-            undone.append(i_)
+            # a surface that is no closed solid (a kit's glove of plates: 4360 faces -> 5 by the exact solver) is cut
+            # by the float one, which takes it face by face (4360 -> 4482: the slots cut)
+            fl = next((i.identifier for i in bpy.types.BooleanModifier.bl_rna.properties["solver"].enum_items
+                       if i.identifier in ("FLOAT", "FAST")), None)
+            if not (fl and boolean(ob, co, guard=True, solver=fl)):
+                undone.append(i_)
         bpy.data.objects.remove(co)
+    me = ob.data   # (a cut undone put the kept copy in its place: the mesh it had is gone - «Invalid Mesh pointer»)
     slot = next((i for i, s in enumerate(ob.material_slots) if s.material == wall_mat), None)
     junk = grazed = 0
     if slot is not None:
