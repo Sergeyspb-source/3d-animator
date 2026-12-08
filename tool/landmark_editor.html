@@ -226,6 +226,7 @@
       <label class="notready">{{ed.gap_to_the_skin}} <input type="range" id="wGap" min="0" max="0.3" step="0.01" value="0.04"></label>
       <label class="limbonly" title="{{ed.0_the_piece_s_shape_as_it_is_pushed}}">{{ed.fit_to_the_body}} <input type="range" id="wConform" min="0" max="1" step="0.05" value="0.5"></label>
       <label class="limbonly" title="{{ed.1_the_piece_moves_with_the_bone_and}}"><span id="wRigidName">{{ed.rigidity}}</span> <input type="range" id="wRigid" min="0" max="1" step="0.05" value="0.8"></label>
+      <label class="chk limbonly" title="{{ed.show_fit_hint}}"><input type="checkbox" id="wPreview"> {{ed.show_fit}}</label>
       <label class="chk limbonly" title="{{ed.nodes_of_the_inner_wall_red_under}}"><input type="checkbox" id="wInside" checked> {{ed.fit_nodes}}</label>
       <div class="small limbonly" id="wInfo"></div>
       <div class="row readyonly" title="{{ed.anchor_hint}}"><span class="small">{{ed.anchor}}</span><span class="anchor" id="wAnchor">
@@ -5129,12 +5130,12 @@ function skinSigned(L, p) {   // {d: distance to the skin, + outside, n: outward
 // membrane across the tube (a closed image-to-3D piece opened up): inside the limb it is hidden; counted, it drags the
 // piece off the middle and blows its ends up into a funnel (pieces with a real inner side have none there)
 const isJunk = (L, t, ang, r) => { const R = skinAt(L, t, ang); return R > 0 && r < .75 * R; };
-function wearNodes(M, L) {   // [[part, vertex]]: the vertex nearest to the axis in each cell of the placed piece
+function wearNodes(M, L, geos = null) {   // [[part, vertex]]: the vertex nearest to the axis in each cell of the placed piece
   if (wear.pca && wear.pca.cap) return capNodes(M, L);
   const e = M.elements, all = [];
   let t0 = Infinity, t1 = -Infinity;
   wear.parts.forEach((p, pi) => {
-    const a = p.geo.attributes.position.array;
+    const a = (geos ? geos[pi] : p.geo).attributes.position.array;
     for (let i = 0; i < a.length; i += 3) {
       const x = a[i], y = a[i + 1], z = a[i + 2];
       const c = limbCyl(L, e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]);
@@ -5154,7 +5155,7 @@ function wearNodes(M, L) {   // [[part, vertex]]: the vertex nearest to the axis
   nodes.wall = median(cells.map((c) => c[3] - c[2]));   // inner wall to outer side, the median cell
   return nodes;
 }
-const nodeAt = ([pi, vi], M) => new V3().fromBufferAttribute(wear.parts[pi].geo.attributes.position, vi).applyMatrix4(M);
+const nodeAt = ([pi, vi], M, geos = null) => new V3().fromBufferAttribute((geos ? geos[pi] : wear.parts[pi].geo).attributes.position, vi).applyMatrix4(M);
 const wearGapDist = (L) => wv('wGap') * .5 * L.r;   // the same gap blender_wear_fit.py keeps
 function limbOval(L, t0, t1) {   // the main direction of the limb's section where the piece sits (from the skin profile)
   let sxx = 0, syy = 0, sxy = 0;
@@ -5215,15 +5216,232 @@ function wearFitCopy(c) {   // fits one copy; its correction goes into wear.fit[
   return true;
 }
 function wearNodeStats(c) {   // the nodes of a placed copy: positions, colours and counts for the panel
-  const L = c.L, G = wearGapDist(L), pos = [], col = [], nodes = wearNodes(c.M, L); let under = 0, air = 0, n = 0, sumAir = 0;
+  const L = c.L, G = wearGapDist(L), pos = [], col = [], nodes = wearNodes(c.M, L, c.geos); let under = 0, air = 0, n = 0, sumAir = 0;
   for (const nd of nodes) {
-    const p = nodeAt(nd, c.M), sd = skinSigned(L, p); if (!sd) continue;
+    const p = nodeAt(nd, c.M, c.geos), sd = skinSigned(L, p); if (!sd) continue;
     n++; pos.push(p.x, p.y, p.z);
     const a = (sd.d - G) / L.r; sumAir += Math.max(0, sd.d) / L.r;
     if (sd.d < 0) { under++; col.push(.9, .28, .3); } else if (a > .2) { air++; col.push(.25, .5, .95); } else col.push(.25, .8, .4);
   }
   return { pos, col, under, air, n, meanAir: n ? sumAir / n : 0, wall: (nodes.wall || 0) / L.r };
 }
+// ---- «Показать прилегание»: what «Надеть» will do to the shape, in the window - blender_wear_fit.fit_limb's first stage
+// on each copy: cells along the limb and around it; in each the inner wall (its tenth percentile from the axis, not a
+// cap's leftovers deeper than 3/4 of the skin) against the skin plus the gap: a cell under it widens to clear it, a
+// loose one is drawn in by «Прилегание к телу»; holes filled from the neighbours, the widening kept through a max, both
+// blurred; every vertex scaled away from (or to) the axis by its cell; the pieces it goes over («Поверх чего») are the
+// surface to clear where they lie on the limb. The skin here is the editor's profile of the limb, Blender casts rays:
+// near, not the same to the millimetre; its second stage (what is still too close pushed out) is pvPush, lighter;
+// the shoulders drawn in under a cuirass are not shown. The rigidity is the weights:
+// it shows in motion only («Проверить позу» after «Надеть»).
+const PV_T = 16, PV_A = 24;
+// the pieces it goes over («Поверх чего»), near this limb, as one surface to cast rays at (blender_wear_fit's under_bvh)
+function underMesh(L) {
+  const under = wearOthers.children.filter((g) => wear && wear.under && wear.under.has(g.userData.item)), key = under.map((g) => g.userData.item).sort().join('|');
+  if (L.underKey === key && L.underMesh !== undefined) return L.underMesh;
+  L.underKey = key;
+  if (!under.length) return (L.underMesh = null);
+  const pos = [], v = [new V3(), new V3(), new V3()];
+  for (const g of under) g.traverse((m) => {
+    if (!m.isMesh) return;
+    const idx = m.geometry.index, n = idx ? idx.count : m.geometry.attributes.position.count;
+    for (let i = 0; i + 2 < n; i += 3) {
+      for (let k = 0; k < 3; k++) m.getVertexPosition(idx ? idx.getX(i + k) : i + k, v[k]).applyMatrix4(m.matrixWorld);
+      const [t, , r] = limbCyl(L, (v[0].x + v[1].x + v[2].x) / 3, (v[0].y + v[1].y + v[2].y) / 3, (v[0].z + v[1].z + v[2].z) / 3);
+      if (t > -.3 && t < 1.3 && r < 3 * L.r) for (const p of v) pos.push(p.x, p.y, p.z);
+    }
+  });
+  if (pos.length < 9) return (L.underMesh = null);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.computeBoundsTree();
+  return (L.underMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })));
+}
+const _pvRay = new THREE.Raycaster();
+function underOuter(um, o, d, skinD, nearR) {   // the outer wall of the first shell on the ray, if it lies on this limb
+  _pvRay.set(o, d); _pvRay.far = skinD + 4 * nearR; _pvRay.firstHitOnly = false;
+  const hits = _pvRay.intersectObject(um, false).map((h) => h.distance);
+  if (!hits.length || hits[0] - skinD > nearR) return null;
+  let outer = hits[0];
+  for (const x of hits.slice(1)) { if (x - outer > .45 * nearR) break; outer = x; }
+  return outer;
+}
+function pvFill(g) {
+  for (let it = 0; it < PV_T + PV_A; it++) {
+    const upd = [];
+    for (let i = 0; i < PV_T; i++) for (let j = 0; j < PV_A; j++) {
+      if (g[i][j] !== null) continue;
+      const nb = [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]].filter(([ii]) => ii >= 0 && ii < PV_T)
+        .map(([ii, jj]) => g[ii][(jj + PV_A) % PV_A]).filter((x) => x !== null);
+      if (nb.length) upd.push([i, j, nb.reduce((s, x) => s + x, 0) / nb.length]);
+    }
+    if (!upd.length) break;
+    for (const [i, j, x] of upd) g[i][j] = x;
+  }
+  return g.map((row) => row.map((x) => (x === null ? 1 : x)));
+}
+function pvSoften(g, keepMax) {
+  const at = (i, j) => g[Math.min(PV_T - 1, Math.max(0, i))][(j + PV_A) % PV_A];
+  for (let it = 0; it < 2; it++) {
+    if (keepMax) g = g.map((row, i) => row.map((_, j) => {
+      let m = -Infinity; for (let ii = i - 1; ii <= i + 1; ii++) if (ii >= 0 && ii < PV_T) for (let dj = -1; dj <= 1; dj++) m = Math.max(m, g[ii][(j + dj + PV_A) % PV_A]);
+      return m; }));
+    g = g.map((row, i) => row.map((_, j) => (4 * at(i, j) + 2 * (at(i - 1, j) + at(i + 1, j) + at(i, j - 1) + at(i, j + 1))
+      + at(i - 1, j - 1) + at(i - 1, j + 1) + at(i + 1, j - 1) + at(i + 1, j + 1)) / 16));
+  }
+  return g;
+}
+// stage 2 (blender_wear_fit.push_out, lighter): what is still under the skin or nearer than the gap, or still under a
+// piece underneath, moves out - its push found on a sample of ~1500 vertices (along the skin's normal; along the ray from
+// the axis for a piece underneath), each sample taking the strongest push within the radius (smooth falloff), every
+// vertex blending its four nearest samples' pushes; two rounds (Blender: every vertex, four rounds)
+function pvPush(S, L, um, off, med) {
+  const R = .6 * med, R2 = R * R, all = [];
+  S.forEach((s, pi) => { for (let k = 0; k < s.length; k += 3) all.push(pi, k); });
+  const n = all.length / 2, step = Math.max(1, Math.floor(n / 1500)), smp = [];
+  for (let q = 0; q < n; q += step) smp.push(all[2 * q], all[2 * q + 1]);
+  const ns = smp.length / 2, p = new V3(), o = new V3(), dir = new V3();
+  for (let round = 0; round < 2; round++) {
+    const need = new Float32Array(ns * 3), has = new Uint8Array(ns);
+    for (let q = 0; q < ns; q++) {
+      const s = S[smp[2 * q]], k = smp[2 * q + 1]; p.set(s[k], s[k + 1], s[k + 2]);
+      let best = 0;
+      const sd = skinSigned(L, p);
+      if (sd && sd.d < off) { const m = off - sd.d; need[3 * q] = sd.n.x * m; need[3 * q + 1] = sd.n.y * m; need[3 * q + 2] = sd.n.z * m; best = m; has[q] = 1; }
+      if (um) {
+        const [t, ang, r] = limbCyl(L, p.x, p.y, p.z);
+        if (r > 1e-9) {
+          o.copy(L.A).addScaledVector(L.u, t * L.len); dir.copy(p).sub(o).multiplyScalar(1 / r);
+          const sk = skinAt(L, t, ang) || r, u = underOuter(um, o, dir, sk, med);
+          if (u !== null && r - u < off && off - (r - u) > best) {
+            const m = off - (r - u); need[3 * q] = dir.x * m; need[3 * q + 1] = dir.y * m; need[3 * q + 2] = dir.z * m; has[q] = 1;
+          }
+        }
+      }
+    }
+    if (!has.some((x) => x)) return;
+    const pos = new Float32Array(ns * 3);
+    for (let q = 0; q < ns; q++) { const s = S[smp[2 * q]], k = smp[2 * q + 1]; pos[3 * q] = s[k]; pos[3 * q + 1] = s[k + 1]; pos[3 * q + 2] = s[k + 2]; }
+    const at = new Float32Array(ns * 3);
+    for (let q = 0; q < ns; q++) {   // the strongest push near each sample, by the falloff
+      let bl = 0;
+      for (let m = 0; m < ns; m++) {
+        if (!has[m]) continue;
+        const dx = pos[3 * m] - pos[3 * q], dy = pos[3 * m + 1] - pos[3 * q + 1], dz = pos[3 * m + 2] - pos[3 * q + 2], d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= R2) continue;
+        const w = 1 - d2 / R2, l = Math.hypot(need[3 * m], need[3 * m + 1], need[3 * m + 2]) * w;
+        if (l > bl) { bl = l; at[3 * q] = need[3 * m] * w; at[3 * q + 1] = need[3 * m + 1] * w; at[3 * q + 2] = need[3 * m + 2] * w; }
+      }
+    }
+    // every vertex: its four nearest samples (a grid of cells half the radius wide finds them)
+    let moving = false; for (let q = 0; q < ns && !moving; q++) moving = at[3 * q] !== 0 || at[3 * q + 1] !== 0 || at[3 * q + 2] !== 0;
+    if (!moving) return;
+    const cs = R / 2, cell = new Map(), ck = (cx, cy, cz) => ((cx + 4096) * 8192 + (cy + 4096)) * 8192 + (cz + 4096);
+    for (let q = 0; q < ns; q++) { const kk = ck(Math.floor(pos[3 * q] / cs), Math.floor(pos[3 * q + 1] / cs), Math.floor(pos[3 * q + 2] / cs)); (cell.get(kk) || cell.set(kk, []).get(kk)).push(q); }
+    const bd = new Float64Array(4), bq = new Int32Array(4);
+    for (const s of S) for (let k = 0; k < s.length; k += 3) {
+      const x = s[k], y = s[k + 1], z = s[k + 2], cx = Math.floor(x / cs), cy = Math.floor(y / cs), cz = Math.floor(z / cs);
+      bd.fill(Infinity); bq.fill(-1);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+        const l = cell.get(ck(cx + a, cy + b, cz + c)); if (!l) continue;
+        for (const q of l) {   // (the four nearest kept by insertion)
+          const dx = pos[3 * q] - x, dy = pos[3 * q + 1] - y, dz = pos[3 * q + 2] - z, d = dx * dx + dy * dy + dz * dz;
+          if (d >= bd[3]) continue;
+          let m = 3; while (m > 0 && bd[m - 1] > d) { bd[m] = bd[m - 1]; bq[m] = bq[m - 1]; m--; }
+          bd[m] = d; bq[m] = q;
+        }
+      }
+      if (bq[0] < 0) continue;
+      let ax = 0, ay = 0, az = 0, tot = 0;
+      for (let m = 0; m < 4 && bq[m] >= 0; m++) { const q = bq[m], w = 1 / (Math.sqrt(bd[m]) + 1e-6 * R); ax += at[3 * q] * w; ay += at[3 * q + 1] * w; az += at[3 * q + 2] * w; tot += w; }
+      s[k] += ax / tot; s[k + 1] += ay / tot; s[k + 2] += az / tot;
+    }
+  }
+}
+function fitPreview(c) {   // -> geometries per part (the piece's own space) for this copy, or null
+  const L = c.L; if (!L || (wear.pca && wear.pca.cap)) return null;
+  const M = c.M, inv = M.clone().invert(), off = wearGapDist(L), conform = wv('wConform'), um = underMesh(L);
+  const key = `${wear.ver || 0}|${off}|${conform}|${L.underKey}|${M.elements.join(',')}`;
+  wear.pvCache = wear.pvCache || {};
+  const old = wear.pvCache[c.side]; if (old && old.key === key) return old.geos;
+  const per = wear.parts.map((p) => {
+    const a = p.geo.attributes.position.array, W = new Float32Array(a.length), C = new Float32Array(a.length), e = M.elements;
+    for (let i = 0; i < a.length; i += 3) {
+      const x = a[i], y = a[i + 1], z = a[i + 2];
+      W[i] = e[0] * x + e[4] * y + e[8] * z + e[12]; W[i + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; W[i + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+      const q = limbCyl(L, W[i], W[i + 1], W[i + 2]); C[i] = q[0]; C[i + 1] = q[1]; C[i + 2] = q[2];
+    }
+    return { W, C };
+  });
+  let t0 = Infinity, t1 = -Infinity;
+  for (const { C } of per) for (let i = 0; i < C.length; i += 3) { t0 = Math.min(t0, C[i]); t1 = Math.max(t1, C[i]); }
+  if (!(t1 - t0 > 1e-6)) return null;
+  t1 += 1e-6;
+  const skin = [], rs = [];
+  for (let i = 0; i < PV_T; i++) {
+    skin.push([]); rs.push([]);
+    for (let j = 0; j < PV_A; j++) { const R = skinAt(L, t0 + (i + .5) / PV_T * (t1 - t0), -Math.PI + (j + .5) / PV_A * 2 * Math.PI); skin[i].push(R > 0 ? R : null); rs[i].push([]); }
+  }
+  let over = 0;   // (cells over a piece underneath: Blender's report counts the same, «поверх других вещей в N ячейках»)
+  if (um) {   // where a piece underneath lies on the limb, its outer wall is the surface to clear
+    const known = skin.flat().filter((x) => x).sort((x, y) => x - y), med = known.length ? known[known.length >> 1] : L.r;
+    for (let i = 0; i < PV_T; i++) {
+      const o = L.A.clone().addScaledVector(L.u, (t0 + (i + .5) / PV_T * (t1 - t0)) * L.len);
+      for (let j = 0; j < PV_A; j++) {
+        if (!skin[i][j]) continue;
+        const a = -Math.PI + (j + .5) / PV_A * 2 * Math.PI, d = L.p1.clone().multiplyScalar(Math.cos(a)).addScaledVector(L.p2, Math.sin(a));
+        const u = underOuter(um, o, d, skin[i][j], med); if (u !== null && u > skin[i][j]) { skin[i][j] = u; over++; }
+      }
+    }
+  }
+  for (const { C } of per) for (let k = 0; k < C.length; k += 3) {
+    const i = Math.min(PV_T - 1, Math.max(0, Math.floor((C[k] - t0) / (t1 - t0) * PV_T))), j = Math.min(PV_A - 1, Math.floor((C[k + 1] + Math.PI) / (2 * Math.PI) * PV_A));
+    const r = C[k + 2]; if (skin[i][j] && r < .75 * skin[i][j]) continue; if (r > 1e-9) rs[i][j].push(r);
+  }
+  let need = [], want = [];
+  for (let i = 0; i < PV_T; i++) {
+    need.push([]); want.push([]);
+    for (let j = 0; j < PV_A; j++) {
+      const cs = rs[i][j]; let inner = null;
+      if (cs.length) { cs.sort((x, y) => x - y); inner = cs[Math.floor(cs.length / 10)]; }
+      if (inner && skin[i][j]) {
+        const f = (skin[i][j] + off) / inner;
+        need[i].push(f > 1 ? f : 0); want[i].push(f > 1 ? f : 1 + conform * (Math.min(1, f) - 1));
+      } else { need[i].push(null); want[i].push(null); }
+    }
+    if (skin[i].every((x) => x === null)) { need[i] = need[i].map(() => 1); want[i] = want[i].map(() => 1); }
+  }
+  need = pvSoften(pvFill(need).map((row) => row.map((n) => Math.min(1.8, n))), true);
+  want = pvSoften(pvFill(want).map((row) => row.map((w) => Math.min(1.8, Math.max(.6, w)))), false);
+  const grid = want.map((row, i) => row.map((w, j) => Math.max(w, need[i][j])));
+  const S = per.map(({ W, C }) => {   // stage 1: every vertex scaled from the axis by its cell (world)
+    const s = new Float32Array(W.length);
+    for (let k = 0; k < W.length; k += 3) {
+      const x = Math.min(PV_T - 1, Math.max(0, (C[k] - t0) / (t1 - t0) * PV_T - .5)), y = (C[k + 1] + Math.PI) / (2 * Math.PI) * PV_A - .5;
+      const i0 = Math.floor(x), fx = x - i0, i1 = Math.min(PV_T - 1, i0 + 1), jf = Math.floor(y), fy = y - jf, j0 = ((jf % PV_A) + PV_A) % PV_A, j1 = (j0 + 1) % PV_A;
+      const f = (grid[i0][j0] * (1 - fy) + grid[i0][j1] * fy) * (1 - fx) + (grid[i1][j0] * (1 - fy) + grid[i1][j1] * fy) * fx;
+      const along = C[k] * L.len, ax = L.A.x + L.u.x * along, ay = L.A.y + L.u.y * along, az = L.A.z + L.u.z * along;
+      s[k] = ax + (W[k] - ax) * f; s[k + 1] = ay + (W[k + 1] - ay) * f; s[k + 2] = az + (W[k + 2] - az) * f;
+    }
+    return s;
+  });
+  const knownS = skin.flat().filter((x) => x).sort((x, y) => x - y), medS = knownS.length ? knownS[knownS.length >> 1] : L.r;
+  pvPush(S, L, um, off, medS);
+  const geos = wear.parts.map((p, pi) => {
+    const s = S[pi], out = new Float32Array(s.length), ie = inv.elements;
+    for (let k = 0; k < s.length; k += 3) {
+      const wx = s[k], wy = s[k + 1], wz = s[k + 2];
+      out[k] = ie[0] * wx + ie[4] * wy + ie[8] * wz + ie[12]; out[k + 1] = ie[1] * wx + ie[5] * wy + ie[9] * wz + ie[13]; out[k + 2] = ie[2] * wx + ie[6] * wy + ie[10] * wz + ie[14];
+    }
+    const g = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(p.geo.attributes)) if (name !== 'position' && name !== 'normal') g.setAttribute(name, attr);
+    g.setAttribute('position', new THREE.BufferAttribute(out, 3)); if (p.geo.index) g.setIndex(p.geo.index);
+    g.computeVertexNormals();
+    return g;
+  });
+  if (old) old.geos.forEach((g) => g.dispose());
+  wear.pvCache[c.side] = { key, geos, over, grid };
+  return geos;
+}
+const previewOn = () => !!(wear && $('wPreview').checked && !wear.points && !wear.contour && !wear.ringMode);
 // ---- a pauldron on the shoulder joint: the same fit, in cells of direction from the joint instead of a limb's
 // cylinder (a dome reaches over the top of the shoulder, where the arm's cylinder has no skin). The skin there: every
 // triangle of the character near the joint (the shoulder, the collarbone, the top of the chest and the back);
@@ -5719,6 +5937,7 @@ function wearDraw() {
   for (const g of [...wearGroup.children]) { wearGroup.remove(g); if (g.isPoints) g.geometry.dispose(); }
   if (!wear) return;
   const mats = wearMatrices();
+  if (previewOn()) for (const c of mats) if (c.L && !c.geos) { const g = fitPreview(c); if (g) c.geos = g; }   // («Показать прилегание»)
   for (const { M, geos } of mats) {
     const g = new THREE.Group(); g.matrixAutoUpdate = false; g.matrix.copy(M); g.matrixWorldNeedsUpdate = true;
     wear.parts.forEach((p, i) => g.add(new THREE.Mesh(geos ? geos[i] : p.geo, p.mat)));
@@ -5762,6 +5981,7 @@ function wearDraw() {
 // surface points: each pulls the piece around it (smooth falloff over its radius), all in the piece's own space,
 // so the mirrored copy and blender_wear_fit.py get the same shape
 function wearDeform() {
+  wear.ver = (wear.ver || 0) + 1;   // (the fit preview's cache: the shape changed)
   for (const p of wear.parts) {
     const o = p.geo.userData.orig, a = p.geo.attributes.position, arr = a.array;
     arr.set(o);
@@ -6193,7 +6413,10 @@ function wearUnderList() {
     }).map((g) => g.userData.item));
   }
   $('wUnder').innerHTML = others.map((g) => `<label class="chk"><input type="checkbox" data-item="${g.userData.item}"${wear.under.has(g.userData.item) ? ' checked' : ''}> ${g.userData.item}</label>`).join('');
-  for (const c of $('wUnder').querySelectorAll('input')) c.onchange = () => { if (c.checked) wear.under.add(c.dataset.item); else wear.under.delete(c.dataset.item); };
+  for (const c of $('wUnder').querySelectorAll('input')) c.onchange = () => {
+    if (c.checked) wear.under.add(c.dataset.item); else wear.under.delete(c.dataset.item);
+    if (previewOn()) wearDraw();   // (the fit preview clears the pieces it goes over)
+  };
 }
 async function wearMode(on) {
   if (on && !poseOn) { await setPose(true); if (!poseOn) return; }
@@ -6409,6 +6632,13 @@ for (const id of ['wPos', 'wLen', 'wThick', 'wTwist', 'wGap']) $(id).addEventLis
 $('wMirror').addEventListener('input', () => { if (wear && isSkelMode()) wearRetargetAll(); wearEdited(); });
 $('wWall').addEventListener('input', () => { if (wear) { wearDeform(); wearEdited(); } });
 $('wInside').addEventListener('change', () => { if (wear) wearDraw(); });
+// (the fit preview follows its sliders at once; the gap redraws through wearEdited already)
+$('wPreview').addEventListener('change', () => { if (wear) wearDraw(); });
+let _pvFrame = 0;   // (a slider dragged: the preview once a frame, not once per step)
+$('wConform').addEventListener('input', () => {
+  if (!wear || !previewOn() || _pvFrame) return;
+  _pvFrame = requestAnimationFrame(() => { _pvFrame = 0; if (wear) wearDraw(); });
+});
 $('wOthers').addEventListener('change', () => { wearOthers.visible = wearOn && $('wOthers').checked; });
 for (const id of ['wPart', 'wSide']) $(id).addEventListener('change', () => {
   if (!wear || !wearAuto()) return;
