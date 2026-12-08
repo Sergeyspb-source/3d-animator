@@ -29,7 +29,7 @@
   .wearpanel.skel .limbonly { display:none; }
   .wearpanel.ready .limbonly:not(.manual), .wearpanel.ready .notready { display:none; }
   /* an opening's and a point's sliders only while one is chosen (else they change nothing) */
-  .wearpanel.noring .needring, .wearpanel.nopoint .needpoint { display:none !important; }
+  .wearpanel.noring .needring, .wearpanel.nopoint .needpoint, .wearpanel.nopts .needpts { display:none !important; }
   .wearpanel:not(.ready) .readyonly { display:none !important; }
   .wearpanel:not(.belt) .beltonly { display:none !important; }
   .wearpanel .beltonly input[type=number] { width:4.5em; }
@@ -207,7 +207,7 @@
     <div class="stage">
     <canvas id="cv"></canvas>
     <div class="badge" id="badge">{{ed.front_view}}</div>
-    <div class="wearpanel noring nopoint" id="wearPanel" hidden>
+    <div class="wearpanel noring nopoint nopts" id="wearPanel" hidden>
       <b>{{ed.armour_fitting_a_piece}}</b>
       <div id="wLibRow" hidden title="{{ed.armor_from_export_hint}}"><div class="small">{{ed.armor_from_export}}</div><div class="wtiles" id="wLibTiles"></div></div>
       <label>{{ed.piece_glb}} <input type="file" id="wFile" accept=".glb"></label>
@@ -250,6 +250,7 @@
         <button data-a="0">↖</button><button data-a="1">↑</button><button data-a="2">↗</button><button data-a="3">←</button><button data-a="4" class="on">•</button><button data-a="5">→</button><button data-a="6">↙</button><button data-a="7">↓</button><button data-a="8">↘</button></span></div>
       <div class="row limbonly manual"><button id="wMove" title="{{ed.arrows_on_the_piece_move_g}}">{{ed.move}}</button><button id="wRot" title="{{ed.rotate_about_the_middle_of_the_bone}}">{{ed.rotate}}</button><button id="wScale" title="{{ed.size_the_green_axis_is_the_length}}">{{ed.size}}</button></div>
       <div class="row limbonly manual"><button id="wPoints" title="{{ed.a_click_on_the_piece_places_a_point}}">{{ed.points}}</button><button id="wContour" title="{{ed.contour_hint}}">{{ed.contour}}</button><button id="wDel" title="{{ed.remove_the_selected_point_delete}}">{{ed.remove}}</button><button id="wDelAll" title="{{ed.remove_all_points_the_piece_returns}}">{{ed.remove_all}}</button></div>
+      <label class="limbonly manual needpts" title="{{ed.point_area_hint}}">{{ed.point_area}} <input type="range" id="wRad" min="0.05" max="1" step="0.01" value="0.25"></label>
       <label class="chk limbonly manual" title="{{ed.sym_pts_hint}}"><input type="checkbox" id="wSymPts"> {{ed.sym_pts}}</label>
       <div class="row limbonly manual"><button id="wRing" title="{{ed.click_on_the_edge_of_an_opening_arm}}">{{ed.opening}}</button><button id="wRingDel" title="{{ed.remove_the_selected_opening}}">{{ed.remove_the_opening}}</button></div>
       <label class="limbonly manual needring" title="{{ed.draws_the_edge_of_the_selected}}">{{ed.narrow_the_opening}} <input type="range" id="wRingS" min="0" max="0.6" step="0.01" value="0"></label>
@@ -260,7 +261,6 @@
         <button id="wHollow" title="{{ed.a_generated_piece_is_sometimes}}">{{ed.open_up}}</button></div>
       <div class="row limbonly"><button id="wRepaint" title="{{ed.hunyuan3d_paint_paints_the_texture}}">{{ed.repaint_for_the_shape}}</button></div>
       <label class="limbonly" title="{{ed.the_front_view_the_piece_was_made}}">{{ed.piece_picture}} <input type="file" id="wRef" accept="image/*"></label>
-      <label class="limbonly manual needpoint">{{ed.point_radius}} <input type="range" id="wRad" min="0.05" max="1" step="0.01" value="0.25"></label>
       <div class="row limbonly"><button id="wFit" title="{{ed.find_the_position_tilt_thickness_and}}">{{ed.fit_to_the_skin}}</button></div>
       <div id="wUnderBox" class="limbonly" hidden title="{{ed.under_hint}}"><div class="sub">{{ed.goes_over}}</div><div id="wUnder"></div></div>
       <div class="row"><button id="wReset">{{ed.reset}}</button><button id="wSave" title="{{ed.save_the_fitting_next_to_the}}">{{ed.save}}</button><button id="wApply" class="primary" title="{{ed.fit_in_blender_and_save}}">{{ed.put_on}}</button></div>
@@ -6109,6 +6109,10 @@ function wearDraw() {
       const q = handleNow(hd).applyMatrix4(M), near = nearSide(q, centre), on = i === wear.sel && tw === !!wear.selTw;
       const sp = new THREE.Mesh(sphereGeo, on ? COL.sel : near ? COL.bad : COL_FAR.bad);
       sp.scale.setScalar(near || on ? r : .75 * r); sp.renderOrder = 999;
+      if (i === wear.sel) {   // the area it pulls: one big point instead of many small ones fighting each other
+        const ar = new THREE.Mesh(sphereGeo, AREA_MAT); ar.scale.setScalar(hd.r * new V3().setFromMatrixScale(M).x);
+        ar.position.copy(q); ar.renderOrder = 998; wearGroup.add(ar);
+      }
       sp.position.copy(q); wearGroup.add(sp);
     });
   }
@@ -6270,6 +6274,7 @@ function nearSide(q, centre) {
   return q.clone().sub(centre).dot(_camDir) < 0;
 }
 const COL_FAR = { bad: mat(0xe5484d) };
+const AREA_MAT = new THREE.MeshBasicMaterial({ color: 0xffd31a, transparent: true, opacity: .22, depthWrite: false, depthTest: false });   // (over the piece: half of it is inside)
 COL_FAR.bad.opacity = .28;
 const pointsShown = () => !!(wear && (wear.points || wear.contour));   // the surface points: only while they are edited
 // ---- «Контур»: only the piece's edge to pull - its outline as the camera sees it, the neck, the arm holes, the hem
@@ -6496,6 +6501,7 @@ function wearPick(e) {   // a click on the first copy: an existing point (by scr
 function wearSelect(i, copy = wear.selCopy || 0, tw = false) {
   wear.sel = i; wear.selCopy = copy; wear.selTw = i >= 0 && tw; for (const id of ['wMove', 'wRot', 'wScale']) $(id).classList.remove('on');
   $('wearPanel').classList.toggle('nopoint', i < 0);
+  $('wearPanel').classList.toggle('nopts', !(wear.points || wear.contour || i >= 0));   // (the area: while points are edited)
   if (i >= 0) {
     const h = wear.handles[i]; $('wRad').value = h.r / pointUnit();
     wearPoint.position.copy(handleNow(selHandle()).applyMatrix4(wearCopyM())); wearPoint.quaternion.copy(wearHelper.quaternion);

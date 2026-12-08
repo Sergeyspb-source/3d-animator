@@ -1284,6 +1284,8 @@
  "ed.normal_2": "normal ${i.hinge.L.min}…${i.hinge.L.max}°",
  "ed.normal_green_sector_where_the_joint": "${hf.L.what}: normal ${hf.L.min}…${hf.L.max}°. Green sector — where the joint bends, red — where it does not.",
  "ed.not_put_on": " (not put on)",
+ "ed.point_area": "Area of an edit (the point's radius)",
+ "ed.point_area_hint": "How much of the surface one point pulls (the yellow sphere round the selected one). A large area with one point: many small points get in each other's way and bend a narrow spot. New points take this size, the selected one changes its own.",
  "ed.skirt": "Skirt (round the hips, from the waist down)",
  "ed.elbow_pad": "Elbow pad (a dome on the elbow)",
  "ed.knee_pad": "Knee pad (a dome on the knee)",
