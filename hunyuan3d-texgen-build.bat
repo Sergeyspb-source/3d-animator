@@ -22,4 +22,5 @@ cd /d "%SRC%\custom_rasterizer" || exit /b 1
 "%ENVDIR%\python.exe" -m pip install --no-build-isolation --no-deps . || exit /b 1
 cd /d "%SRC%\differentiable_renderer" || exit /b 1
 "%ENVDIR%\python.exe" -m pip install --no-build-isolation --no-deps . || exit /b 1
-"%ENVDIR%\python.exe" -c "import custom_rasterizer, mesh_processor; print('TEXGEN_EXT_OK')"
+rem torch first: the extensions load its CUDA DLLs
+"%ENVDIR%\python.exe" -c "import torch, custom_rasterizer, mesh_processor; print('TEXGEN_EXT_OK')"
