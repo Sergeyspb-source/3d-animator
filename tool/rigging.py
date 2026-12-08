@@ -16,11 +16,13 @@ from pathlib import Path
 
 import numpy as np
 from i18n import t as _t
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
-UNIRIG_ENV = Path(r"D:\conda\envs\unirig")
-BASH = r"D:\Git\bin\bash.exe"
-STAGE = Path(r"D:\conda\rig")
+UNIRIG_ENV = Path(_P.get("unirig_env"))
+BASH = _P.get("git_bash")   # Git for Windows' bash.exe, found by sf3d_paths
+STAGE = Path(_P.get("rig_stage"))   # no spaces in this path: UniRig's bash scripts break on them
+UNIRIG_SRC = Path(_P.get("unirig_src"))
 SCRIPTS = ROOT / "rig_scripts"
 SEEDS = [12345, 1, 2, 4, 3, 6]  # 12345 is UniRig's default; the others were tried on the test goblin
 
@@ -324,11 +326,20 @@ def rename_bones(src, dst, naming="mixamo"):
 
 
 # ------------------------------------------------------------------ UniRig run
+def _bash_path(p) -> str:
+    """D:\\conda\\rig -> /d/conda/rig (Git Bash)"""
+    p = Path(p).resolve()
+    return "/" + p.drive[0].lower() + p.as_posix()[2:] if p.drive else p.as_posix()
+
+
 def _run_bash(script, args, timeout=1500):
+    if not BASH:
+        raise RuntimeError("Git Bash (bash.exe of Git for Windows) is not found: install Git for Windows "
+                           "or set «git_bash» in tool/config.json")
     env = dict(os.environ)
     env["PATH"] = os.pathsep.join([str(UNIRIG_ENV), str(UNIRIG_ENV / "Scripts"), str(UNIRIG_ENV / "Library" / "bin"),
                                    env.get("PATH", "")])
-    env.update(HF_HOME=r"D:\conda\hf", TMP=r"D:\conda\tmp", TEMP=r"D:\conda\tmp",
+    env.update(_P.env_vars(), SF3D_UNIRIG_SRC=_bash_path(UNIRIG_SRC), SF3D_RIG_STAGE=_bash_path(STAGE),
                PYTHONIOENCODING="utf-8", PYTHONWARNINGS="ignore")
     r = subprocess.run([BASH, str(SCRIPTS / script).replace("\\", "/"), *map(str, args)], env=env,
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,

@@ -22,10 +22,11 @@ from ctypes import wintypes
 from pathlib import Path
 
 import sf3d_tool as T
+import sf3d_paths as _P  # noqa: E402
 from i18n import t as _t
 from models import CATEGORY_KEYS, drafts_root, source_work
 
-GAME_DEFAULT = Path(r"D:\My projects\game-project-godot")
+GAME_DEFAULT = _P.get("game_dir")   # "" when there is no game project here
 GAME_DIRS = ("assets", "source_assets", "game")   # where the game keeps models (its other folders: code, docs)
 PREFIXED = ("armour_gen", "wear", "creature_rebuild", "creature_clips", "clip_check", "hanim")   # <name>_<what> in these
 EXACT = ("landmark_rig", "creature_view", "hanim")                                               # <name> itself in these
@@ -156,6 +157,8 @@ def _busy(mid: str, active) -> str | None:
 
 def _game_copies(name: str, cfg, limit=6) -> list[str]:
     """Where the game's project has a file or folder of this name (read only; the game is never touched)."""
+    if not (cfg.get("game_dir") or GAME_DEFAULT):
+        return []
     root = Path(cfg.get("game_dir") or GAME_DEFAULT)
     hits = []
     for d in GAME_DIRS:

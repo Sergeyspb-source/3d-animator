@@ -16,6 +16,7 @@ import threading
 import subprocess
 from datetime import datetime
 from pathlib import Path
+import sf3d_paths as _P  # noqa: E402
 
 import i18n
 from i18n import t as _t
@@ -827,7 +828,7 @@ def contour_learn(cfg, req) -> dict:
            "piece": piece, "names": {n: LM.bone_names(n) for n in ("mixamo", "godot")}, "face": _face_marks(rigged),
            "learn": str(beard_template(cfg, piece))}
     (d / "learn.job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / "blender_hair_gen.py"), "--", str(d / "learn.job.json")],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -875,7 +876,7 @@ def made_preview(cfg, req) -> dict:
                "face": _face_marks(rigged) if piece == "beard" else {},   # (a beard by the face's markup: the mouth, the lips)
                "template": str(beard_template(cfg, piece)) if piece in ("beard", "hair", "brows") else ""}
         (d / f"{style}{tag}.job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
-        blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+        blender = cfg.get("blender_exe") or _P.blender()
         r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / script), "--", str(d / f"{style}{tag}.job.json")],
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -957,7 +958,7 @@ def generate(cfg, req) -> dict:
             job["under"] = _made_under(rigged, piece, style, req)
     (work / "job.json").write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
     (work / "weld.json").unlink(missing_ok=True)   # (the skin welded to the plate: only if this bake makes it - body_weld.py)
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     t = datetime.now()
     script = made[0] if made else "blender_armour_gen.py"
     r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / script), "--", str(work / "job.json")],
@@ -1100,7 +1101,7 @@ def qa(cfg, req) -> dict:
         job["held"] = {"skip": sorted({t[i] for t in tables for i in ids if i in t}), "shield": kind == "shield",
                        "fore": [t["hips" if kind == "sheath" else f"forearm_{sides[0]}"] for t in tables], "hips": [t["hips"] for t in tables]}
     (work / "qa_job.json").write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     t = datetime.now()
     r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / "blender_wear_qa.py"), "--", str(work / "qa_job.json")],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,

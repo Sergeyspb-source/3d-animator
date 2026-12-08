@@ -18,6 +18,7 @@ from pathlib import Path
 
 import i18n
 from i18n import t as _t
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 VIEWER = ROOT / "skeleton_view.html"
@@ -101,7 +102,7 @@ REQ_GO = "sf3d_creature_go"    # the hidden button it clicks
 
 
 def _run(cfg, script, args, ok, timeout=1800):
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / script), "--", *map(str, args)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

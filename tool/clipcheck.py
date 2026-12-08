@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from i18n import t as _t
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 # where a number becomes «visible» and «bad»: the floor and sliding against the model's height, the seam against the
@@ -26,7 +27,7 @@ def check(cfg, glb: Path, work: Path) -> tuple[str, dict]:
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     out = work / (glb.stem + "_check.json")
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / "blender_clip_check.py"), "--", str(glb), str(out)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

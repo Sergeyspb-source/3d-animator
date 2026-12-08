@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import sf3d_tool as T
+import sf3d_paths as _P  # noqa: E402
 import sf3d_ui as UI
 import hanim as HA
 import fbxanim as FA
@@ -141,7 +142,7 @@ def freemocap_task(value: str, rec: str, name: str, start, end, smooth):
         stem = re.sub(r"[^0-9A-Za-z_-]+", "_", (name or "").strip()).strip("_") or Path(rec).name
         out = FL.CLIPS / f"{stem}.fbx"
         task.set_lines([_t("web.fmc_running", Path(rec).name)])
-        info = FL.to_fbx(cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe", rec, out, stem,
+        info = FL.to_fbx(cfg.get("blender_exe") or _P.blender(), rec, out, stem,
                          float(start) if start not in (None, "") else None, float(end) if end not in (None, "") else None,
                          float(smooth) if smooth not in (None, "") else 2.0)
         task.set_lines([_t("web.fmc_done", out.name, info["frames"], round(info["frames"] / info["fps"], 1),

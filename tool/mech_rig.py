@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 
@@ -36,11 +37,11 @@ NOFLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _blender(cfg):
-    return cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    return cfg.get("blender_exe") or _P.blender()
 
 
 def _python(cfg):
-    p = cfg.get("python_exe") or r"D:\conda\envs\sf3d\python.exe"
+    p = cfg.get("python_exe") or _P.get("sf3d_python")
     return p if Path(p).exists() else sys.executable
 
 

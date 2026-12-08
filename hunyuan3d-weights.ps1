@@ -1,8 +1,9 @@
 # Downloads the Hunyuan3D-2mv shape models (multiview: the base one and the turbo one for «Fast shape», ~4.9 GB each)
-# into D:\conda\hf. Resumable: just run again.
-$env:HF_HOME = 'D:\conda\hf'; $env:TMP = 'D:\conda\tmp'; $env:TEMP = 'D:\conda\tmp'
-$env:HF_HUB_DISABLE_SYMLINKS_WARNING = '1'
-$py = 'D:\conda\envs\sf3d\python.exe'   # sf3d env already has huggingface_hub
+# into the Hugging Face cache of the engines' folder (tool\config.json «deps_root»). Resumable: just run again.
+. (Join-Path $PSScriptRoot 'tool\install\common.ps1')
+$P = Get-Sf3dPaths
+Set-Sf3dEnv $P
+$py = $P.Sf3dPy   # sf3d env already has huggingface_hub
 & $py -c @"
 from huggingface_hub import snapshot_download
 p = snapshot_download('tencent/Hunyuan3D-2mv',
@@ -11,3 +12,4 @@ p = snapshot_download('tencent/Hunyuan3D-2mv',
                     '*.md', 'LICENSE*'])
 print('WEIGHTS_DONE', p)
 "@
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

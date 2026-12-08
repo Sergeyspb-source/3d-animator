@@ -1,8 +1,9 @@
-# Downloads Hunyuan3D-2 texture models (delight + paint v2-0) into D:\conda\hf. Resumable.
+# Downloads Hunyuan3D-2 texture models (delight + paint v2-0) into the Hugging Face cache of the engines' folder (tool\config.json «deps_root»). Resumable.
 # Symlinks are forced off: this Windows account cannot create them (WinError 1314).
-$env:HF_HOME = 'D:\conda\hf'; $env:TMP = 'D:\conda\tmp'; $env:TEMP = 'D:\conda\tmp'
-$env:HF_HUB_DISABLE_SYMLINKS_WARNING = '1'
-$py = 'D:\conda\envs\sf3d\python.exe'
+. (Join-Path $PSScriptRoot 'tool\install\common.ps1')
+$P = Get-Sf3dPaths
+Set-Sf3dEnv $P
+$py = $P.Sf3dPy
 & $py -c @"
 import huggingface_hub.file_download as fd
 fd.are_symlinks_supported = lambda *a, **k: False
@@ -13,3 +14,4 @@ p = snapshot_download('tencent/Hunyuan3D-2', max_workers=3,
     ignore_patterns=['*/unet/diffusion_pytorch_model.bin', '*/vae/diffusion_pytorch_model.bin', '*.ckpt', '*.onnx', '*.msgpack'])
 print('TEXWEIGHTS_DONE', p)
 "@
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -4,14 +4,22 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $root   = Split-Path -Parent $PSScriptRoot
 $front  = Join-Path $root 'tool\web\front'
-$env_   = 'D:\conda\envs\sf3d'
+. (Join-Path $PSScriptRoot 'install\common.ps1')   # the engines' folder: tool\config.json «deps_root» (D:\conda here)
+$P      = Get-Sf3dPaths
+$env_   = $P.Sf3dEnv
 $port   = 7890
 $url    = "http://127.0.0.1:$port"
-$log    = 'D:\conda\tmp\ui.log'
-$errlog = 'D:\conda\tmp\ui.err.log'
+New-Item -ItemType Directory -Force $P.Tmp | Out-Null
+$log    = Join-Path $P.Tmp 'ui.log'
+$errlog = Join-Path $P.Tmp 'ui.err.log'
 
 function Test-Up { try { Invoke-WebRequest "$url/api/state" -UseBasicParsing -TimeoutSec 2 | Out-Null; $true } catch { $false } }
 function Show-Error($text) { [System.Windows.Forms.MessageBox]::Show($text, '3d-animator') | Out-Null }
+
+if (-not (Test-Path "$env_\python.exe") -and -not (Test-Up)) {
+    Show-Error "3d-animator ещё не установлен: нет окружения sf3d ($env_).`n`nЗапустите install.bat в папке программы.`n`n3d-animator is not installed yet: run install.bat in the program's folder."
+    exit 1
+}
 
 $server = $null
 if (-not (Test-Up)) {
@@ -39,7 +47,7 @@ if (-not (Test-Up)) {
             exit 1
         }
     }
-    $env:HF_HOME = 'D:\conda\hf'; $env:TMP = 'D:\conda\tmp'; $env:TEMP = 'D:\conda\tmp'
+    $env:HF_HOME = $P.HfHome; $env:TMP = $P.Tmp; $env:TEMP = $P.Tmp
     $env:PYTHONWARNINGS = 'ignore'; $env:ORT_LOGGING_LEVEL = '3'
     $env:PATH = "$env_;$env_\Scripts;$env_\bin;$env_\Library\bin;$env:PATH"
     $server = Start-Process "$env_\python.exe" -ArgumentList "`"$root\tool\web\server.py`"", '--port', $port `
@@ -68,7 +76,8 @@ $browser = @(
 
 if ($browser) {
     # Own profile = own browser process, so we can tell when the window is closed.
-    $win = Start-Process $browser -PassThru -ArgumentList "--app=$url", '--user-data-dir=D:\conda\app-profile',
+    $profileDir = Join-Path $P.Deps 'app-profile'
+    $win = Start-Process $browser -PassThru -ArgumentList "--app=$url", "`"--user-data-dir=$profileDir`"",
         '--no-first-run', '--start-maximized'
     $win.WaitForExit()
     Start-Sleep 2

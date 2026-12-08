@@ -2,3 +2,6 @@
 *.sh    text eol=lf
 *.patch text eol=lf
 *.yaml  text eol=lf
+# cmd.exe reads batch files best with CRLF (an LF-only .bat can break on labels and long lines)
+*.bat   text eol=crlf
+*.cmd   text eol=crlf

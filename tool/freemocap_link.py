@@ -25,17 +25,21 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+if str(Path(__file__).resolve().parent) not in sys.path:   # run as a script with -I
+    sys.path.append(str(Path(__file__).resolve().parent))
+import sf3d_paths as _P  # noqa: E402
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 CLIPS = ROOT.parent / "Animations" / "FreeMoCap"   # the clips made (the gallery's group «Own recordings»)
-POSE_PY = Path("D:/conda/envs/freemocap/python.exe")   # an environment with mediapipe 0.10 (video_pose.py)
+POSE_PY = Path(_P.get("freemocap_python"))   # an environment with mediapipe 0.10 (video_pose.py)
 VIDEOS = (".mp4", ".mov", ".avi", ".mkv", ".webm")
-VIDEO_DIR = Path("D:/conda/freemocap/videos")   # plain videos from one camera (a webcam, a phone) to make clips of
+VIDEO_DIR = Path(_P.get("freemocap_dir")) / "videos"   # plain videos from one camera (a webcam, a phone) to make clips of
 # where FreeMoCap keeps recordings: our sample folder, its own default under the home it is started with (the
 # launcher puts that home on D:), the user's real home; config "freemocap_recordings" adds one
-ROOTS = [Path(r"D:\conda\freemocap\recordings"), Path(r"D:\conda\freemocap\home\freemocap_data\recording_sessions"),
+ROOTS = [Path(_P.get("freemocap_dir")) / "recordings",
+         Path(_P.get("freemocap_dir")) / "home" / "freemocap_data" / "recording_sessions",
          Path.home() / "freemocap_data" / "recording_sessions"]
 
 # MediaPipe pose (33) and hand (21) points: our names
@@ -377,9 +381,9 @@ def video_points(video, out, start=None, end=None, queue=False):
     args = [str(ROOT / "video_pose.py"), str(video), str(out), "--start", str(start or 0)] + (
         ["--end", str(end)] if end else [])
     cmd = [str(POSE_PY), "-I"] + args
-    if queue:
+    if queue and _P.queue_script():
         cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-               r"D:\My projects\game-project-godot\tools\run_queued.ps1", "-Lane", "heavy", "-Exe", str(POSE_PY), "-I"] + args
+               _P.queue_script(), "-Lane", "heavy", "-Exe", str(POSE_PY), "-I"] + args
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=7200,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if "VIDEO_POSE_DONE" not in r.stdout:
@@ -433,7 +437,7 @@ if __name__ == "__main__":
     ap.add_argument("--fps", type=float)
     ap.add_argument("--glb")
     ap.add_argument("--queue", action="store_true")
-    ap.add_argument("--blender", default=r"D:\Blender 5.2\blender.exe")
+    ap.add_argument("--blender", default=_P.blender())
     a = ap.parse_args()
     print(json.dumps(to_fbx(a.blender, a.recording, a.out_fbx, a.name, a.start, a.end, a.smooth, a.facing, a.fps,
                             a.queue, a.glb), indent=1))

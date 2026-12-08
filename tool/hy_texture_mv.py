@@ -7,9 +7,13 @@ front view (RGBA or RGB, the background is removed if there is no alpha).
 """
 import argparse
 import os
+import sys
 import time
+from pathlib import Path
 
-os.environ.setdefault("HY3DGEN_MODELS", r"D:\conda\hy3dgen")  # keep caches off C:
+sys.path.append(str(Path(__file__).resolve().parent))
+import sf3d_paths as _P  # noqa: E402  (standard library only)
+os.environ.setdefault("HY3DGEN_MODELS", _P.get("hy3dgen_models"))  # keep caches off C:
 
 import torch  # noqa: E402  (must be imported before the native extensions)
 import trimesh  # noqa: E402

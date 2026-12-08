@@ -6,10 +6,11 @@
 #   -Root     where the WSL env, sources and builds go, e.g. D:\conda\wsl (a big disk, not C:); remembered in
 #             tool\config.json «pixal3d_root», so later runs need no -Root
 #   -Distro   the WSL distribution (default Ubuntu; it needs git and build-essential: sudo apt install git build-essential)
-#   -Arch     CUDA architecture of the card: 8.9 RTX 40xx (default), 8.6 RTX 30xx, 12.0 RTX 50xx
-param([string] $Root = '', [string] $Distro = '', [string] $Arch = '8.9')
+#   -Arch     CUDA architecture of the card: 8.9 RTX 40xx, 8.6 RTX 30xx, 12.0 RTX 50xx (default: asked from nvidia-smi)
+param([string] $Root = '', [string] $Distro = '', [string] $Arch = '')
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'tool\pixal3d\config.ps1')
+. (Join-Path $PSScriptRoot 'tool\install\common.ps1')   # (+ tool\pixal3d\config.ps1)
+if (-not $Arch) { $Arch = Get-GpuArch }
 if (-not $Root) { $Root = Get-P3Root }
 if (-not $Root) { throw 'give -Root <folder on a big disk>, e.g. -Root D:\conda\wsl (about 12 GB; it is remembered)' }
 $Root = [IO.Path]::GetFullPath($Root)

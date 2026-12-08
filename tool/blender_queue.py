@@ -22,10 +22,13 @@ import sys
 import time
 from ctypes import wintypes
 from pathlib import Path
+if str(Path(__file__).resolve().parent) not in sys.path:   # run as a script with -I
+    sys.path.append(str(Path(__file__).resolve().parent))
+import sf3d_paths as _P  # noqa: E402
 
-BLENDER = os.environ.get("BLENDER_EXE", r"D:\Blender 5.2\blender.exe")
+BLENDER = os.environ.get("BLENDER_EXE") or _P.blender()
 LANE = r"Local\GameProjectGodot_Lane_heavy"
-INFO = Path(r"D:\conda\tmp\blender_queue\holder.txt")
+INFO = _P.tmp_dir() / "blender_queue" / "holder.txt"
 BELOW_NORMAL = 0x00004000
 WAIT_OBJECT_0, WAIT_ABANDONED, WAIT_TIMEOUT = 0x0, 0x80, 0x102
 

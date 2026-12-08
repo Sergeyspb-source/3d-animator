@@ -18,8 +18,9 @@ from pathlib import Path
 
 import sys
 from i18n import t as _t
+import sf3d_paths as _P  # noqa: E402
 
-PY = sys.executable if sys.executable.lower().endswith("python.exe") else r"D:\conda\envs\sf3d\python.exe"
+PY = sys.executable if sys.executable.lower().endswith("python.exe") else _P.get("sf3d_python")
 VENDOR = Path(__file__).resolve().parent / "vendor" / "lipsync"
 WHISPER = "models--openai--whisper-small"
 
@@ -35,12 +36,12 @@ def tools(cfg):
 def whisper_env(cfg):
     """(env, online): reuse a Hugging Face cache that already has whisper-small, else allow one download."""
     env = dict(os.environ)
-    homes = [os.environ.get("HF_HOME"), cfg.get("hf_home"), r"D:\conda\hf", str(Path.home() / ".cache" / "huggingface")]
+    homes = [os.environ.get("HF_HOME"), cfg.get("hf_home"), _P.get("hf_home"), str(Path.home() / ".cache" / "huggingface")]
     for h in [h for h in homes if h]:
         if (Path(h) / "hub" / WHISPER).exists():
             env["HF_HOME"] = h
             return env, False
-    env["HF_HOME"] = cfg.get("hf_home") or r"D:\conda\hf"
+    env["HF_HOME"] = cfg.get("hf_home") or _P.get("hf_home")
     return env, True
 
 

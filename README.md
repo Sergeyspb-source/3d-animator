@@ -4,7 +4,7 @@
 
 Pictures in, game-ready 3D for Godot 4 out: models, skeletons, animations, armour and clothes, materials, effects, dungeon kits. Everything runs on your own GPU, and 8 GB is enough. It ties Stable Fast 3D, Hunyuan3D-2, TRELLIS.2, Pixal3D and UniRig together with Blender and Godot, behind one interface in English and Russian.
 
-> **A personal tool, shared as is.** It was built and tested on one machine (Windows 11, RTX 4060 Laptop 8 GB, 31 GB RAM). Some paths are hardcoded: read [Hardcoded paths](docs/GUIDE.md#hardcoded-paths) before installing.
+> **A personal tool, shared as is.** It was built and tested on one machine (Windows 11, RTX 4060 Laptop 8 GB, 31 GB RAM). The installer sets it up on another one; where everything goes: [Paths](docs/GUIDE.md#paths).
 
 ![The main window: the chains of work on the left, the model in the middle, its clips on the right](docs/images/en/ui_main.jpg)
 
@@ -25,26 +25,31 @@ One task queue for the GPU, undo and redo everywhere, deleting into the Recycle 
 
 ## Requirements
 
-- Windows 10/11, an NVIDIA GPU with 8 GB VRAM (CUDA 12), 32 GB RAM, about 60 GB of free disk.
-- Miniconda, Git for Windows, VS 2022 Build Tools (C++), CUDA Toolkit 12.1, Blender 5.2, Godot 4.7.2.
+- Windows 10/11 x64, an NVIDIA GPU with 8 GB VRAM, 32 GB RAM, 30–70 GB of free disk (by the components chosen), the internet.
 - A Hugging Face account: the SF3D weights are gated.
+- Everything else (Git, Miniconda, Node.js, VS 2022 Build Tools, Blender 5.2, Godot 4.7) the installer finds or installs through winget. No CUDA Toolkit in Windows: the CUDA compiler goes into the environments from conda.
 - Optional: Codex CLI (a ChatGPT subscription) or an OpenRouter key for the reference pictures.
 
 ## Install
 
-```powershell
-git clone https://github.com/Sergeyspb-source/3d-animator.git
-cd 3d-animator
-git clone https://github.com/Stability-AI/stable-fast-3d.git sf3d-src
-git clone https://github.com/Tencent-Hunyuan/Hunyuan3D-2.git hunyuan3d-src
-git clone https://github.com/VAST-AI-Research/UniRig.git unirig-src
-```
+1. Get the repository into a folder whose path has Latin letters only (spaces are fine):
+   ```powershell
+   git clone https://github.com/Sergeyspb-source/3d-animator.git
+   ```
+   or download the ZIP from GitHub and unpack it.
+2. Double-click **`install.bat`**. It is a wizard:
+   - **checks the computer** (Windows, the NVIDIA card and driver, memory) and installs the missing programs with winget;
+   - asks for **the engines' folder** (Python environments, model weights, caches: a big disk, no spaces in the path) and the language;
+   - lets you **pick the components** with their size and time (the base, Hunyuan3D-2, TRELLIS.2, UniRig, face points; Pixal3D, Direct3D-V3, trellis2.c are optional);
+   - asks for a **Hugging Face token** and checks the account's access to the gated weights;
+   - **installs** step by step with a log per step, the package versions pinned to the tested ones (`tool/install/locks`), the native parts built for your card;
+   - **checks** at the end what works.
 
-Then apply the patches and set up the `sf3d`, `hunyuan` and `unirig` environments (and TRELLIS.2 if you want it) step by step: [Installation](docs/GUIDE.md#installation).
+Run `install.bat` again any time: finished steps are skipped, so it resumes after an error and adds components; `install.bat -Check` only checks. The same steps by hand: [Installation](docs/GUIDE.md#installation).
 
-> **Pixal3D is optional and needs WSL.** This engine gives the most exact shape from 4 views. It needs **WSL2** (Linux inside Windows) and about **36 GB of weights**. The main installation does not install it, and **everything else works without it**: the engine is then greyed out with «not installed: needs WSL, see the README». To add it, turn WSL on and run its two scripts: [5c. Pixal3D](docs/GUIDE.md#5c-pixal3d-optional-the-most-exact-shape-from-4-views). A third one, `pixal3d-ext4.ps1`, gives it its own Linux disk on D: and makes it start about 3 times faster (443 → 157 s for the first model).
+> **Pixal3D is optional and needs WSL.** This engine gives the most exact shape from 4 views. It needs **WSL2** with Ubuntu (Linux inside Windows: `wsl --install -d Ubuntu` in an administrator PowerShell, then a restart) and about **36 GB of weights**; **everything else works without it**: the engine is then greyed out with «not installed: needs WSL, see the README». With WSL on, tick it in the installer; by hand: [5c. Pixal3D](docs/GUIDE.md#5c-pixal3d-optional-the-most-exact-shape-from-4-views). Its own Linux disk on the engines' drive (`pixal3d-ext4.ps1`, the installer runs it too) makes it start about 3 times faster (443 → 157 s for the first model).
 
-> **Shape detail and new colour are optional too.** Direct3D-V3 («shape detail» after TRELLIS.2 / Pixal3D and in «Improve») needs **WSL2** and ~20 GB on a big disk: `direct3d-install.ps1`. trellis2.c («Texture the finished model» in «Improve») is built from source with CUDA and needs ~6 GB of weights: `trellis2c-install.ps1`. Both use DINOv3, whose terms you accept on Hugging Face first. Without them the buttons are greyed out with the reason: [5d](docs/GUIDE.md#5d-direct3d-v3-and-trellis2c-optional-shape-detail-and-new-colour).
+> **Shape detail and new colour are optional too.** Direct3D-V3 («shape detail» after TRELLIS.2 / Pixal3D and in «Improve») needs **WSL2** and ~20 GB on a big disk. trellis2.c («Texture the finished model» in «Improve») is built from source with CUDA and needs ~6 GB of weights. Both use DINOv3, whose terms you accept on Hugging Face first (Meta approves by hand). Without them the buttons are greyed out with the reason: [5d](docs/GUIDE.md#5d-direct3d-v3-and-trellis2c-optional-shape-detail-and-new-colour).
 
 ## Run
 

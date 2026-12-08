@@ -37,6 +37,9 @@ import subprocess
 import sys
 import wave
 from pathlib import Path
+if str(Path(__file__).resolve().parent) not in sys.path:   # run as a script with -I
+    sys.path.append(str(Path(__file__).resolve().parent))
+import sf3d_paths as _P  # noqa: E402
 
 import numpy as np
 
@@ -73,8 +76,8 @@ def _base(name: str) -> str:
 
 # ------------------------------------------------------------------ paths
 def detector(cfg: dict) -> tuple[Path, Path]:
-    py = Path(cfg.get("facemark_python") or "D:/conda/envs/facemark/Scripts/python.exe")
-    task = Path(cfg.get("facemark_model") or "D:/conda/models/mediapipe/face_landmarker.task")
+    py = Path(cfg.get("facemark_python") or _P.get("facemark_python"))
+    task = Path(cfg.get("facemark_model") or _P.get("facemark_model"))
     return py, task
 
 

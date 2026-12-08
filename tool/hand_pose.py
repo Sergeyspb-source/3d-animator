@@ -20,11 +20,14 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+if str(Path(__file__).resolve().parent) not in sys.path:   # run as a script with -I
+    sys.path.append(str(Path(__file__).resolve().parent))
+import sf3d_paths as _P  # noqa: E402
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
-POSE_PY = Path("D:/conda/envs/freemocap/python.exe")   # an environment with mediapipe (hand_capture.py)
+POSE_PY = Path(_P.get("freemocap_python"))   # an environment with mediapipe (hand_capture.py)
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 # each finger's three bones as the captured points' segments (MediaPipe hand numbering)
 SEGS = {"thumb": [(1, 2), (2, 3), (3, 4)], "index": [(5, 6), (6, 7), (7, 8)], "middle": [(9, 10), (10, 11), (11, 12)],
@@ -290,7 +293,7 @@ def check(rigged, pose, cap, sides="LR"):
 
 
 PICS_VIDEOS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".mp4", ".mov", ".avi", ".mkv", ".webm")
-SOURCE_DIR = Path("D:/conda/freemocap/videos")   # where the hand's pictures and videos are put (as for FreeMoCap)
+SOURCE_DIR = Path(_P.get("freemocap_dir")) / "videos"   # where the hand's pictures and videos are put (as for FreeMoCap)
 
 
 def sources(folder=None):

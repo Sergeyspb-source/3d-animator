@@ -8,9 +8,9 @@ Everything runs on your own GPU. The only cloud piece is the optional reference-
 
 It glues several open-source models together (Stable Fast 3D, Hunyuan3D-2, TRELLIS.2, UniRig) with Blender and Godot scripts. It has its own interface (a page in an app window) in English and Russian and two command-line tools.
 
-> **Status: personal tool, shared as is.** It was built and tested on a single machine (Windows 11, RTX 4060 Laptop 8 GB VRAM, 31 GB RAM). Many paths are hardcoded, so read [Hardcoded paths](#hardcoded-paths) before installing.
+> **Status: personal tool, shared as is.** It was built and tested on a single machine (Windows 11, RTX 4060 Laptop 8 GB VRAM, 31 GB RAM). `install.bat` sets it up on another one; where everything goes: [Paths](#paths).
 
-> **Pixal3D is optional.** The Pixal3D engine (the most exact shape from 4 views in «Make a model») needs **WSL2** (the Linux subsystem of Windows) and about **36 GB of weights** to download (34 GB of them its shape models; 19 GB stay on the disk after the bf16 copies). The main installation below does not install WSL, Pixal3D or its weights, and **everything else works without it**: the engine is then shown greyed out with «not installed: needs WSL, see the README». To add it, turn WSL on and run its two scripts: [5c. Pixal3D](#5c-pixal3d-optional-the-most-exact-shape-from-4-views).
+> **Pixal3D is optional.** The Pixal3D engine (the most exact shape from 4 views in «Make a model») needs **WSL2** (the Linux subsystem of Windows) and about **36 GB of weights** to download (34 GB of them its shape models; 19 GB stay on the disk after the bf16 copies). The installer offers it only when WSL with Ubuntu is on, and **everything else works without it**: the engine is then shown greyed out with «not installed: needs WSL, see the README». To add it, turn WSL on and tick it in `install.bat`, or run its scripts: [5c. Pixal3D](#5c-pixal3d-optional-the-most-exact-shape-from-4-views).
 
 ![The main window: the skeleton knight's clips on the right, the model in the middle, the chains of work on the left](images/en/ui_main.jpg)
 
@@ -20,7 +20,7 @@ It glues several open-source models together (Stable Fast 3D, Hunyuan3D-2, TRELL
 
 - [What it does](#what-it-does)
 - [How to work with the tools](#how-to-work-with-the-tools) (screenshots)
-- [Requirements](#requirements) · [Hardcoded paths](#hardcoded-paths) · [Installation](#installation) · [Running](#running)
+- [Requirements](#requirements) · [Paths](#paths) · [Installation](#installation) · [Running](#running)
 - [Creatures](#creatures) · [Armour fitting in detail](#armour-fitting-in-detail) · [Animation gallery](#animation-gallery-1)
 - [Repository layout](#repository-layout) · [Third-party licences](#third-party-licences)
 
@@ -453,102 +453,74 @@ The Godot check then builds a heightmap ground of our own at 2.5 m, levels the p
 
 ## Requirements
 
-**Hardware:** an NVIDIA GPU with **8 GB VRAM** or more (CUDA 12.x driver), 32 GB RAM recommended, and about **60 GB** of free disk for environments, model weights and caches.
+**Hardware:** an NVIDIA GPU with **8 GB VRAM** or more (a driver with CUDA 12.8 or newer for UniRig), 32 GB RAM recommended, and **30–70 GB** of free disk for environments, model weights and caches, by the components chosen.
 
-**Software you must install yourself** (none of it is bundled):
+**Software** (none of it is bundled; `install.bat` finds it or installs it with winget, the versions below):
 
 | What | Version used | Needed for |
 |---|---|---|
 | Windows 10/11 x64 | 11 | everything (scripts are `.bat`/`.ps1`) |
-| [Miniconda](https://docs.anaconda.com/miniconda/) | any recent | the three Python environments |
-| [Git for Windows](https://git-scm.com/download/win) | any | cloning; **its `bash.exe` runs UniRig** |
-| [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++" | 2022 | compiling SF3D, Hunyuan3D-Paint and UniRig native extensions |
-| [CUDA Toolkit 12.1](https://developer.nvidia.com/cuda-12-1-0-download-archive) | 12.1 | compiling SF3D's `texture_baker` (Hunyuan gets its own `nvcc` from conda) |
+| [Miniconda](https://docs.anaconda.com/miniconda/) | any recent | the Python environments (their packages come from conda-forge, no Anaconda channel terms) |
+| [Git for Windows](https://git-scm.com/download/win) | any | cloning the engines; **its `bash.exe` runs UniRig** |
+| [Node.js](https://nodejs.org/) | 18+ | building the interface's page |
+| [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++" | 2022 | compiling SF3D, Hunyuan3D-Paint, TRELLIS.2 and UniRig native parts |
 | [Blender](https://www.blender.org/download/) | 5.2 | rigging, animation, equipment, kits, destructibles, previews |
 | [Godot](https://godotengine.org/download) (console exe) | 4.7.2 | building FX / kit / destructible scenes, the fitting room |
-| [Hugging Face account](https://huggingface.co/join) | – | SF3D weights are **gated**: accept the licence at [stabilityai/stable-fast-3d](https://huggingface.co/stabilityai/stable-fast-3d) and log in |
+| [Hugging Face account](https://huggingface.co/join) | – | SF3D weights are **gated**: accept the licence at [stabilityai/stable-fast-3d](https://huggingface.co/stabilityai/stable-fast-3d) and save a token |
+| [F3D](https://f3d.app/) | 3+ | *optional*: model thumbnails in the pickers |
 | [Codex CLI](https://github.com/openai/codex) (`npm i -g @openai/codex`, then `codex login`) | 0.160 | *optional*: Reference tab with a ChatGPT subscription |
 | OpenRouter API key | – | *optional*: Reference tab without Codex |
 
+No CUDA Toolkit is installed in Windows: each environment that compiles CUDA code gets NVIDIA's `nvcc` 12.1 from conda (`nvidia/label/cuda-12.1.0`). The native parts are built for the card's own architecture (`nvidia-smi --query-gpu=compute_cap`).
+
 ---
 
-## Hardcoded paths
+## Paths
 
-The scripts assume this layout. The easiest route is to reproduce it. Otherwise, edit the places listed below.
+Everything big lives in one **engines' folder** (`deps_root`): the Python environments, model weights, caches, builds. Its order: the environment variable `SF3D_DEPS`, then `tool\config.json` «deps_root» (the installer writes it), then `D:\conda` when it has `envs` (the original machine), then `<the repository's drive>:\sf3d-deps`. The path must have no spaces (conda and UniRig's bash scripts break on them). The rules live in two places that agree: `tool\sf3d_paths.py` (Python) and `tool\install\common.ps1` (the scripts and launchers); `python tool\sf3d_paths.py` prints what this machine resolves to.
 
-| Path | Purpose | Where it is set |
+| Inside the engines' folder | What | `tool\config.json` key to put it elsewhere |
 |---|---|---|
-| `D:\conda\envs\sf3d`, `...\hunyuan`, `...\unirig` | Python environments | `sf3d-env.bat`, `tool\launch_ui.ps1`, `tool\sf3d_ui.py` (`HY_PY`), `tool\rigging.py` (`UNIRIG_ENV`), install scripts |
-| `D:\conda\hf`, `D:\conda\hy3dgen` | Hugging Face / Hunyuan model cache | same files + `tool\hy_pipeline.py`, `tool\hy_texture_mv.py` |
-| `D:\conda\tmp`, `D:\conda\pip-cache`, `D:\conda\pkgs` | temp files and caches (kept off C:) | launchers and install scripts |
-| `D:\conda\rig` | staging folder for UniRig (its bash scripts break on spaces in paths) | `tool\rigging.py` (`STAGE`) |
-| `D:\Git\bin\bash.exe` | Git Bash for UniRig | `tool\rigging.py` (`BASH`) |
-| `<repo>\hunyuan3d-src` | Hunyuan3D source | `tool\sf3d_ui.py` (`HY_SRC`) |
-| `D:\conda\trellis`, `D:\conda\hf\trellis2-gguf\q8` | TRELLIS.2 build (`trellis-cli.exe` + ggml DLLs) and its weights | `trellis2-install.ps1`, `trellis2-weights.ps1`, `tool\sf3d_ui.py` (`TRELLIS_*`); `tool\config.json` keys `trellis_exe`, `trellis_models`, `trellis_cuda_bin` override them |
-| *(none hardcoded: your choice)* | Pixal3D in WSL (optional): env, sources, builds; the shape weights (bf16 copies) and DINOv3 | `tool\config.json` keys `pixal3d_root`, `pixal3d_weights`, `pixal3d_dino`, `pixal3d_distro`, written by `pixal3d-install.ps1 -Root <folder>` and `pixal3d-weights.ps1` (default `<hf_home>\pixal3d`, `<hf_home>\dinov3-vitl16-camenduru`); the environment variables `SF3D_PIXAL3D_ROOT`, `SF3D_PIXAL3D_WEIGHTS`, `SF3D_PIXAL3D_DINO`, `SF3D_PIXAL3D_DISTRO` override them |
-| Blender, Godot, export/work/input folders, interface language | | `tool\config.json` (also editable in the Settings window) |
+| `envs\sf3d`, `envs\hunyuan`, `envs\unirig`, `envs\facemark` | Python environments | `sf3d_python`, `hunyuan_python`, `unirig_env`, `facemark_python` |
+| `hf`, `hy3dgen` | Hugging Face cache (with the token, `hf\token`), Hunyuan's models | `hf_home`, `hy3dgen_models` |
+| `tmp`, `pip-cache`, `pkgs`, `install-logs` | temp files, caches, the installer's logs | `tmp_dir` |
+| `rig` | UniRig's staging (no spaces) | `rig_stage` |
+| `trellis`, `hf\trellis2-gguf\q8` | TRELLIS.2 build and weights | `trellis_exe`, `trellis_models`, `trellis_cuda_bin` |
+| `t2c`, `wsl\...` | trellis2.c; Pixal3D / Direct3D-V3 in WSL | `t2c_*`, `pixal3d_*`, `direct3d_distro` (written by their scripts) |
 
-The repository itself can live anywhere. The original lives at `D:\My projects\SF3D`; paths with spaces are fine for everything except UniRig staging.
+Found where their installers put them unless `tool\config.json` names them: Blender (`blender_exe`), Godot (`godot_exe`), Git Bash (`git_bash`), F3D (`f3d_exe`), Node.js (`node_exe`). Next to the repository: the engines' sources `sf3d-src`, `hunyuan3d-src`, `unirig-src` (cloned by the scripts at pinned commits) and, by default, `export`, `work`, `input` (`export_dir`, `work_dir`, `input_dir`; the export folder is also in the Settings window).
+
+The repository itself can live anywhere whose path has Latin letters only; spaces are fine. The original lives at `D:\My projects\SF3D` with the engines' folder `D:\conda`.
 
 ---
 
 ## Installation
 
-Run everything from an **Anaconda/Miniconda PowerShell prompt** at the repository root.
+**The easy way: double-click `install.bat`** (see the README). The wizard checks the computer, installs the missing programs with winget, asks for the engines' folder, the components and a Hugging Face token, runs the scripts below one after another with a log per step (`<engines' folder>\install-logs`; finished steps are skipped on the next run) and checks at the end what works (`tool\install\doctor.py`; `install.bat -Check` runs only that). The steps by hand follow; each script reads the engines' folder from `tool\config.json` (`deps_root`, see [Paths](#paths)), clones its engine at the commit the app is tested with and installs the package versions of `tool\install\locks\<env>.txt`. Run them from a PowerShell prompt at the repository root; Miniconda, Git, Node.js and VS 2022 Build Tools must be there.
 
-### 1. Clone this repository and the three model repositories next to it
-
-The model repositories are **not** included here. Clone them into these exact folder names:
+### 1. The engines' folder
 
 ```powershell
-git clone https://github.com/Sergeyspb-source/3d-animator.git
-cd 3d-animator
-
-git clone https://github.com/Stability-AI/stable-fast-3d.git sf3d-src
-git clone https://github.com/Tencent-Hunyuan/Hunyuan3D-2.git hunyuan3d-src
-git clone https://github.com/VAST-AI-Research/UniRig.git unirig-src
-
-# UniRig: use the community Windows support PR #70
-git -C unirig-src fetch origin pull/70/head:pr70
-git -C unirig-src checkout pr70
+# a big disk, no spaces; skip it to use D:\conda (when it exists) or <repo drive>:\sf3d-deps
+. .\tool\install\common.ps1; Set-P3Settings @{ deps_root = 'E:/sf3d-deps' }
 ```
 
-### 2. Apply the local patches (folder `patches\`)
+### 2. Sources and local patches
+
+The scripts clone the engines next to the repository (`sf3d-src`, `hunyuan3d-src`, `unirig-src`) at pinned commits and apply the local patches (folder `patches\`): Hunyuan3D-Paint loads its UNet from `.safetensors` (the 3.5 GB `.bin` is not needed); UniRig takes the community Windows support (pull request #70) and the low-memory skeleton configs for 8 GB cards.
+
+### 3. SF3D environment (`sf3d`): the interface, SF3D, materials, glue code
 
 ```powershell
-# Hunyuan3D-Paint: load the UNet from .safetensors so the 3.5 GB .bin is not needed
-git -C hunyuan3d-src apply ..\patches\hunyuan3d-paint-safetensors.patch
-
-# UniRig: low-memory skeleton configs for 8 GB GPUs
-Copy-Item -Recurse -Force patches\unirig\configs\* unirig-src\configs\
+powershell -ExecutionPolicy Bypass -File sf3d-install.ps1      # env (Python 3.10) + nvcc 12.1 + PyTorch 2.4.1 cu121 + packages + texture_baker / uv_unwrapper (~30 min, ~9 GB)
+powershell -ExecutionPolicy Bypass -File tool\install\build-page.ps1   # the interface's page (Node.js 18+)
 ```
 
-### 3. SF3D environment (`sf3d`): GUI, SF3D, materials, glue code
-
-There is no install script for this step yet. Run these commands by hand. Open the "x64 Native Tools Command Prompt for VS 2022" first, so the C++/CUDA extensions compile:
-
-```powershell
-conda create -p D:\conda\envs\sf3d python=3.10 -y
-$py = 'D:\conda\envs\sf3d\python.exe'
-& $py -m pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cu121
-& $py -m pip install setuptools==69.5.1 wheel
-cd sf3d-src
-& $py -m pip install -r requirements.txt          # builds texture_baker and uv_unwrapper
-cd ..
-& $py -m pip install -r tool\web\requirements.txt   # the interface's server: FastAPI, uvicorn
-# extra modules used by this toolkit (not in SF3D's requirements)
-& $py -m pip install scikit-image scipy matplotlib fast-simplification onnxruntime-gpu
-# log in so the gated SF3D weights can download on first run
-& $py -m huggingface_hub.commands.huggingface_cli login
-```
+The SF3D weights are **gated**: accept the licence at [stabilityai/stable-fast-3d](https://huggingface.co/stabilityai/stable-fast-3d) and save a token of that account in `<hf_home>\token` (the installer does it; by hand: `& <env>\python.exe -m huggingface_hub.commands.huggingface_cli login` with `HF_HOME` set to the engines' `hf`). They download on the first model.
 
 ### 4. Robust Weight Transfer dependencies (equipment tab)
 
-`tool\vendor\rwt\weighttransfer.py` is vendored (GPL-3.0, see `tool\vendor\rwt\LICENSE` and `source_manifest.json`). Its compiled dependencies are **not** in git. Install them into the vendor folder:
-
-```powershell
-D:\conda\envs\sf3d\python.exe -m pip install --target tool\vendor\rwt\deps libigl==2.6.1 robust_laplacian==1.0.0
-```
+`tool\vendor\rwt\weighttransfer.py` is vendored (GPL-3.0, see `tool\vendor\rwt\LICENSE` and `source_manifest.json`). Its compiled dependencies are **not** in git: `sf3d-install.ps1` installs them into `tool\vendor\rwt\deps` (libigl 2.6.1, robust_laplacian 1.0.0).
 
 ### 4b. Lip sync (optional, Character → Lipsync)
 
@@ -563,6 +535,8 @@ In Godot: copy `tool\godot\face_curves_clip.gd` and `face_curves_player.gd` into
 
 ### 4c. Face from a video (optional, Character → Face → Speech → «Face from a video»)
 
+Install (this one and «Face by its points» in Models → Improve): `powershell -ExecutionPolicy Bypass -File facemark-install.ps1` — a venv `envs\facemark` made from the sf3d env's Python with MediaPipe 0.10.21 (`tool\install\locks\facemark.txt`) and the `face_landmarker.task` model, SHA-256 checked (~1 GB, ~3 min).
+
 A video file or a recording from the webcam (recorded in the page; the browser asks for the camera on the first press)
 becomes a face clip of the same `.face.json` kind: MediaPipe Face Landmarker (Apache-2.0, `tool\face_mocap_detect.py`,
 in the environment of `facemark_python`, model `facemark_model` from `tool\config.json`) reads the 52 ARKit-named scores,
@@ -572,7 +546,7 @@ folded into near ones or left out), adds the head's turn and the gaze as angle c
 `eyeYaw/Pitch`, degrees) and takes the video's sound (or silence of the same length). About one second of work per
 second of video on the CPU. Options: the clip's name, the video's sound, «Expression strength», the calm face's length.
 The tab shows the source video under the panel and «Open in Godot» (the fitting room saying that line). Command line:
-`D:\conda\envs\sf3d\python.exe -I tool\face_mocap.py <video> <character>_landmarks_rigged.glb --name <clip> [--rest 1] [--strength 1]`
+`<engines' folder>\envs\sf3d\python.exe -I tool\face_mocap.py <video> <character>_landmarks_rigged.glb --name <clip> [--rest 1] [--strength 1]`
 (or `--camera 0 --seconds 15`). In Godot copy `face_curves_bones.gd` beside the player too: it turns the head, neck and
 eyes by the angle curves on top of the body's animation. For speech lines the mouth is cleaner from the lip sync; the
 video is for acting — brows, blinks, smiles, the head and the gaze. The «Mouth from the lip sync» tick
@@ -585,13 +559,13 @@ filmed lips do not move (someone speaking off screen), the mouth stays the video
 ### 5. Hunyuan3D-2 environment (`hunyuan`): multi-view models and texturing
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File hunyuan3d-install.ps1        # env + PyTorch 2.4.1 cu121 + hy3dgen
+powershell -ExecutionPolicy Bypass -File hunyuan3d-install.ps1        # sources + patch, env + PyTorch 2.4.1 cu121 + pinned packages + hy3dgen
 powershell -ExecutionPolicy Bypass -File hunyuan3d-texgen-install.ps1 # nvcc 12.1 from conda + builds custom_rasterizer / mesh_processor (needs VS 2022 Build Tools)
 powershell -ExecutionPolicy Bypass -File hunyuan3d-weights.ps1        # shape models tencent/Hunyuan3D-2mv: base and turbo (fp16)
 powershell -ExecutionPolicy Bypass -File hunyuan3d-texgen-weights.ps1 # delight + paint models
 ```
 
-The build script `hunyuan3d-texgen-build.bat` has `TORCH_CUDA_ARCH_LIST=8.9` (RTX 40xx). **Change it to match your GPU** (8.6 for RTX 30xx, 12.0 for RTX 50xx).
+The texturing parts are built for the card's own CUDA architecture (`nvidia-smi`; `hunyuan3d-texgen-build.bat` takes it from `SF3D_CUDA_ARCH`).
 
 The shape model is built without the random initialisation its weights overwrite at once (`tool\fastload.py`): its load takes 13 s instead of 38–49 s and the shape is the same bit for bit. A weight the file does not bring is initialised as before; anything unexpected and the model is built the ordinary way. `SF3D_FASTLOAD=0` turns it off.
 
@@ -600,11 +574,11 @@ The shape model is built without the random initialisation its weights overwrite
 [trellis.cpp](https://github.com/pwilkin/trellis.cpp) is a C++/GGML port of Microsoft's TRELLIS.2 image-to-3D model. It is built from source at a pinned commit, with the CUDA 12.1 toolkit of the `hunyuan` env (step 5 first) and VS 2022 Build Tools:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File trellis2-install.ps1   # clone + build -> D:\conda\trellis\trellis-cli.exe (~25 min)
+powershell -ExecutionPolicy Bypass -File trellis2-install.ps1   # clone + build -> <engines' folder>\trellis\trellis-cli.exe (~25 min)
 powershell -ExecutionPolicy Bypass -File trellis2-weights.ps1   # ilintar/trellis2-gguf, Q8, the res-512 set: 8 files, 7.2 GB, SHA-256 checked (-Quant q4: the lighter set; -Cascade: + the 1024 cascade, 2.75 GB)
 ```
 
-The build is for `CMAKE_CUDA_ARCHITECTURES=89` (RTX 40xx); **change it in `trellis2-install.ps1` to match your GPU** (86 for RTX 30xx, 120 for RTX 50xx). Detail 512 runs on the main weights; the 1024 cascade needs two more files (`trellis2-weights.ps1 -Cascade`, 2.75 GB), fits an 8 GB card and is then the default (see «TRELLIS.2 detail» below). At run time the app puts the `hunyuan` env's `bin` on PATH for the CUDA runtime and cuBLAS DLLs.
+The build is for the card's own CUDA architecture (`nvidia-smi`: 89 for RTX 40xx, 86 for RTX 30xx, 120 for RTX 50xx). Detail 512 runs on the main weights; the 1024 cascade needs two more files (`trellis2-weights.ps1 -Cascade`, 2.75 GB), fits an 8 GB card and is then the default (see «TRELLIS.2 detail» below). At run time the app puts the `hunyuan` env's `bin` on PATH for the CUDA runtime and cuBLAS DLLs.
 
 ### 5c. Pixal3D (optional): the most exact shape from 4 views
 
@@ -614,7 +588,7 @@ The build is for `CMAKE_CUDA_ARCHITECTURES=89` (RTX 40xx); **change it in `trell
 
 1. In PowerShell **as administrator**: `wsl --install -d Ubuntu`, then restart Windows.
 2. Open «Ubuntu» from the Start menu once: it asks for a Linux user name and password.
-3. In that Ubuntu window: `sudo apt update && sudo apt install -y git build-essential`.
+3. In that Ubuntu window: `sudo apt update && sudo apt install -y git build-essential` (or `powershell -ExecutionPolicy Bypass -File tool\install\wsl-prep.ps1`, which does it as root and checks the card from inside WSL).
 4. Check that Linux sees the graphics card: `wsl -d Ubuntu -- nvidia-smi`. If it does not, update the NVIDIA driver in Windows (do not install a driver inside Ubuntu).
 
 **2. Install the engine and its weights** (from the repository root; pick a folder on a big disk, not C:, for `-Root`):
@@ -624,7 +598,7 @@ powershell -ExecutionPolicy Bypass -File pixal3d-install.ps1 -Root D:\conda\wsl 
 powershell -ExecutionPolicy Bypass -File pixal3d-weights.ps1   # shows sizes and licences first; Pixal3D shape weights (MIT), DINOv3 (Meta DINOv3 License), NAF (Apache-2.0): 35.6 GB, SHA-256 checked, then bf16 copies (19 GB stay)
 ```
 
-Both scripts remember their folders in `tool\config.json` (`pixal3d_root`, `pixal3d_distro`, `pixal3d_weights`, `pixal3d_dino`), so a second run needs no parameters. The weights go to `<hf_home>\pixal3d` and `<hf_home>\dinov3-vitl16-camenduru` (`hf_home` of `tool\config.json`) unless you give `-Weights <folder> -Dino <folder>`. Restart the interface afterwards: «Pixal3D» becomes active. The build is for `TORCH_CUDA_ARCH_LIST=8.9` (RTX 40xx); give `-Arch 8.6` (RTX 30xx) or `-Arch 12.0` (RTX 50xx) to `pixal3d-install.ps1`. The shape flows ship in float32 but the model keeps most of them in bf16: the bf16 copies give the same model bit for bit and load in 14 s instead of 50 s each (the model is also built without its random initialisation, which every weight overwrites). A run holds the machine-wide heavy lane (the same one as `tool\blender_queue.py`), uses 4.4 GB of video memory, and «Cancel» stops it inside WSL too.
+Both scripts remember their folders in `tool\config.json` (`pixal3d_root`, `pixal3d_distro`, `pixal3d_weights`, `pixal3d_dino`), so a second run needs no parameters. The weights go to `<hf_home>\pixal3d` and `<hf_home>\dinov3-vitl16-camenduru` (`hf_home` of `tool\config.json`) unless you give `-Weights <folder> -Dino <folder>`. Restart the interface afterwards: «Pixal3D» becomes active. The build is for the card's own CUDA architecture (`nvidia-smi`); `-Arch 8.6` / `8.9` / `12.0` given to `pixal3d-install.ps1` overrides it. The shape flows ship in float32 but the model keeps most of them in bf16: the bf16 copies give the same model bit for bit and load in 14 s instead of 50 s each (the model is also built without its random initialisation, which every weight overwrites). A run holds the machine-wide heavy lane (the same one as `tool\blender_queue.py`), uses 4.4 GB of video memory, and «Cancel» stops it inside WSL too.
 
 **3. Faster start (optional, recommended).** WSL reads a Windows disk (`/mnt/d/...`) through a slow bridge (9P: about 120 MB/s, nothing kept between runs), so every run re-read 50 thousand files of its Python environment and 10 GB of weights: on an RTX 4060 laptop 2/3 of the time went on that. This script gives Pixal3D its own WSL distribution whose Linux disk is a file in `-Root` (again a big disk, not C:), copies the environment, sources and weights onto it and switches `pixal3d_distro` in `tool\config.json` to it. Nothing is downloaded: the new system is a copy of your Ubuntu without `/home`.
 
@@ -655,15 +629,14 @@ Both write their settings into `tool\config.json` (`direct3d_distro`; `t2c_exe`,
 ### 6. UniRig environment (`unirig`): auto-rigging
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File unirig-install.ps1   # env py3.11 + torch cu128 + spconv + flash-attn shim
-unirig-build-ext.bat                                          # only if torch_scatter / torch_cluster failed to install
+powershell -ExecutionPolicy Bypass -File unirig-install.ps1   # UniRig PR #70 + low-memory configs, env py3.11 + torch 2.11 cu128 + pinned packages + spconv, torch_scatter / torch_cluster built from source (CPU, unirig-build-ext.bat), flash-attn shim
 ```
 
 UniRig weights (`VAST-AI/UniRig`) download from Hugging Face on the first rig.
 
 ### 7. Configure
 
-On first start, `tool\config.example.json` is used. To change the paths or the language, copy it to `tool\config.json` (this file is git-ignored) and set `lang` (`en` or `ru`), `blender_exe`, `godot_exe`, `export_dir`, `work_dir` and `input_dir`. You can also do it in the Settings window and the 🌐 menu.
+The installer writes `tool\config.json` (git-ignored): `deps_root`, `lang`, `blender_exe`, `godot_exe`. Without it `tool\config.example.json` is used, and its empty keys mean this machine's defaults (see [Paths](#paths)). By hand: copy the template to `tool\config.json` and set `lang` (`en` or `ru`) and any path you want elsewhere; the export folder is also in the Settings window, the language in the 🌐 menu. To check what is installed and works: `install.bat -Check`.
 
 ---
 
@@ -785,15 +758,19 @@ D:\conda\envs\sf3d\python.exe tool\anim_gallery.py "<character>_landmarks_rigged
 ## Repository layout
 
 ```
+install.bat                   the installer wizard (tool/install/wizard.ps1); install.bat -Check: what works
 3d-animator.vbs / 3d-animator.bat     the interface's launchers (7890)
 sf3d-tool.bat / sf3d-batch.bat CLI launchers
 sf3d-env.bat                  environment for the sf3d env
-*-install.ps1, *-weights.ps1, *-build.bat   installers for Hunyuan3D, TRELLIS.2 and UniRig
+*-install.ps1, *-weights.ps1, *-build.bat   installers for the sf3d env, Hunyuan3D, TRELLIS.2, UniRig, face points and the optional engines
 patches/                      changes applied on top of the third-party repos
 docs/images/                  README screenshots (en/, ru/)
 docs/ROADMAP.md               what is done and what is next, by stage
 docs/Solve problems/          write-ups of solved problems in plain words (Russian): before and after, pictures, numbers, a video script
 tool/
+  sf3d_paths.py               where the outside pieces live (the engines' folder, environments, Blender, Godot, Git Bash)
+  install/                    the installer: wizard.ps1 (+ wizard_text.json), common.ps1 (the same path rules for the scripts),
+                              doctor.py (the check), locks/ (the tested package versions of each env), build-page.ps1, wsl-prep.ps1
   sf3d_ui.py                  the app's functions the interface calls (models, characters, creatures, environment)
   web/                        the interface: server.py (FastAPI), tasks.py (the GPU task queue),
                               models.py (the «Models» chain), equip.py + adapters/ (the equipment editor in the new page),
@@ -818,7 +795,7 @@ tool/
   config.example.json         settings template
 ```
 
-Not in git (created locally): `sf3d-src/`, `hunyuan3d-src/`, `unirig-src/`, `export/`, `work/`, `input/`, `tool/config.json`, `tool/vendor/rwt/deps/`, all model weights.
+Not in git (created locally): `sf3d-src/`, `hunyuan3d-src/`, `unirig-src/`, `export/`, `work/`, `input/`, `tool/config.json`, `tool/vendor/rwt/deps/`, `tool/web/front/dist/`, the engines' folder with all model weights.
 
 ---
 

@@ -33,6 +33,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
@@ -1208,8 +1209,8 @@ FACE_VERSION = 7   # (the field's recipe: a change makes the cached fields old)
 
 
 def facemark_paths(cfg):
-    py = Path(cfg.get("facemark_python") or "D:/conda/envs/facemark/Scripts/python.exe")
-    task = Path(cfg.get("facemark_model") or "D:/conda/models/mediapipe/face_landmarker.task")
+    py = Path(cfg.get("facemark_python") or _P.get("facemark_python"))
+    task = Path(cfg.get("facemark_model") or _P.get("facemark_model"))
     return (py, task) if py.exists() and task.exists() else None
 
 

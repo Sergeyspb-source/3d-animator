@@ -17,8 +17,9 @@ from pathlib import Path
 import numpy as np
 
 import sf3d_tool as T
+import sf3d_paths as _P  # noqa: E402
 
-F3D = Path(r"D:\F3D\bin\f3d-console.exe")
+F3D = Path(_P.get("f3d_exe") or "f3d-console.exe")   # F3D (optional): thumbnails
 SIZE = 256
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="thumb")
 _inflight: dict[str, Future] = {}
@@ -38,7 +39,7 @@ def _key(p: Path) -> str:
 
 
 def available() -> bool:
-    return F3D.exists()
+    return F3D.is_file()
 
 
 def _f3d(glb: Path, png: Path) -> bool:

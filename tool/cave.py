@@ -30,6 +30,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from i18n import t as _t  # noqa: E402
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 NOFLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -1342,14 +1343,14 @@ def blender_cmd(cfg, args):
     script = [*["-b", "--factory-startup", "-P", str(ROOT / "blender_cave.py"), "--"], *args]
     if os.environ.get("SF3D_BLENDER_QUEUE") == "1":
         return [sys.executable, str(ROOT / "blender_queue.py"), "--", *script]
-    return [cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe", *script]
+    return [cfg.get("blender_exe") or _P.blender(), *script]
 
 
 def godot_cmd(cfg, args):
     import os
-    exe = cfg.get("godot_exe") or r"D:/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64_console.exe"
-    if os.environ.get("SF3D_GODOT_QUEUE") == "1":
-        q = r"D:\My projects\game-project-godot\tools\run_queued.ps1"
+    exe = cfg.get("godot_exe") or _P.godot()
+    if os.environ.get("SF3D_GODOT_QUEUE") == "1" and _P.queue_script():
+        q = _P.queue_script()
         return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", q, "-Lane", "godot", "-Exe", exe, *args]
     return [exe, *args]
 

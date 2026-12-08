@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from i18n import t as _t
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 
@@ -57,7 +58,7 @@ def _run(cfg, job, out):
     """Blender in the background; yields "glb" once the 3D is written, then ("ok", info) or ("fail", log)."""
     out.mkdir(parents=True, exist_ok=True)
     (out / "job.json").write_text(json.dumps({"out_dir": str(out), **job}, indent=1), encoding="utf-8")
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     p = subprocess.Popen([blender, "-b", "--factory-startup", "-P", str(ROOT / "blender_face_parts.py"), "--", str(out / "job.json")],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

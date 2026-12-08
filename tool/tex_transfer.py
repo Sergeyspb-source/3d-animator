@@ -27,6 +27,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+import sf3d_paths as _P  # noqa: E402
 import tex_pad as TP  # noqa: E402
 
 
@@ -119,12 +120,12 @@ def transfer(target, source, out, align="auto", rotate_y=0.0, keep_metal=False, 
     """-> stats {materials: {name: {hit, colour, metal, rough}}, fit_error, scale}"""
     cfg_path = ROOT / "config.json"
     cfg = json.loads((cfg_path if cfg_path.exists() else ROOT / "config.example.json").read_text(encoding="utf-8-sig"))
-    blender = blender or cfg["blender_exe"]
+    blender = blender or _P.fill(cfg)["blender_exe"]
     J, views = read_glb(target)
     mats = J.get("materials", [])
     if not mats:
         raise RuntimeError("the piece has no materials")
-    tmp = Path(work or tempfile.mkdtemp(prefix="tex_transfer_", dir=r"D:\conda\tmp" if Path(r"D:\conda\tmp").exists() else None))
+    tmp = Path(work or tempfile.mkdtemp(prefix="tex_transfer_", dir=str(_P.tmp_dir())))
     tmp.mkdir(parents=True, exist_ok=True)
     # the piece's materials named for the bake (their real names may repeat or be missing)
     J2 = json.loads(json.dumps(J))

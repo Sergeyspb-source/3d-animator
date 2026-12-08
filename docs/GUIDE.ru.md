@@ -8,9 +8,9 @@
 
 Набор связывает несколько открытых моделей (Stable Fast 3D, Hunyuan3D-2, TRELLIS.2, UniRig) со скриптами Blender и Godot. У него свой интерфейс (страница в окне приложения) на русском и английском и две утилиты командной строки.
 
-> **Статус: личный инструмент, выложен как есть.** Он собран и проверен на одной машине (Windows 11, RTX 4060 Laptop 8 ГБ видеопамяти, 31 ГБ ОЗУ). Многие пути зашиты в код, поэтому перед установкой прочитайте раздел [Зашитые пути](#зашитые-пути).
+> **Статус: личный инструмент, выложен как есть.** Он собран и проверен на одной машине (Windows 11, RTX 4060 Laptop 8 ГБ видеопамяти, 31 ГБ ОЗУ). На другую машину его ставит `install.bat`; где что лежит: [Пути](#пути).
 
-> **Pixal3D ставится по желанию.** Движку Pixal3D (самая точная форма по 4 видам в «Создать модель») нужен **WSL2** (подсистема Linux в Windows) и около **36 ГБ весов** на скачивание (34 ГБ из них — его модели формы; после bf16-копий на диске остаётся 19 ГБ). Основная установка ниже не ставит ни WSL, ни Pixal3D, ни его веса, и **всё остальное работает без него**: движок тогда показан серым с подсказкой «не установлен: нужен WSL, см. README». Чтобы добавить его, включите WSL и запустите два его скрипта: [5в. Pixal3D](#5в-pixal3d-по-желанию-самая-точная-форма-по-4-видам).
+> **Pixal3D ставится по желанию.** Движку Pixal3D (самая точная форма по 4 видам в «Создать модель») нужен **WSL2** (подсистема Linux в Windows) и около **36 ГБ весов** на скачивание (34 ГБ из них — его модели формы; после bf16-копий на диске остаётся 19 ГБ). Мастер установки предлагает его, только когда включён WSL с Ubuntu, и **всё остальное работает без него**: движок тогда показан серым с подсказкой «не установлен: нужен WSL, см. README». Чтобы добавить его, включите WSL и отметьте его в `install.bat` или запустите его скрипты: [5в. Pixal3D](#5в-pixal3d-по-желанию-самая-точная-форма-по-4-видам).
 
 ![Главное окно: клипы рыцаря-скелета справа, модель посередине, цепочки работы слева](images/ru/ui_main.jpg)
 
@@ -20,7 +20,7 @@
 
 - [Что умеет](#что-умеет)
 - [Как работать с инструментами](#как-работать-с-инструментами) (снимки)
-- [Требования](#требования) · [Зашитые пути](#зашитые-пути) · [Установка](#установка) · [Запуск](#запуск)
+- [Требования](#требования) · [Пути](#пути) · [Установка](#установка) · [Запуск](#запуск)
 - [Существа](#существа) · [Подгонка брони подробно](#подгонка-брони-подробно) · [Галерея анимаций](#галерея-анимаций-1)
 - [Устройство репозитория](#устройство-репозитория) · [Лицензии сторонних моделей](#лицензии-сторонних-моделей)
 
@@ -508,102 +508,74 @@
 
 ## Требования
 
-**Железо:** видеокарта NVIDIA с **8 ГБ видеопамяти** и больше (драйвер CUDA 12.x), желательно 32 ГБ ОЗУ и около **60 ГБ** свободного места под окружения, веса моделей и кеши.
+**Железо:** видеокарта NVIDIA с **8 ГБ видеопамяти** и больше (для UniRig — драйвер с CUDA 12.8 или новее), желательно 32 ГБ ОЗУ и **30–70 ГБ** свободного места под окружения, веса моделей и кеши, смотря какие части выбраны.
 
-**Программы, которые нужно поставить самому** (в репозиторий ничего не входит):
+**Программы** (в репозиторий ничего не входит; `install.bat` находит их или ставит через winget, версии — в таблице):
 
 | Что | Версия | Для чего |
 |---|---|---|
 | Windows 10/11 x64 | 11 | всё (скрипты `.bat`/`.ps1`) |
-| [Miniconda](https://docs.anaconda.com/miniconda/) | любая свежая | три окружения Python |
-| [Git for Windows](https://git-scm.com/download/win) | любая | клонирование; **его `bash.exe` запускает UniRig** |
-| [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) с «Desktop development with C++» | 2022 | сборка расширений SF3D, Hunyuan3D-Paint и UniRig |
-| [CUDA Toolkit 12.1](https://developer.nvidia.com/cuda-12-1-0-download-archive) | 12.1 | сборка `texture_baker` для SF3D (Hunyuan берёт свой `nvcc` из conda) |
+| [Miniconda](https://docs.anaconda.com/miniconda/) | любая свежая | окружения Python (их пакеты берутся из conda-forge, без условий каналов Anaconda) |
+| [Git for Windows](https://git-scm.com/download/win) | любая | клонирование движков; **его `bash.exe` запускает UniRig** |
+| [Node.js](https://nodejs.org/) | 18+ | сборка страницы интерфейса |
+| [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) с «Desktop development with C++» | 2022 | сборка родных частей SF3D, Hunyuan3D-Paint, TRELLIS.2 и UniRig |
 | [Blender](https://www.blender.org/download/) | 5.2 | риггинг, анимации, экипировка, наборы, разрушаемые объекты, превью |
 | [Godot](https://godotengine.org/download) (консольный exe) | 4.7.2 | сборка сцен эффектов, наборов и разрушаемых объектов, примерочная |
-| [Аккаунт Hugging Face](https://huggingface.co/join) | – | веса SF3D **закрыты**: примите лицензию на [stabilityai/stable-fast-3d](https://huggingface.co/stabilityai/stable-fast-3d) и войдите |
+| [Аккаунт Hugging Face](https://huggingface.co/join) | – | веса SF3D **закрыты**: примите лицензию на [stabilityai/stable-fast-3d](https://huggingface.co/stabilityai/stable-fast-3d) и сохраните токен |
+| [F3D](https://f3d.app/) | 3+ | *необязательно*: миниатюры моделей в списках выбора |
 | [Codex CLI](https://github.com/openai/codex) (`npm i -g @openai/codex`, затем `codex login`) | 0.160 | *необязательно*: вкладка «Референс» через подписку ChatGPT |
 | Ключ OpenRouter | – | *необязательно*: вкладка «Референс» без Codex |
 
+CUDA Toolkit в Windows не ставится: каждое окружение, где компилируется код CUDA, получает `nvcc` 12.1 от NVIDIA из conda (`nvidia/label/cuda-12.1.0`). Родные части собираются под архитектуру своей видеокарты (`nvidia-smi --query-gpu=compute_cap`).
+
 ---
 
-## Зашитые пути
+## Пути
 
-Скрипты рассчитаны на такое расположение. Проще всего повторить его, иначе поправьте места из таблицы.
+Всё большое лежит в одной **папке движков** (`deps_root`): окружения Python, веса моделей, кеши, сборки. Порядок поиска: переменная окружения `SF3D_DEPS`, затем «deps_root» в `tool\config.json` (его пишет мастер установки), затем `D:\conda`, если в ней есть `envs` (исходная машина), затем `<диск репозитория>:\sf3d-deps`. В пути не должно быть пробелов (на них ломаются conda и bash-скрипты UniRig). Правила записаны в двух местах, и они совпадают: `tool\sf3d_paths.py` (Python) и `tool\install\common.ps1` (скрипты и запуск); `python tool\sf3d_paths.py` печатает, что получилось на этой машине.
 
-| Путь | Зачем | Где задан |
+| Внутри папки движков | Что | Ключ `tool\config.json`, чтобы положить в другое место |
 |---|---|---|
-| `D:\conda\envs\sf3d`, `...\hunyuan`, `...\unirig` | окружения Python | `sf3d-env.bat`, `tool\launch_ui.ps1`, `tool\sf3d_ui.py` (`HY_PY`), `tool\rigging.py` (`UNIRIG_ENV`), скрипты установки |
-| `D:\conda\hf`, `D:\conda\hy3dgen` | кеш моделей Hugging Face / Hunyuan | те же файлы + `tool\hy_pipeline.py`, `tool\hy_texture_mv.py` |
-| `D:\conda\tmp`, `D:\conda\pip-cache`, `D:\conda\pkgs` | временные файлы и кеши (не на диске C:) | запуск и скрипты установки |
-| `D:\conda\rig` | папка для UniRig (его bash-скрипты ломаются на пробелах в путях) | `tool\rigging.py` (`STAGE`) |
-| `D:\Git\bin\bash.exe` | Git Bash для UniRig | `tool\rigging.py` (`BASH`) |
-| `<репозиторий>\hunyuan3d-src` | исходники Hunyuan3D | `tool\sf3d_ui.py` (`HY_SRC`) |
-| `D:\conda\trellis`, `D:\conda\hf\trellis2-gguf\q8` | сборка TRELLIS.2 (`trellis-cli.exe` + DLL ggml) и её веса | `trellis2-install.ps1`, `trellis2-weights.ps1`, `tool\sf3d_ui.py` (`TRELLIS_*`); ключи `trellis_exe`, `trellis_models`, `trellis_cuda_bin` в `tool\config.json` их меняют |
-| *(не зашиты: на ваш выбор)* | Pixal3D в WSL (по желанию): окружение, исходники, сборки; веса формы (bf16-копии) и DINOv3 | ключи `pixal3d_root`, `pixal3d_weights`, `pixal3d_dino`, `pixal3d_distro` в `tool\config.json`, их пишут `pixal3d-install.ps1 -Root <папка>` и `pixal3d-weights.ps1` (по умолчанию `<hf_home>\pixal3d`, `<hf_home>\dinov3-vitl16-camenduru`); переменные окружения `SF3D_PIXAL3D_ROOT`, `SF3D_PIXAL3D_WEIGHTS`, `SF3D_PIXAL3D_DINO`, `SF3D_PIXAL3D_DISTRO` главнее их |
-| Blender, Godot, папки export/work/input, язык интерфейса | | `tool\config.json` (можно менять и в окне «Настройки») |
+| `envs\sf3d`, `envs\hunyuan`, `envs\unirig`, `envs\facemark` | окружения Python | `sf3d_python`, `hunyuan_python`, `unirig_env`, `facemark_python` |
+| `hf`, `hy3dgen` | кеш Hugging Face (с токеном, `hf\token`), модели Hunyuan | `hf_home`, `hy3dgen_models` |
+| `tmp`, `pip-cache`, `pkgs`, `install-logs` | временные файлы, кеши, журналы мастера установки | `tmp_dir` |
+| `rig` | рабочая папка UniRig (без пробелов) | `rig_stage` |
+| `trellis`, `hf\trellis2-gguf\q8` | сборка и веса TRELLIS.2 | `trellis_exe`, `trellis_models`, `trellis_cuda_bin` |
+| `t2c`, `wsl\...` | trellis2.c; Pixal3D / Direct3D-V3 в WSL | `t2c_*`, `pixal3d_*`, `direct3d_distro` (их пишут свои скрипты) |
 
-Сам репозиторий может лежать где угодно. Оригинал лежит в `D:\My projects\SF3D`; пути с пробелами подходят для всего, кроме папки UniRig.
+Программы ищутся там, куда их ставят их установщики, если `tool\config.json` не называет другое место: Blender (`blender_exe`), Godot (`godot_exe`), Git Bash (`git_bash`), F3D (`f3d_exe`), Node.js (`node_exe`). Рядом с репозиторием: исходники движков `sf3d-src`, `hunyuan3d-src`, `unirig-src` (скрипты клонируют их на закреплённых коммитах) и по умолчанию `export`, `work`, `input` (`export_dir`, `work_dir`, `input_dir`; папку экспорта можно менять и в окне «Настройки»).
+
+Сам репозиторий может лежать где угодно, если в пути только латинские буквы; пробелы можно. Оригинал лежит в `D:\My projects\SF3D`, его папка движков — `D:\conda`.
 
 ---
 
 ## Установка
 
-Все команды выполняются в **Anaconda/Miniconda PowerShell** в корне репозитория.
+**Проще всего: дважды щёлкните `install.bat`** (см. README). Мастер проверяет компьютер, ставит недостающие программы через winget, спрашивает папку движков, части и токен Hugging Face, запускает скрипты ниже один за другим, у каждого шага свой журнал (`<папка движков>\install-logs`; готовые шаги при следующем запуске пропускаются), и в конце проверяет, что работает (`tool\install\doctor.py`; `install.bat -Check` делает только эту проверку). Дальше — те же шаги вручную. Каждый скрипт берёт папку движков из `tool\config.json` (`deps_root`, см. [Пути](#пути)), клонирует свой движок на том коммите, с которым проверено приложение, и ставит версии пакетов из `tool\install\locks\<окружение>.txt`. Запускайте их в PowerShell в корне репозитория; Miniconda, Git, Node.js и VS 2022 Build Tools должны уже стоять.
 
-### 1. Клонируйте этот репозиторий и три репозитория моделей рядом
-
-Репозиториев моделей здесь **нет**. Клонируйте их точно под этими именами:
+### 1. Папка движков
 
 ```powershell
-git clone https://github.com/Sergeyspb-source/3d-animator.git
-cd 3d-animator
-
-git clone https://github.com/Stability-AI/stable-fast-3d.git sf3d-src
-git clone https://github.com/Tencent-Hunyuan/Hunyuan3D-2.git hunyuan3d-src
-git clone https://github.com/VAST-AI-Research/UniRig.git unirig-src
-
-# UniRig: поддержка Windows из PR #70 сообщества
-git -C unirig-src fetch origin pull/70/head:pr70
-git -C unirig-src checkout pr70
+# большой диск, путь без пробелов; без этой строки берётся D:\conda (если она есть) или <диск репозитория>:\sf3d-deps
+. .\tool\install\common.ps1; Set-P3Settings @{ deps_root = 'E:/sf3d-deps' }
 ```
 
-### 2. Наложите локальные патчи (папка `patches\`)
+### 2. Исходники и локальные патчи
 
-```powershell
-# Hunyuan3D-Paint: UNet грузится из .safetensors, файл .bin на 3,5 ГБ не нужен
-git -C hunyuan3d-src apply ..\patches\hunyuan3d-paint-safetensors.patch
-
-# UniRig: настройки скелета с малым расходом памяти для видеокарт на 8 ГБ
-Copy-Item -Recurse -Force patches\unirig\configs\* unirig-src\configs\
-```
+Скрипты клонируют движки рядом с репозиторием (`sf3d-src`, `hunyuan3d-src`, `unirig-src`) на закреплённых коммитах и накладывают локальные патчи (папка `patches\`): Hunyuan3D-Paint грузит UNet из `.safetensors` (файл `.bin` на 3,5 ГБ не нужен); UniRig получает поддержку Windows от сообщества (pull request #70) и настройки скелета с малым расходом памяти для видеокарт на 8 ГБ.
 
 ### 3. Окружение SF3D (`sf3d`): интерфейс, SF3D, материалы, связующий код
 
-Скрипта установки для этого шага пока нет, команды выполняются вручную. Сначала откройте «x64 Native Tools Command Prompt for VS 2022», чтобы собрались расширения на C++/CUDA:
-
 ```powershell
-conda create -p D:\conda\envs\sf3d python=3.10 -y
-$py = 'D:\conda\envs\sf3d\python.exe'
-& $py -m pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cu121
-& $py -m pip install setuptools==69.5.1 wheel
-cd sf3d-src
-& $py -m pip install -r requirements.txt          # собирает texture_baker и uv_unwrapper
-cd ..
-& $py -m pip install -r tool\web\requirements.txt   # сервер интерфейса: FastAPI, uvicorn
-# модули, которые нужны этому набору (их нет в требованиях SF3D)
-& $py -m pip install scikit-image scipy matplotlib fast-simplification onnxruntime-gpu
-# вход, чтобы закрытые веса SF3D скачались при первом запуске
-& $py -m huggingface_hub.commands.huggingface_cli login
+powershell -ExecutionPolicy Bypass -File sf3d-install.ps1      # окружение (Python 3.10) + nvcc 12.1 + PyTorch 2.4.1 cu121 + пакеты + texture_baker / uv_unwrapper (~30 мин, ~9 ГБ)
+powershell -ExecutionPolicy Bypass -File tool\install\build-page.ps1   # страница интерфейса (Node.js 18+)
 ```
+
+Веса SF3D **закрыты**: примите лицензию на [stabilityai/stable-fast-3d](https://huggingface.co/stabilityai/stable-fast-3d) и сохраните токен этого аккаунта в `<hf_home>\token` (это делает мастер установки; вручную: `& <окружение>\python.exe -m huggingface_hub.commands.huggingface_cli login`, где `HF_HOME` указывает на `hf` в папке движков). Они скачиваются при первой модели.
 
 ### 4. Зависимости Robust Weight Transfer (вкладка «Экипировка»)
 
-`tool\vendor\rwt\weighttransfer.py` лежит в репозитории (GPL-3.0, см. `tool\vendor\rwt\LICENSE` и `source_manifest.json`). Его собранных зависимостей в git **нет**, поставьте их в папку vendor:
-
-```powershell
-D:\conda\envs\sf3d\python.exe -m pip install --target tool\vendor\rwt\deps libigl==2.6.1 robust_laplacian==1.0.0
-```
+`tool\vendor\rwt\weighttransfer.py` лежит в репозитории (GPL-3.0, см. `tool\vendor\rwt\LICENSE` и `source_manifest.json`). Его собранных зависимостей в git **нет**: `sf3d-install.ps1` ставит их в `tool\vendor\rwt\deps` (libigl 2.6.1, robust_laplacian 1.0.0).
 
 ### 4b. Липсинк (необязательно, Персонаж → Липсинк)
 
@@ -618,6 +590,8 @@ Hugging Face используется повторно. Результат: `<п
 
 ### 4в. Мимика с видео (необязательно, Персонаж → Лицо → Речь → «Мимика с видео»)
 
+Установка (для этого шага и для «Лицо по точкам» в Модели → Улучшение): `powershell -ExecutionPolicy Bypass -File facemark-install.ps1` — venv `envs\facemark` на Python окружения sf3d с MediaPipe 0.10.21 (`tool\install\locks\facemark.txt`) и моделью `face_landmarker.task` с проверкой SHA-256 (~1 ГБ, ~3 мин).
+
 Видеофайл или запись с веб-камеры (пишется прямо на странице; браузер спросит камеру при первом нажатии) становится
 клипом лица того же вида `.face.json`: MediaPipe Face Landmarker (Apache-2.0, `tool\face_mocap_detect.py`, в окружении
 `facemark_python`, модель `facemark_model` из `tool\config.json`) на каждом кадре даёт 52 числа с именами ARKit, поворот
@@ -626,7 +600,7 @@ Hugging Face используется повторно. Результат: `<п
 поворот головы и взгляд дорожками углов (`headPitch/Yaw/Roll`, `eyeYaw/Pitch`, в градусах) и берёт звук видео (или
 тишину той же длины). Около секунды работы на секунду видео на процессоре. Настройки: имя клипа, звук с видео, «Сила
 мимики», длина спокойного лица. Под панелью — видео-источник и «Открыть в Godot» (примерочная с этой репликой).
-Из командной строки: `D:\conda\envs\sf3d\python.exe -I tool\face_mocap.py <видео> <персонаж>_landmarks_rigged.glb --name <клип> [--rest 1] [--strength 1]`
+Из командной строки: `<папка движков>\envs\sf3d\python.exe -I tool\face_mocap.py <видео> <персонаж>_landmarks_rigged.glb --name <клип> [--rest 1] [--strength 1]`
 (или `--camera 0 --seconds 15`). В Godot рядом с проигрывателем скопируйте и `face_curves_bones.gd`: он поворачивает
 голову, шею и глаза по дорожкам углов поверх анимации тела. Для реплик рот чище из липсинка; видео — для игры лицом:
 брови, моргания, улыбки, голова и взгляд. Галочка «Рот из липсинка» (`--mouth-lipsync [--text …] [--lang …]`) сводит
@@ -638,13 +612,13 @@ Whisper занимает видеокарту (около 1 ГБ), 18 с вид�
 ### 5. Окружение Hunyuan3D-2 (`hunyuan`): модели по нескольким видам и покраска
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File hunyuan3d-install.ps1        # окружение + PyTorch 2.4.1 cu121 + hy3dgen
+powershell -ExecutionPolicy Bypass -File hunyuan3d-install.ps1        # исходники + патч, окружение + PyTorch 2.4.1 cu121 + закреплённые пакеты + hy3dgen
 powershell -ExecutionPolicy Bypass -File hunyuan3d-texgen-install.ps1 # nvcc 12.1 из conda + сборка custom_rasterizer / mesh_processor (нужны VS 2022 Build Tools)
 powershell -ExecutionPolicy Bypass -File hunyuan3d-weights.ps1        # модели формы tencent/Hunyuan3D-2mv: обычная и turbo (fp16)
 powershell -ExecutionPolicy Bypass -File hunyuan3d-texgen-weights.ps1 # модели delight и покраски
 ```
 
-В скрипте сборки `hunyuan3d-texgen-build.bat` стоит `TORCH_CUDA_ARCH_LIST=8.9` (RTX 40xx). **Поменяйте под свою видеокарту** (8.6 для RTX 30xx, 12.0 для RTX 50xx).
+Части для покраски собираются под архитектуру CUDA своей видеокарты (`nvidia-smi`; `hunyuan3d-texgen-build.bat` берёт её из `SF3D_CUDA_ARCH`).
 
 Модель формы собирается без случайной инициализации, которую её веса сразу затирают (`tool\fastload.py`): загрузка занимает 13 с вместо 38–49, форма та же бит в бит. Вес, которого нет в файле, заполняется как раньше; если что-то не сходится, модель собирается обычным способом. Выключить: `SF3D_FASTLOAD=0`.
 
@@ -653,11 +627,11 @@ powershell -ExecutionPolicy Bypass -File hunyuan3d-texgen-weights.ps1 # моде
 [trellis.cpp](https://github.com/pwilkin/trellis.cpp) — перенос модели Microsoft TRELLIS.2 (картинка → 3D) на C++/GGML. Собирается из исходников на закреплённом коммите, тулкитом CUDA 12.1 из окружения `hunyuan` (сначала шаг 5) и VS 2022 Build Tools:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File trellis2-install.ps1   # клон + сборка -> D:\conda\trellis\trellis-cli.exe (~25 мин)
+powershell -ExecutionPolicy Bypass -File trellis2-install.ps1   # клон + сборка -> <папка движков>\trellis\trellis-cli.exe (~25 мин)
 powershell -ExecutionPolicy Bypass -File trellis2-weights.ps1   # ilintar/trellis2-gguf, Q8, набор для res 512: 8 файлов, 7,2 ГБ, с проверкой SHA-256 (-Quant q4: лёгкий набор; -Cascade: + каскад 1024, 2,75 ГБ)
 ```
 
-Сборка идёт под `CMAKE_CUDA_ARCHITECTURES=89` (RTX 40xx); **поменяйте это в `trellis2-install.ps1` под свою видеокарту** (86 для RTX 30xx, 120 для RTX 50xx). Детализация 512 работает с основным набором весов; каскаду 1024 нужны ещё два файла (`trellis2-weights.ps1 -Cascade`, 2,75 ГБ), он влезает в 8 ГБ и тогда стоит по умолчанию (подробнее — в разделе «Детализация TRELLIS.2» ниже). При запуске приложение добавляет в PATH папку `bin` окружения `hunyuan`, где лежат DLL рантайма CUDA и cuBLAS.
+Сборка идёт под архитектуру CUDA своей видеокарты (`nvidia-smi`: 89 для RTX 40xx, 86 для RTX 30xx, 120 для RTX 50xx). Детализация 512 работает с основным набором весов; каскаду 1024 нужны ещё два файла (`trellis2-weights.ps1 -Cascade`, 2,75 ГБ), он влезает в 8 ГБ и тогда стоит по умолчанию (подробнее — в разделе «Детализация TRELLIS.2» ниже). При запуске приложение добавляет в PATH папку `bin` окружения `hunyuan`, где лежат DLL рантайма CUDA и cuBLAS.
 
 ### 5в. Pixal3D (по желанию): самая точная форма по 4 видам
 
@@ -667,7 +641,7 @@ powershell -ExecutionPolicy Bypass -File trellis2-weights.ps1   # ilintar/trelli
 
 1. В PowerShell **от имени администратора**: `wsl --install -d Ubuntu`, затем перезагрузите Windows.
 2. Откройте «Ubuntu» из меню «Пуск» один раз: он попросит имя пользователя Linux и пароль.
-3. В этом окне Ubuntu: `sudo apt update && sudo apt install -y git build-essential`.
+3. В этом окне Ubuntu: `sudo apt update && sudo apt install -y git build-essential` (или `powershell -ExecutionPolicy Bypass -File tool\install\wsl-prep.ps1`: он делает это от root и проверяет видеокарту изнутри WSL).
 4. Проверьте, что Linux видит видеокарту: `wsl -d Ubuntu -- nvidia-smi`. Если не видит, обновите драйвер NVIDIA в Windows (внутри Ubuntu драйвер ставить не нужно).
 
 **2. Поставьте движок и его веса** (из корня репозитория; для `-Root` выберите папку на большом диске, не на C:):
@@ -677,7 +651,7 @@ powershell -ExecutionPolicy Bypass -File pixal3d-install.ps1 -Root D:\conda\wsl 
 powershell -ExecutionPolicy Bypass -File pixal3d-weights.ps1   # сначала показывает размеры и лицензии; веса формы Pixal3D (MIT), DINOv3 (лицензия Meta DINOv3), NAF (Apache-2.0): 35,6 ГБ с проверкой SHA-256, потом bf16-копии (остаётся 19 ГБ)
 ```
 
-Оба скрипта запоминают свои папки в `tool\config.json` (`pixal3d_root`, `pixal3d_distro`, `pixal3d_weights`, `pixal3d_dino`), так что повторный запуск идёт без параметров. Веса ложатся в `<hf_home>\pixal3d` и `<hf_home>\dinov3-vitl16-camenduru` (`hf_home` из `tool\config.json`), если не задать `-Weights <папка> -Dino <папка>`. После установки перезапустите интерфейс: «Pixal3D» станет активным. Сборка идёт под `TORCH_CUDA_ARCH_LIST=8.9` (RTX 40xx); для другой видеокарты передайте `pixal3d-install.ps1 -Arch 8.6` (RTX 30xx) или `-Arch 12.0` (RTX 50xx). Веса формы лежат в 32 битах, но модель и так держит большую их часть в bf16: bf16-копии дают ту же модель байт в байт и читаются за 14 с вместо 50 (к тому же модель собирается без случайной инициализации — её всё равно затирают веса). Прогон держит общую очередь тяжёлых задач (ту же, что `tool\blender_queue.py`), берёт 4,4 ГБ видеопамяти, «Отмена» останавливает его и внутри WSL.
+Оба скрипта запоминают свои папки в `tool\config.json` (`pixal3d_root`, `pixal3d_distro`, `pixal3d_weights`, `pixal3d_dino`), так что повторный запуск идёт без параметров. Веса ложатся в `<hf_home>\pixal3d` и `<hf_home>\dinov3-vitl16-camenduru` (`hf_home` из `tool\config.json`), если не задать `-Weights <папка> -Dino <папка>`. После установки перезапустите интерфейс: «Pixal3D» станет активным. Сборка идёт под архитектуру CUDA своей видеокарты (`nvidia-smi`); `-Arch 8.6` / `8.9` / `12.0` у `pixal3d-install.ps1` её заменяет. Веса формы лежат в 32 битах, но модель и так держит большую их часть в bf16: bf16-копии дают ту же модель байт в байт и читаются за 14 с вместо 50 (к тому же модель собирается без случайной инициализации — её всё равно затирают веса). Прогон держит общую очередь тяжёлых задач (ту же, что `tool\blender_queue.py`), берёт 4,4 ГБ видеопамяти, «Отмена» останавливает его и внутри WSL.
 
 **3. Быстрый старт (по желанию, советуем).** WSL читает диск Windows (`/mnt/d/...`) через медленный мост (9P: около 120 МБ/с, между запусками ничего не запоминается). Поэтому каждый прогон заново читал 50 тысяч файлов своего окружения Python и 10 ГБ весов: на ноутбуке с RTX 4060 на это уходило 2/3 времени. Скрипт даёт Pixal3D отдельный дистрибутив WSL, чей диск Linux — файл в `-Root` (тоже большой диск, не C:). Он копирует туда окружение, исходники и веса и переключает на него `pixal3d_distro` в `tool\config.json`. Ничего не скачивается: новая система — копия вашего Ubuntu без `/home`.
 
@@ -708,15 +682,14 @@ powershell -ExecutionPolicy Bypass -File trellis2c-install.ps1 -Token D:\conda\h
 ### 6. Окружение UniRig (`unirig`): автоматический риггинг
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File unirig-install.ps1   # окружение py3.11 + torch cu128 + spconv + заглушка flash-attn
-unirig-build-ext.bat                                          # только если torch_scatter / torch_cluster не поставились
+powershell -ExecutionPolicy Bypass -File unirig-install.ps1   # UniRig PR #70 + настройки с малым расходом памяти, окружение py3.11 + torch 2.11 cu128 + закреплённые пакеты + spconv, torch_scatter / torch_cluster собираются из исходников (CPU, unirig-build-ext.bat), заглушка flash-attn
 ```
 
 Веса UniRig (`VAST-AI/UniRig`) скачиваются с Hugging Face при первом риггинге.
 
 ### 7. Настройка
 
-При первом запуске используется `tool\config.example.json`. Чтобы поменять пути или язык, скопируйте его в `tool\config.json` (этот файл в git не попадает) и задайте `lang` (`ru` или `en`), `blender_exe`, `godot_exe`, `export_dir`, `work_dir` и `input_dir`. То же можно сделать в окне «Настройки» и в меню 🌐.
+Мастер установки пишет `tool\config.json` (в git не попадает): `deps_root`, `lang`, `blender_exe`, `godot_exe`. Без него используется `tool\config.example.json`, и его пустые ключи значат значения по умолчанию для этой машины (см. [Пути](#пути)). Вручную: скопируйте шаблон в `tool\config.json` и задайте `lang` (`ru` или `en`) и любой путь, который нужен в другом месте; папку экспорта можно менять и в окне «Настройки», язык — в меню 🌐. Проверить, что стоит и работает: `install.bat -Check`.
 
 ---
 
@@ -840,15 +813,19 @@ D:\conda\envs\sf3d\python.exe tool\anim_gallery.py "<персонаж>_landmarks
 ## Устройство репозитория
 
 ```
+install.bat                   мастер установки (tool/install/wizard.ps1); install.bat -Check: что работает
 3d-animator.vbs / 3d-animator.bat     запуск интерфейса (7890)
 sf3d-tool.bat / sf3d-batch.bat запуск из командной строки
 sf3d-env.bat                  окружение sf3d
-*-install.ps1, *-weights.ps1, *-build.bat   установка Hunyuan3D, TRELLIS.2 и UniRig
+*-install.ps1, *-weights.ps1, *-build.bat   установка окружения sf3d, Hunyuan3D, TRELLIS.2, UniRig, лица по точкам и движков по желанию
 patches/                      правки поверх сторонних репозиториев
 docs/images/                  снимки для README (en/, ru/)
 docs/ROADMAP.md               что сделано и что дальше, по этапам
 docs/Solve problems/          разборы решённых задач простым языком: было и стало, картинки, числа, текст для ролика
 tool/
+  sf3d_paths.py               где лежат внешние части (папка движков, окружения, Blender, Godot, Git Bash)
+  install/                    установка: wizard.ps1 (+ wizard_text.json), common.ps1 (те же правила путей для скриптов),
+                              doctor.py (проверка), locks/ (проверенные версии пакетов каждого окружения), build-page.ps1, wsl-prep.ps1
   sf3d_ui.py                  функции приложения, которые вызывает интерфейс (модели, персонажи, существа, окружение)
   web/                        интерфейс: server.py (FastAPI), tasks.py (очередь задач на ГП),
                               models.py (цепочка «Модели»), equip.py + adapters/ (редактор экипировки на новой странице),
@@ -873,7 +850,7 @@ tool/
   config.example.json         шаблон настроек
 ```
 
-Не в git (создаётся на месте): `sf3d-src/`, `hunyuan3d-src/`, `unirig-src/`, `export/`, `work/`, `input/`, `tool/config.json`, `tool/vendor/rwt/deps/`, все веса моделей.
+Не в git (создаётся на месте): `sf3d-src/`, `hunyuan3d-src/`, `unirig-src/`, `export/`, `work/`, `input/`, `tool/config.json`, `tool/vendor/rwt/deps/`, `tool/web/front/dist/`, папка движков со всеми весами моделей.
 
 ---
 

@@ -1,13 +1,15 @@
 # Downloads the TRELLIS.2 weights for trellis.cpp (ilintar/trellis2-gguf, the res-512 set: 8 files) into
-# D:\conda\hf\trellis2-gguf\<quant> and checks every file's SHA-256. Resumable: just run again.
+# <hf_home>\trellis2-gguf\<quant> (D:\conda\hf on the original machine) and checks every file's SHA-256. Resumable.
 #   -Quant q8 (default): 7.2 GB, the tested quality
 #   -Quant q4: 5.1 GB, lighter; ss_dec and birefnet are the same files as q8's and are copied from there when present
 #   -Cascade: also the res-1024 cascade's two flows (shape_flow_1024, tex_flow_1024: 2.75 GB at q8) for «Detail: 1024»
 param([ValidateSet('q8', 'q4')] [string] $Quant = 'q8', [switch] $Cascade)
 $ErrorActionPreference = 'Continue'   # curl's exit code is not trusted: every file is judged by its hash
 $ProgressPreference = 'SilentlyContinue'
-$env:TMP = 'D:\conda\tmp'; $env:TEMP = 'D:\conda\tmp'
-$root = 'D:\conda\hf\trellis2-gguf'
+. (Join-Path $PSScriptRoot 'tool\install\common.ps1')   # the engines' folder (tool\config.json «deps_root»)
+$P = Get-Sf3dPaths
+Set-Sf3dEnv $P
+$root = Join-Path $P.HfHome 'trellis2-gguf'
 $dst = "$root\$Quant"
 $base = "https://huggingface.co/ilintar/trellis2-gguf/resolve/main/$Quant"
 $sets = @{

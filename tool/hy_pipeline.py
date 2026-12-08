@@ -21,8 +21,10 @@ import time
 import traceback
 from pathlib import Path
 
-os.environ.setdefault("HY3DGEN_MODELS", r"D:\conda\hy3dgen")  # keep caches off C:
-os.environ.setdefault("HF_HOME", r"D:\conda\hf")
+sys.path.append(str(Path(__file__).resolve().parent))
+import sf3d_paths as _P  # noqa: E402  (standard library only)
+os.environ.setdefault("HY3DGEN_MODELS", _P.get("hy3dgen_models"))  # keep caches off C:
+os.environ.setdefault("HF_HOME", _P.get("hf_home"))
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 os.environ.setdefault("PYTHONWARNINGS", "ignore")
 

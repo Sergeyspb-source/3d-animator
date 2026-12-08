@@ -11,6 +11,9 @@
 # by vertex index, applied after the press. No sidecar: nothing changes.
 import argparse, json, shutil, subprocess, sys
 from pathlib import Path
+if str(Path(__file__).resolve().parent) not in sys.path:   # run as a script with -I
+    sys.path.append(str(Path(__file__).resolve().parent))
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 CAPTURE = ROOT / "godot" / "sf3d_capture.gd"
@@ -22,7 +25,7 @@ DEFAULT_CLIPS = "Idle,Walk,Run,BowAim,BowShoot"
 
 
 def cfg() -> dict:
-    return json.loads((ROOT / "config.json").read_text(encoding="utf-8-sig"))
+    return _P.fill(json.loads((ROOT / "config.json").read_text(encoding="utf-8-sig")))
 
 
 def capture(project: Path, out: Path, clips: str, items: str) -> Path:
@@ -47,7 +50,7 @@ def bake(capture_json: Path, inner: str, outer: str, out: Path, margin: float, c
            "margin_mm": margin, "max_mm": cap, "smooth_cm": smooth}
     job_path = out.with_suffix(".job.json")
     job_path.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
-    r = subprocess.run([c.get("blender_exe") or r"D:\Blender 5.2\blender.exe", "-b", "-P", str(BAKE), "--", str(job_path)],
+    r = subprocess.run([c.get("blender_exe") or _P.blender(), "-b", "-P", str(BAKE), "--", str(job_path)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     log = r.stdout + r.stderr
@@ -61,7 +64,7 @@ def qa(capture_json: Path, inner: str, outer: str, out: Path) -> dict:
     job = {"capture": str(capture_json), "inner": inner, "outer": outer, "out": str(out)}
     job_path = out.with_suffix(".job.json")
     job_path.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
-    r = subprocess.run([c.get("blender_exe") or r"D:\Blender 5.2\blender.exe", "-b", "-P", str(QA), "--", str(job_path)],
+    r = subprocess.run([c.get("blender_exe") or _P.blender(), "-b", "-P", str(QA), "--", str(job_path)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if not out.is_file():
@@ -75,7 +78,7 @@ def reach(character: Path, piece: Path, mask_in: Path, out: Path, near: float, f
            "near_mm": near, "far_mm": far, "arm_mm": arm}
     job_path = out.with_suffix(".job.json")
     job_path.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
-    r = subprocess.run([c.get("blender_exe") or r"D:\Blender 5.2\blender.exe", "-b", "-P", str(REACH), "--", str(job_path)],
+    r = subprocess.run([c.get("blender_exe") or _P.blender(), "-b", "-P", str(REACH), "--", str(job_path)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if not out.is_file():
@@ -89,7 +92,7 @@ def mask(character: Path, piece: Path, out: Path, rim: float, press: float, fade
            "rim_mm": rim, "press_mm": press, "fade_mm": fade, "erode": erode}
     job_path = out.with_suffix(".job.json")
     job_path.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
-    r = subprocess.run([c.get("blender_exe") or r"D:\Blender 5.2\blender.exe", "-b", "-P", str(MASK), "--", str(job_path)],
+    r = subprocess.run([c.get("blender_exe") or _P.blender(), "-b", "-P", str(MASK), "--", str(job_path)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if not out.is_file():

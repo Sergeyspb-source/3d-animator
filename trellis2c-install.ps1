@@ -7,22 +7,27 @@
 # then the weights (SHA-256 checked): from microsoft/TRELLIS.2-4B (MIT) only the texturing parts (~4 GB: shape encoder,
 # texture flow 512, texture decoder, configs) + model.json from the sources; DINOv3 ViT-L/16 (1.2 GB, gated: Meta's
 # DINOv3 License - accept it on Hugging Face with the account whose token is in -Token).
-#   -Root   where the build and sources go (default D:\conda\t2c)
+#   -Root   where the build and sources go (default <engines' folder>\t2c: D:\conda\t2c on the original machine)
 #   -Model  the TRELLIS.2 texturing weights (default <hf_home>\trellis2-4b);  -Dino  (default <hf_home>\dinov3-vitl16-official)
 #   -Token  a text file with a Hugging Face token (read for the DINOv3 download only, never stored)
 # Writes t2c_exe, t2c_model, t2c_dino into tool\config.json. Never used: BiRefNet / RMBG-2.0 (non-commercial) - the app
 # passes its own cut-out with --image-prepared.
-param([string] $Root = 'D:\conda\t2c', [string] $Model = '', [string] $Dino = '', [string] $Token = '', [switch] $SkipBuild)
+param([string] $Root = '', [string] $Model = '', [string] $Dino = '', [string] $Token = '', [switch] $SkipBuild)
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'tool\pixal3d\config.ps1')
-$hf = Get-P3Setting 'hf_home'
-if (-not $hf) { $hf = 'D:\conda\hf' }
+. (Join-Path $PSScriptRoot 'tool\install\common.ps1')   # the engines' folder (tool\config.json «deps_root»)
+$P = Get-Sf3dPaths
+Set-Sf3dEnv $P
+if (-not $Root) { $Root = $P.T2cRoot }
+$hf = $P.HfHome
 if (-not $Model) { $Model = Join-Path $hf 'trellis2-4b' }
 if (-not $Dino) { $Dino = Join-Path $hf 'dinov3-vitl16-official' }
-$hy = 'D:\conda\envs\hunyuan'   # (the CUDA toolkit the app's other native builds use)
-$conda = (Get-Command conda.exe -ErrorAction SilentlyContinue).Source
-if (-not $conda) { $conda = Join-Path $env:USERPROFILE 'miniconda3\Scripts\conda.exe' }
-$vcvars = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
+$hy = $P.HunyuanEnv   # (the CUDA toolkit the app's other native builds use)
+$t2cb = Join-Path $P.Deps 'envs\t2cbuild'
+$conda = Find-Conda
+if (-not $conda) { throw 'conda is not found: install Miniconda (install.bat does it)' }
+$vcvars = Find-VcVars
+if (-not $vcvars) { throw 'Visual Studio 2022 C++ build tools are not found (install.bat installs them)' }
+$ninja = Find-Ninja
 New-Item -ItemType Directory -Force $Root | Out-Null
 $src = Join-Path $Root 'src'
 if (-not $SkipBuild) {
@@ -34,9 +39,8 @@ if (-not $SkipBuild) {
     $vkh = Join-Path $Root 'vkheaders'
     if (-not (Test-Path $vkh)) { git -c advice.detachedHead=false clone -q --depth 1 --branch vulkan-sdk-1.4.363.0 https://github.com/KhronosGroup/Vulkan-Headers.git $vkh }
     Write-Output '2/4 glslc (conda-forge shaderc, env t2cbuild) and vulkan-1.lib from the driver DLL'
-    $env:CONDA_PKGS_DIRS = 'D:\conda\pkgs'
-    if (-not (Test-Path 'D:\conda\envs\t2cbuild\Library\bin\glslc.exe')) {
-        & $conda create -y -q -p 'D:\conda\envs\t2cbuild' -c conda-forge --override-channels shaderc
+    if (-not (Test-Path "$t2cb\Library\bin\glslc.exe")) {
+        & $conda create -y -q -p $t2cb -c conda-forge --override-channels shaderc
     }
     $lib = Join-Path $Root 'vklib'
     New-Item -ItemType Directory -Force $lib | Out-Null
@@ -54,16 +58,17 @@ lib /nologo /def:vulkan-1.def /machine:x64 /out:vulkan-1.lib || exit /b 3
     cmd /c $bat
     if ($LASTEXITCODE -ne 0) { throw 'vulkan-1.lib was not made (is the NVIDIA driver installed?)' }
     Write-Output '3/4 build trellis2-texture-mesh (CUDA, sm_89 by default; ~15 min)'
-    $arch = (& nvidia-smi --query-gpu=compute_cap --format=csv,noheader | Select-Object -First 1).Trim() -replace '\.', ''
+    $arch = (Get-GpuArch) -replace '\.', ''
     $b = Join-Path $Root 'build.bat'
+    $glslc = (Join-Path $t2cb 'Library\bin\glslc.exe') -replace '\\', '/'
     @"
 @echo off
-set TMP=D:\conda\tmp
-set TEMP=D:\conda\tmp
+set "TMP=$($P.Tmp)"
+set "TEMP=$($P.Tmp)"
 call "$vcvars" >nul
-set CUDA_PATH=$hy
-set PATH=$hy\bin;D:\conda\envs\t2cbuild\Library\bin;C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%
-cmake -S "$src" -B "$Root\build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRELLIS2_C_BACKEND=cuda -DTRELLIS2_C_BUILD_TESTS=OFF -DTRELLIS2_C_BUILD_RAYLIB_VIEWER=OFF -DGGML_OPENMP=OFF -DCMAKE_CUDA_ARCHITECTURES=$arch -DCMAKE_CUDA_COMPILER=$($hy -replace '\\','/')/bin/nvcc.exe -DCUDAToolkit_ROOT=$($hy -replace '\\','/') "-DCMAKE_CUDA_FLAGS=-allow-unsupported-compiler -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" -DVulkan_INCLUDE_DIR=$($vkh -replace '\\','/')/include -DVulkan_LIBRARY=$($lib -replace '\\','/')/vulkan-1.lib -DVulkan_GLSLC_EXECUTABLE=D:/conda/envs/t2cbuild/Library/bin/glslc.exe || exit /b 2
+set "CUDA_PATH=$hy"
+set "PATH=$hy\bin;$t2cb\Library\bin;$ninja;%PATH%"
+cmake -S "$src" -B "$Root\build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRELLIS2_C_BACKEND=cuda -DTRELLIS2_C_BUILD_TESTS=OFF -DTRELLIS2_C_BUILD_RAYLIB_VIEWER=OFF -DGGML_OPENMP=OFF -DCMAKE_CUDA_ARCHITECTURES=$arch -DCMAKE_CUDA_COMPILER=$($hy -replace '\\','/')/bin/nvcc.exe -DCUDAToolkit_ROOT=$($hy -replace '\\','/') "-DCMAKE_CUDA_FLAGS=-allow-unsupported-compiler -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" -DVulkan_INCLUDE_DIR=$($vkh -replace '\\','/')/include -DVulkan_LIBRARY=$($lib -replace '\\','/')/vulkan-1.lib -DVulkan_GLSLC_EXECUTABLE=$glslc || exit /b 2
 cmake --build "$Root\build" --target trellis2-texture-mesh -j 8 || exit /b 3
 "@ | Set-Content -Encoding ascii $b
     cmd /c $b
@@ -72,7 +77,7 @@ cmake --build "$Root\build" --target trellis2-texture-mesh -j 8 || exit /b 3
 $exe = Join-Path $Root 'build\trellis2-texture-mesh.exe'
 if (-not (Test-Path $exe)) { throw "no $exe" }
 Write-Output '4/4 weights (TRELLIS.2 texturing parts ~4 GB, MIT; DINOv3 ViT-L/16 1.2 GB, Meta DINOv3 License) with SHA-256'
-$py = 'D:\conda\envs\sf3d\python.exe'
+$py = $P.Sf3dPy
 & $py -I (Join-Path $PSScriptRoot 'tool\t2c_weights.py') $Model $Dino $Token (Join-Path $src 'models\trellis2\model.json')
 if ($LASTEXITCODE -ne 0) { throw 'weights failed: a 403 on DINOv3 = its terms not accepted (yet) on that account' }
 Set-P3Settings @{ t2c_exe = $exe; t2c_model = $Model; t2c_dino = $Dino }

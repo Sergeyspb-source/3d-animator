@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 import i18n
 from i18n import t as _t
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 M2M = ROOT.parent / "Animations" / "Mesh2Motion" / "glb"
@@ -200,7 +201,7 @@ def _srcs(cfg, rigged, work, clips, log, make=True):
         made_by = max(Path(rigged).stat().st_mtime, (ROOT / "blender_humanoid_anim.py").stat().st_mtime)
         if make and (not glb.exists() or glb.stat().st_mtime < made_by):
             log(_t("anim.procedural_clips", kind, ', '.join(want)))
-            HA.animate(cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe", rigged, glb, want, **kw)
+            HA.animate(cfg.get("blender_exe") or _P.blender(), rigged, glb, want, **kw)
         srcs[kind] = str(glb)
     return srcs
 
@@ -227,7 +228,7 @@ def clips_glb(cfg, rigged, log=print):
     """Every clip on this character in one GLB (the page's): (the GLB, the character's name, the work folder).
     Retargeted once; again only when the character, the retargeting or the procedural clips change."""
     rigged = Path(rigged)
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     name = _name(rigged)
     work = _work(cfg, name)
     work.mkdir(parents=True, exist_ok=True)
@@ -291,7 +292,7 @@ def build_block(cfg, rigged, key, log=print):
         mapf = glb.with_suffix(".map.json")
         if not _fresh(glb, mapf, text, rigged, srcs):
             mapf.write_text(text, encoding="utf-8")
-            _retarget(cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe", rigged, glb, mapf, len(cl), log, mesh=False)
+            _retarget(cfg.get("blender_exe") or _P.blender(), rigged, glb, mapf, len(cl), log, mesh=False)
         done.write_text("ok", encoding="utf-8")
     except Exception as e:
         err.write_text(str(e)[-1500:], encoding="utf-8")

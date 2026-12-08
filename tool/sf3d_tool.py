@@ -24,7 +24,19 @@ sys.path.insert(0, str(SF3D_SRC))
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 
 
-def load_config() -> dict:
+def load_config(raw: bool = False) -> dict:
+    """tool/config.json (or the template on a fresh clone) with every path filled in for this machine (sf3d_paths.py):
+    the engines' folder, the environments, Blender, Godot, Git Bash. raw=True: the file as it is (to write it back)."""
+    cfg = _load_config_file()
+    if raw:
+        return cfg
+    if str(ROOT) not in sys.path:
+        sys.path.append(str(ROOT))
+    import sf3d_paths
+    return sf3d_paths.fill(cfg)
+
+
+def _load_config_file() -> dict:
     path = ROOT / "config.json"
     if not path.exists():  # fresh clone: start from the committed template
         path = ROOT / "config.example.json"

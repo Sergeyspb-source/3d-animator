@@ -20,6 +20,9 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+if str(Path(__file__).resolve().parent) not in sys.path:   # run as a script with -I
+    sys.path.append(str(Path(__file__).resolve().parent))
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 KINDS = ("anim", "fbx")
@@ -248,8 +251,8 @@ def fist_of(src) -> dict:
 def _node() -> str:
     node = shutil.which("node") or shutil.which("node.exe")
     if not node:
-        for p in (r"C:\Program Files\nodejs\node.exe", r"D:\nodejs\node.exe"):
-            if Path(p).exists():
+        for p in (_P.get("node_exe"), r"C:\Program Files\nodejs\node.exe"):
+            if p and Path(p).is_file():
                 return p
         raise RuntimeError("node.js is not found (it bakes the fixed clips)")
     return node

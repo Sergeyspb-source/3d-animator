@@ -29,9 +29,10 @@ from datetime import datetime
 from pathlib import Path
 
 import wear_files as WF
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
-BLENDER = r"D:\Blender 5.2\blender.exe"
+BLENDER = _P.blender()
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # kind -> (sided, triangle budget with the wall); the fit's own table (bones, joints, mask) is in blender_knife_fit.py

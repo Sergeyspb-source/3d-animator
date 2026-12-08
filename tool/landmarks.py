@@ -16,6 +16,7 @@ from pathlib import Path
 import wear_files as WF
 import i18n
 from i18n import t as _t
+import sf3d_paths as _P  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 EDITOR = ROOT / "landmark_editor.html"
@@ -503,7 +504,7 @@ def _mouth_check(cfg, req) -> dict:
     cj.update(out=str(out / "check.glb"), report=str(out / "report.json"), check=True)
     cj.pop("preview", None)
     (out / "job.json").write_text(json.dumps(cj, ensure_ascii=False), encoding="utf-8")
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / "blender_mouth_cut.py"), "--", str(out / "job.json")],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -632,7 +633,7 @@ def _wear(cfg, req, rigged: Path, item: str, put_on: bool) -> dict:
            "bend": req.get("bend"),   # (a boot bent at the ankle onto the shin: the editor's bootBend)
            "report": str(work / "report.json"), "mask": None if hang else str(work / "mask.json")}
     (work / "job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / "blender_wear_fit.py"), "--", str(work / "job.json")],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -658,8 +659,8 @@ def _wear(cfg, req, rigged: Path, item: str, put_on: bool) -> dict:
             "log": _t("lm.put_on_and_saved", out.name) + "; ".join(parts)}
 
 
-HY_PY = r"D:\conda\envs\hunyuan\python.exe"     # the same as sf3d_ui.HY_PY / HY_SRC
-HY_SRC = r"D:\My projects\SF3D\hunyuan3d-src"
+HY_PY = _P.get("hunyuan_python")     # the same as sf3d_ui.HY_PY / HY_SRC
+HY_SRC = _P.get("hunyuan_src")
 
 
 def _under(rigged: Path, item: str, items) -> list:
@@ -699,8 +700,7 @@ def _repaint(cfg, req, rigged: Path, item: str) -> dict:
         ref = _reference(cfg, item)
     if ref is None:
         return {"ok": False, "log": _t("lm.no_picture_of_the_piece_choose_it_in")}
-    env = dict(__import__("os").environ, HF_HOME=cfg.get("hf_home") or r"D:\conda\hf", HF_HUB_OFFLINE="1",
-               HY3DGEN_MODELS=r"D:\conda\hy3dgen", TMP=r"D:\conda\tmp", TEMP=r"D:\conda\tmp", PYTHONIOENCODING="utf-8")
+    env = dict(__import__("os").environ, **_P.env_vars(cfg), HF_HUB_OFFLINE="1", PYTHONIOENCODING="utf-8")
     out = work / "textured.glb"
     for _ in range(2):   # a native crash while the paint models load now and then goes away on a retry
         r = subprocess.run([HY_PY, str(ROOT / "hy_texture_mv.py"), str(work / "shape.glb"), str(ref), str(out), "--tex", "2048"],
@@ -733,7 +733,7 @@ def _hollow(cfg, req, rigged: Path, item: str) -> dict:
     args = [f"open={req.get('open') or 'both'}", "wall=auto"]
     if req.get("axis"):
         args.append("axis=" + ",".join(f"{float(x):.6f}" for x in req["axis"]))
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / "blender_armour_hollow.py"), "--",
                         str(work / "piece.glb"), str(out), *args],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
@@ -767,7 +767,7 @@ def _animated_model(cfg, rigged: Path, work: Path) -> Path:
         return max(found, key=lambda p: p.stat().st_mtime)
     out = work.parent / f"{work.name}_anim.glb"   # outside the Godot project: only its copy is imported
     if not out.exists() or out.stat().st_mtime < rigged.stat().st_mtime:
-        HA.animate(cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe", rigged, out,
+        HA.animate(cfg.get("blender_exe") or _P.blender(), rigged, out,
                    ["idle_loop", "walk_loop", "run_loop", "attack_slash", "attack_overhead", "cast", "block_loop", "hit",
                     "spear_ready_loop", "spear_thrust", "spear_throw", "bow_shoot"])
     return out
@@ -791,7 +791,7 @@ def _layer_hide(cfg, pieces, proj: Path) -> None:
     job = proj / "under_job.json"
     job.write_text(json.dumps({"pieces": [{"item": p.name[:-4], "glb": str(p), "layer": v, "kind": WF.kind_of(p.name[:-4]), "open": WF.open_shoe(p)} for p, v in lay],
                                "out": str(out)}), encoding="utf-8")
-    r = subprocess.run([cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe", "-b", "--factory-startup", "-P",
+    r = subprocess.run([cfg.get("blender_exe") or _P.blender(), "-b", "--factory-startup", "-P",
                         str(ROOT / "blender_layer_hide.py"), "--", str(job)], capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if "LAYER_HIDE" in r.stdout:
@@ -1051,7 +1051,7 @@ def viewable(src: Path, cfg) -> tuple[Path, dict]:
     if src.suffix.lower() == ".glb":
         dst.write_bytes(src.read_bytes())
         return dst, {}
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     r = subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / "blender_fbx_to_glb.py"), "--", str(src), str(dst)],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -1138,7 +1138,7 @@ def face_kit_eyes(cfg, kit, work):
             return f, json.loads((f.parent / "parts.json").read_text(encoding="utf-8")).get("eye_radius", 0.012)
     out = work / "face_parts_default"
     (work / "face_parts_job.json").write_text(json.dumps({"out_dir": str(out), "seed": 1}), encoding="utf-8")
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     subprocess.run([blender, "-b", "--factory-startup", "-P", str(ROOT / "blender_face_parts.py"), "--",
                     str(work / "face_parts_job.json")], capture_output=True, timeout=600,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -1184,7 +1184,7 @@ def build_face_on_rig(rigged: Path, landmarks: dict, cfg, kit="", eyes=True, eye
     came is kept once as <name>_rigged.noface.glb, so a new build starts from it; the face and the face joints go
     into the passport. Generator of log lines; the last item is {"glb", "work", "images"}."""
     rigged = Path(rigged)
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     face = landmarks.get("face") or {}
     joints = landmarks.get("joints") or {}
     if not all(face.get(k) for k in ("mouth_c", "mouth_corner_L", "mouth_corner_R")) or "jaw" not in joints:
@@ -1234,7 +1234,7 @@ def build_face_on_rig(rigged: Path, landmarks: dict, cfg, kit="", eyes=True, eye
 def _face_steps(model: Path, work: Path, landmarks: dict, naming, cfg, mouth, eyes, kit, face_topo, smooth, eye_colour):
     """The face on a skinned model (the skeleton built from the markup, or an auto-rig with its face bones added): the
     speech mouth (cut or plate), the eyeballs and lids. Generator of log lines; returns (model, preview images)."""
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     face = landmarks.get("face") or {}
     images_extra = []
     mouth = "plate" if mouth is True else (mouth or "none")
@@ -1369,7 +1369,7 @@ def finger_weights(model: Path, landmarks: dict):
 def build(src: Path, landmarks: dict, naming, cfg, weld=True, mouth=True, eyes=True, kit="", face_topo=False, smooth=1,
           eye_colour=True):
     """Generator of log lines; the last item is a dict with the result paths."""
-    blender = cfg.get("blender_exe") or r"D:\Blender 5.2\blender.exe"
+    blender = cfg.get("blender_exe") or _P.blender()
     final, saved = output_paths(src, cfg["export_dir"])
     work = Path(cfg["work_dir"]) / "landmark_rig" / (src.stem + "_" + datetime.now().strftime("%Y%m%d_%H%M%S"))
     work.mkdir(parents=True, exist_ok=True)

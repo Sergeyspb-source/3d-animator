@@ -25,21 +25,22 @@ import armour_gen_ui  # noqa: F401  procedural armour from the character's own s
 import wear_files as WF
 import creatures as CR  # the «Creatures» section: which models are creatures, the skeleton viewer
 from i18n import t as _t
+import sf3d_paths as _P  # noqa: E402
 _state = {"model": None, "rembg": None, "on_gpu": False}
 
-HY_PY = r"D:\conda\envs\hunyuan\python.exe"
+HY_PY = _P.get("hunyuan_python")
 # categories whose Hunyuan shape defaults to the turbo model (hy_pipeline --fast): a character in 28 s instead of
 # 254 s with the same detail; buildings came out lumpier and no faster, so they keep the base model
 HY_FAST_CATEGORIES = {"character", "item", "prop"}
-HY_SRC = r"D:\My projects\SF3D\hunyuan3d-src"
+HY_SRC = _P.get("hunyuan_src")
 ENGINE_HY = _t("ui.hunyuan3d_1_4_pictures_the_best")
 ENGINE_TR = _t("ui.trellis_one_picture")
 # TRELLIS.2 (trellis.cpp, MIT): one picture -> GLB with base colour + metal/roughness maps, a separate process like
 # Hunyuan. trellis2-install.ps1 builds it, trellis2-weights.ps1 fetches the weights; config.json keys
 # trellis_exe / trellis_models / trellis_cuda_bin point elsewhere. Peak 2.7-5.3 GB in the 24.11 test (res 512).
-TRELLIS_EXE = r"D:\conda\trellis\trellis-cli.exe"
-TRELLIS_MODELS = r"D:\conda\hf\trellis2-gguf\q8"
-TRELLIS_CUDA_BIN = r"D:\conda\envs\hunyuan\bin"  # the CUDA 12.1 runtime + cuBLAS it was built against
+TRELLIS_EXE = _P.get("trellis_exe")
+TRELLIS_MODELS = _P.get("trellis_models")
+TRELLIS_CUDA_BIN = _P.get("trellis_cuda_bin")  # the CUDA 12.1 runtime + cuBLAS it was built against
 TRELLIS_WEIGHTS = ("ss_flow", "ss_dec", "shape_flow_512", "shape_dec", "tex_flow_512", "tex_dec", "dinov3", "birefnet")
 TRELLIS_CASCADE_WEIGHTS = ("shape_flow_1024", "tex_flow_1024")   # trellis2-weights.ps1 -Cascade
 TRELLIS_VRAM_MB = 5500
@@ -528,8 +529,8 @@ def generate_hy(front, back, left, right, category_label, name, height, width, d
         cmd.append("--no-texture")
     if hy_fast:
         cmd.append("--fast")
-    env = dict(os.environ, HF_HOME=r"D:\conda\hf", HF_HUB_OFFLINE="1", HY3DGEN_MODELS=r"D:\conda\hy3dgen",
-               TMP=r"D:\conda\tmp", TEMP=r"D:\conda\tmp", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+    env = dict(os.environ, **_P.env_vars(), HF_HUB_OFFLINE="1",
+               PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
     t0 = time.time()
     for attempt in range(3):
         code, tail, crashed_early = yield from _hy_run(cmd, env, log, live, emit)
@@ -684,7 +685,7 @@ def generate_trellis(files, category_label, name, height, width, depth, pivot_la
         log.append(_t("ui.trellis_building_note"))
     yield emit()
     unload_model()
-    env = dict(os.environ, TMP=r"D:\conda\tmp", TEMP=r"D:\conda\tmp",
+    env = dict(os.environ, TMP=str(_P.tmp_dir()), TEMP=str(_P.tmp_dir()),
                PATH=str(cfg.get("trellis_cuda_bin") or TRELLIS_CUDA_BIN) + os.pathsep + os.environ.get("PATH", ""))
 
     for img_path in paths:
@@ -2449,7 +2450,7 @@ def save_settings(export_dir):
     export_dir = (export_dir or "").strip().strip('"')
     if not export_dir:
         return _t("ui.the_export_folder_path_is_empty")
-    cfg = T.load_config()
+    cfg = T.load_config(raw=True)
     cfg["export_dir"] = export_dir.replace("\\", "/")
     (T.ROOT / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     return _t("ui.saved_export_now_goes_to", export_dir)

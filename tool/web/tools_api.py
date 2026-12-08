@@ -49,11 +49,12 @@ def gpu_close(pid: int, force: bool) -> dict:
 
 
 def _read_config() -> dict:
-    return json.loads(CONFIG.read_text(encoding="utf-8-sig")) if CONFIG.exists() else M._load()
+    return json.loads(CONFIG.read_text(encoding="utf-8-sig")) if CONFIG.exists() else M._load(raw=True)
 
 
 def settings() -> dict:
-    cfg = _read_config()
+    import sf3d_paths
+    cfg = sf3d_paths.fill(_read_config())   # (shown as they resolve on this machine; written back only as typed)
     return {"export_dir": cfg.get("export_dir", ""), "input_dir": cfg.get("input_dir", ""),
             "has_key": bool(cfg.get("openrouter_key")),
             "image_model": cfg.get("openrouter_image_model", "google/gemini-2.5-flash-image"),
