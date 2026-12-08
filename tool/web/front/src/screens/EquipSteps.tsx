@@ -67,8 +67,10 @@ export function CatalogPage({ catalog, made, current, pick, open }:
 }
 
 // ------------------------------------------------------------------ Workshop with no piece on
-export function WorkshopEmpty({ toCatalog }: { toCatalog: () => void }) {
+// (the pieces made here before: opened again from this page - its text says so, and there was no way to do it here)
+export function WorkshopEmpty({ toCatalog, made, open }: { toCatalog: () => void; made: Made | null; open: (item: string) => void }) {
   const { t } = useI18n();
+  const mine = (made?.rows ?? []).filter((r) => r.editable);
   return (
     <div className="placeholder">
       <Stack maw={620} gap="md">
@@ -78,6 +80,15 @@ export function WorkshopEmpty({ toCatalog }: { toCatalog: () => void }) {
           {(['shape', 'fit', 'materials'] as const).map((k) => (
             <Text key={k} size="sm"><b>{t(`web.eq_tab_${k}`)}</b>: {t(`web.eq_tab_${k}_about`)}</Text>))}
         </Stack>
+        {mine.length > 0 && (
+          <Stack gap={6}>
+            <Text fw={600}>{t('web.eq_open_made')}</Text>
+            <Group gap={6}>
+              {mine.map((r) => (
+                <Button key={r.item} size="compact-sm" variant="default" leftSection={<PieceIcon piece={r.piece} style={r.style} size={20} />}
+                  onClick={() => open(r.item)} title={r.label}>{r.item}</Button>))}
+            </Group>
+          </Stack>)}
         <Group><Button onClick={toCatalog}>{t('web.eq_open_catalog')}</Button></Group>
       </Stack>
     </div>

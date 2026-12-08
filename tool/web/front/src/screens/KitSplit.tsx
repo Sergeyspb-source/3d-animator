@@ -197,7 +197,7 @@ export default function KitSplit() {
           <Checkbox size="sm" label={t('web.kit_own_tex')} checked={ownTex} onChange={(e) => setOwnTex(e.currentTarget.checked)} />
           <Checkbox size="sm" label={t('web.kit_export')} checked={toExport} onChange={(e) => { setToExport(e.currentTarget.checked); if (e.currentTarget.checked) setOwnTex(true); }} />
           {toExport && <Select size="xs" label={t('web.mat_add_cat')} value={cat} allowDeselect={false} onChange={(v) => v && setCat(v)}
-            data={['prop', 'item', 'building', 'vegetation'].map((c) => ({ value: c, label: t(CAT_KEY[c] || c) }))} />}
+            data={['prop', 'item', 'armor', 'building', 'vegetation'].map((c) => ({ value: c, label: t(CAT_KEY[c] || c) }))} />}
           <Button leftSection={<IconDeviceFloppy size={16} />} disabled={busy || !kept} loading={saving} onClick={save}>{t('web.kit_save', kept)}</Button>
         </>}
       </Stack></ScrollArea>

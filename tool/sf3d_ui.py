@@ -55,6 +55,7 @@ CATEGORY_LABELS = {
     "building": _t("ui.building"),
     "character": _t("ui.character"),
     "vegetation": _t("ui.vegetation_trees_bushes_grass"),
+    "armor": _t("ui.armor_piece"),
 }
 LABEL_TO_KEY = {v: k for k, v in CATEGORY_LABELS.items()}
 PIVOT_LABELS = {_t("ui.auto_by_category"): None, _t("ui.at_the_base"): "bottom", _t("ui.at_the_centre"): "center"}
@@ -1657,11 +1658,11 @@ def outfit_run(model, body, set_name, names, *labels):
 # ------------------------------------------------------------------ референсы (картинки для 3D)
 REF_PROVIDERS = {_t("ui.chatgpt_subscription_through_codex"): "codex",
                  _t("ui.openrouter_with_a_key_nano_banana"): "openrouter"}
-REF_CATEGORIES = {_t("ui.item_weapon"): "item", _t("ui.environment_object"): "prop", _t("ui.building"): "building",
+REF_CATEGORIES = {_t("ui.item_weapon"): "item", _t("ui.armor_piece"): "armor", _t("ui.environment_object"): "prop", _t("ui.building"): "building",
                   _t("ui.plant_tree_bush_grass"): "vegetation",
                   _t("web.ref_character_t"): "character_t", _t("ui.character_a_pose"): "character",
                   _t("ui.creature_monster"): "creature"}
-REF_TO_GEN = {"item": "item", "prop": "prop", "building": "building", "character": "character", "character_t": "character",
+REF_TO_GEN = {"item": "item", "armor": "armor", "prop": "prop", "building": "building", "character": "character", "character_t": "character",
               "vegetation": "vegetation", "creature": "character"}
 
 

@@ -13,7 +13,7 @@ import { askRemove } from '../components/RemoveModels';
 import ModelThumb from '../components/ModelThumb';
 
 export const CAT_KEY: Record<string, string> = { item: 'ui.inventory_item', prop: 'ui.prop_environment', building: 'ui.building',
-  character: 'ui.character', vegetation: 'ui.vegetation_trees_bushes_grass', 'export:character': 'web.imp_rel_cat' };
+  character: 'ui.character', vegetation: 'ui.vegetation_trees_bushes_grass', armor: 'ui.armor_piece', 'export:character': 'web.imp_rel_cat' };
 const ENGINE: Record<string, string> = { sf3d: 'SF3D', hunyuan: 'Hunyuan3D', trellis2: 'TRELLIS.2', trellis: 'TRELLIS.2', pixal3d: 'Pixal3D', tripo: 'Tripo' };
 
 export function ModelList({ items, sel, onPick, empty, checked }: { items: ModelInfo[]; sel: string | null; onPick: (m: ModelInfo) => void; empty: string;

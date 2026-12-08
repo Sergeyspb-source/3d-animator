@@ -125,7 +125,7 @@ export default function EquipWorkspace({ step, info, bridge, wear, go }:
             {step === 'outfit' && <OutfitPanel />}
             {step === 'catalog' && <CatalogPage catalog={catalog} made={made} current={piece} pick={pick} open={open} />}
             {step === 'release' && <ReleasePage made={made} reload={loadMade} open={open} check={check} press={press} toCatalog={() => goStep('catalog')} />}
-            {step === 'workshop' && <WorkshopEmpty toCatalog={() => goStep('catalog')} />}
+            {step === 'workshop' && <WorkshopEmpty toCatalog={() => goStep('catalog')} made={made} open={open} />}
           </div>)}
       </div>
       <div id={bridge[0]} hidden><textarea defaultValue="" /></div>

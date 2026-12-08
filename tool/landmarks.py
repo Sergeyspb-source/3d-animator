@@ -583,6 +583,16 @@ def _fit_entry(fit: Path) -> dict:
             "procedural": bool(saved.get("procedural"))}   # made in «Equipment: procedural»: opened as made (its own weights)
 
 
+def export_armor() -> list:
+    """the export's armour (Models' category «Броня»: export/armor/<name>/<name>.glb, a kit's parts saved there too):
+    the armour mode lists them to put on without looking for the file"""
+    import sf3d_tool as T
+    root = Path(T.load_config()["export_dir"]) / "armor"
+    if not root.is_dir():
+        return []
+    return [{"item": p.stem, "src": p.resolve().as_posix()} for p in sorted(root.glob("*/*.glb")) if p.stem == p.parent.name]
+
+
 def saved_fits(rigged: Path) -> list:
     out = []
     for f in WF.fits(rigged):
@@ -1018,6 +1028,7 @@ def editor_page(src: Path, state: dict | None, rigged: Path | None = None, mode:
             "clips": face_clips(rigged) if rigged and Path(rigged).exists() else [],
             "emotions": emotion_presets() if rigged and Path(rigged).exists() else [],
             "fits": saved_fits(Path(rigged)) if rigged and Path(rigged).exists() else [],
+            "armor": export_armor() if mode == "wear" else [],
             # the build the pose mode shows: when, and what it has (the markup page says it over the pose)
             "build": ({"date": datetime.fromtimestamp(_built_at(Path(rigged))).strftime("%d.%m %H:%M"), **rig_summary(rigged)}
                       if rigged and Path(rigged).exists() else None),

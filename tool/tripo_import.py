@@ -163,7 +163,7 @@ def cut_views(views: dict, work: Path) -> dict:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("glb", help="the downloaded GLB, or Tripo's https link (fetched at once)")
-    ap.add_argument("--category", required=True, choices=["item", "prop", "building", "character", "vegetation"])
+    ap.add_argument("--category", required=True, choices=["item", "prop", "building", "character", "vegetation", "armor"])
     ap.add_argument("--name", required=True)
     ap.add_argument("--view", action="append", default=[], help="front=path (also left, back, right)")
     ap.add_argument("--meta", action="append", default=[], help="key=value about the Tripo task (numbers kept as numbers)")

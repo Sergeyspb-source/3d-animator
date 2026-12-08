@@ -421,6 +421,7 @@ TEXTS = {
     "web.eq_pick_title": ("Сначала выберите вещь", "Pick a piece first"),
     "web.eq_pick_text": ("В мастерской правится одна вещь: её форма, посадка на теле и материалы. Выберите, что делать, в «Процедурной генерации брони» или откройте сделанную.", "The workshop works on one piece: its shape, its fit on the body and its materials. Pick what to make in «Procedural armour» or open one made before."),
     "web.eq_open_catalog": ("К процедурной генерации", "To procedural armour"),
+    "web.eq_open_made": ("Открыть сделанную:", "Open one made before:"),
     "web.eq_made": ("Сделано", "Made"),
     "web.eq_catalog_loading": ("Загружаю каталог…", "Loading the catalog…"),
     "web.eq_bake": ("Запекание", "The bake"),

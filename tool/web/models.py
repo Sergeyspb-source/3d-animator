@@ -56,7 +56,7 @@ def drafts_root(cfg=None) -> Path:
 
 # ------------------------------------------------------------------ choices: values and their text keys
 CATEGORY_KEYS = {"item": "ui.inventory_item", "prop": "ui.prop_environment", "building": "ui.building",
-                 "character": "ui.character", "vegetation": "ui.vegetation_trees_bushes_grass"}
+                 "character": "ui.character", "vegetation": "ui.vegetation_trees_bushes_grass", "armor": "ui.armor_piece"}
 PIVOTS = {"auto": ("ui.auto_by_category", None), "bottom": ("ui.at_the_base", "bottom"), "center": ("ui.at_the_centre", "center")}
 COLLISIONS = {"auto": ("ui.by_category", None), "none": ("ui.none", "none"), "convex": ("ui.convex_hull_items_props", "convex"),
               "simplified": ("ui.simplified_mesh_buildings", "simplified")}

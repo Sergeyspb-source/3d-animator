@@ -28,7 +28,17 @@ def load_config() -> dict:
     path = ROOT / "config.json"
     if not path.exists():  # fresh clone: start from the committed template
         path = ROOT / "config.example.json"
-    return json.loads(path.read_text(encoding="utf-8-sig"))  # tolerate a BOM
+    cfg = json.loads(path.read_text(encoding="utf-8-sig"))  # tolerate a BOM
+    # a category the template has and the user's own config does not yet (armor: added after that config was made)
+    # comes from the template - the user's file is not rewritten (it holds keys)
+    tpl = ROOT / "config.example.json"
+    if path != tpl and tpl.exists() and isinstance(cfg.get("categories"), dict):
+        try:
+            for k, v in json.loads(tpl.read_text(encoding="utf-8-sig")).get("categories", {}).items():
+                cfg["categories"].setdefault(k, v)
+        except (OSError, ValueError):
+            pass
+    return cfg
 
 
 def slug(text: str) -> str:

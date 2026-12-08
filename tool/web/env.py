@@ -12,7 +12,7 @@ from i18n import t as _t
 
 # choices by id, their text keys (as the former Gradio tabs' labels)
 PROVIDERS = [("codex", "ui.chatgpt_subscription_through_codex"), ("openrouter", "ui.openrouter_with_a_key_nano_banana")]
-REF_CATS = [("item", "ui.item_weapon"), ("prop", "ui.environment_object"), ("building", "ui.building"),
+REF_CATS = [("item", "ui.item_weapon"), ("armor", "ui.armor_piece"), ("prop", "ui.environment_object"), ("building", "ui.building"),
             ("vegetation", "ui.plant_tree_bush_grass"), ("character_t", "web.ref_character_t"), ("character", "ui.character_a_pose"),
             ("creature", "ui.creature_monster")]
 FX = [("explosion", "ui.explosion_once"), ("smoke", "ui.smoke_once"), ("fire", "ui.fire_loop"), ("magic", "ui.magic_flash_once"),

@@ -195,6 +195,8 @@
     <div class="badge" id="badge">{{ed.front_view}}</div>
     <div class="wearpanel noring nopoint" id="wearPanel" hidden>
       <b>{{ed.armour_fitting_a_piece}}</b>
+      <label id="wLibRow" hidden title="{{ed.armor_from_export_hint}}">{{ed.armor_from_export}}
+        <span class="row"><select id="wLib"></select><button id="wLibOpen">{{ed.take}}</button></span></label>
       <label>{{ed.piece_glb}} <input type="file" id="wFile" accept=".glb"></label>
       <div class="row" id="wSavedRow" hidden><select id="wSaved" title="{{ed.pieces_saved_for_this_character}}"></select><button id="wOpen" title="{{ed.open_a_saved_fitting_placement}}">{{ed.open}}</button></div>
       <label>{{ed.body_part}} <select id="wPart">
@@ -6615,6 +6617,16 @@ $('wFile').onchange = async () => {
   const f = $('wFile').files[0]; if (!f) return;
   $('wStatus').textContent = '{{js:ed.loading}}';
   try { await wearLoad(await f.arrayBuffer(), f.name.replace(/\.glb$/i, '')); } catch (e) { $('wStatus').textContent = '{{js:ed.could_not_open}}' + e.message; }
+};
+// the export's armour (Models' category «Броня»): taken as a file picked by hand would be, without looking for it
+const wearLib = [...(DATA.armor || [])];
+$('wLibRow').hidden = !wearLib.length;
+$('wLib').innerHTML = wearLib.map((a, i) => `<option value="${i}">${a.item}</option>`).join('');
+$('wLibOpen').onclick = async () => {
+  const a = wearLib[+$('wLib').value]; if (!a) return;
+  $('wStatus').textContent = '{{js:ed.loading}}';
+  try { await wearLoad(await (await fetch(fileUrl(a.src) + '?t=' + Date.now())).arrayBuffer(), a.item); }
+  catch (e) { $('wStatus').textContent = '{{js:ed.could_not_open}}' + e.message; }
 };
 $('wOpen').onclick = async () => {
   const f = wearFits[+$('wSaved').value]; if (!f) return;

@@ -42,7 +42,14 @@
                                           "metallic":  0,
                                           "roughness":  0.9,
                                           "collision":  "none"
-                                      }
+                                      },
+                       "armor":  {
+                                     "pivot":  "center",
+                                     "height_m":  null,
+                                     "metallic":  0.3,
+                                     "roughness":  null,
+                                     "collision":  "none"
+                                 }
                    },
     "godot_exe":  "D:/Godot_v4.7.2-stable_win64.exe/Godot_v4.7.2-stable_win64_console.exe",
     "lipsync_skills_dir": "",

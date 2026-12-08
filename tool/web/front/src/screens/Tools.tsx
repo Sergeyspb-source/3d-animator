@@ -205,8 +205,8 @@ export function BatchScreen({ go }: { go: (r: Route) => void }) {
   const running = useStore(live, (s) => Object.values(s.tasks).some((x) => x.meta?.engine === 'batch' && (x.status === 'running' || x.status === 'queued')));
   useEffect(() => { get<AppState>('/api/state').then((x) => { setSt(x); if (!p.root) setP({ ...p, root: x.input_dir || '' }); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const scan = async () => { const r = await get<{ rows: BatchRow[]; log: string }>(`/api/batch/scan?root=${encodeURIComponent(p.root)}&category=${p.category}`); setRows(r.rows); setInfo(r.log); };
-  const cats = ['item', 'prop', 'building', 'character', 'vegetation'];
-  const catKey: Record<string, string> = { item: 'ui.inventory_item', prop: 'ui.prop_environment', building: 'ui.building', character: 'ui.character', vegetation: 'ui.vegetation_trees_bushes_grass' };
+  const cats = ['item', 'prop', 'building', 'character', 'vegetation', 'armor'];
+  const catKey: Record<string, string> = { item: 'ui.inventory_item', prop: 'ui.prop_environment', building: 'ui.building', character: 'ui.character', vegetation: 'ui.vegetation_trees_bushes_grass', armor: 'ui.armor_piece' };
   return (
     <div className="work two">
       <ScrollArea className="stage table-stage">

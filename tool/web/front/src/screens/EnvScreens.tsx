@@ -363,7 +363,7 @@ export function Reference({ go }: { go: (r: Route) => void }) {
   const send = () => {   // the views (or the one picture) into «Make a model»
     const all: Record<string, string | null> = { ...views, front: views.front || front };
     const multi = ['back', 'left', 'right'].some((k) => all[k]);
-    const cat = ({ item: 'item', prop: 'prop', building: 'building', character: 'character', character_t: 'character', vegetation: 'vegetation', creature: 'character' } as Record<string, string>)[p.cat] || 'prop';
+    const cat = ({ item: 'item', armor: 'armor', prop: 'prop', building: 'building', character: 'character', character_t: 'character', vegetation: 'vegetation', creature: 'character' } as Record<string, string>)[p.cat] || 'prop';
     const pic = (x: string) => ({ name: x.split(/[\\/]/).pop() || x, path: x });
     localStorage.setItem('sf3d.create_prefill', JSON.stringify({ engine: multi ? 'hunyuan' : 'sf3d', category: cat, name: p.obj.toLowerCase().replace(/[^a-z0-9_]+/g, '_').slice(0, 40),
       pics: multi ? [] : [pic(all.front!)], views: multi ? Object.fromEntries(Object.entries(all).filter(([, v]) => v).map(([k, v]) => [k, pic(v as string)])) : {} }));

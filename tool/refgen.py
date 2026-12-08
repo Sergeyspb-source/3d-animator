@@ -20,6 +20,8 @@ from i18n import t as _t
 CATEGORY_RULES = {
     "item": "a single game item or weapon, fully visible, centred, seen from the front, slightly from above",
     "prop": "a single prop object, fully visible, centred, seen straight from the front at eye level",
+    "armor": "a single piece of armour or clothing on its own, not worn by anyone (a helmet, a cuirass, a vest, a "
+             "bracer, a boot), fully visible, centred, seen straight from the front, hollow inside where a body goes",
     "building": "a single building, fully visible including the roof and the base, seen from the front, "
                 "slightly from above, no surrounding terrain",
     "vegetation": "a single plant standing on its own (a tree, a bush or a tuft of grass), fully visible from the "

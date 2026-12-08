@@ -1309,6 +1309,9 @@
  "ed.point_placed_yellow_drag_its_arrows": "Point ${wear.handles.length} placed (yellow). Drag its arrows — the surface around follows; the radius is on the slider.",
  "ed.point_radius": "Point radius",
  "ed.points": "Points",
+ "ed.take": "Take",
+ "ed.armor_from_export_hint": "The models of the «Armour» category (export\\armor): choose one and press «Take» - as a file picked by hand",
+ "ed.armor_from_export": "Armour from export",
  "ed.show_fit": "Show the fit",
  "ed.show_fit_hint": "How «Put on» will change the shape: the piece widened where it goes under the skin and drawn to the body by «Fit to the body», with the «Gap to the skin». The sliders show at once. Near what Blender does, not to the millimetre; the rigidity shows in motion only («Check pose» after «Put on»). Not shown in «Points» and «Outline»",
  "ed.contour": "Outline",
@@ -2120,6 +2123,7 @@
  "ui.intact": "intact",
  "ui.inventory_icon": "[{0}] inventory icon: {1}",
  "ui.inventory_item": "Inventory item",
+ "ui.armor_piece": "Armour (put on a character)",
  "ui.item_weapon": "Item / weapon",
  "ui.jaw_closed_and_open": "Jaw: closed and open",
  "ui.jaw_hinge_further_nearer_to_the_nose": "Jaw hinge: further (+) / nearer to the nose (−), mm",
@@ -4925,5 +4929,6 @@
  "web.kit_out_change": "Choose another folder…",
  "web.kit_out_pick": "Where to save the kit's parts",
  "web.kit_out_uploaded": "The file was uploaded into the program, its real folder is not known: choose the kit again with «Choose a GLB…» (Windows' own dialog opens) - the parts go beside it, or pick «Another folder…».",
- "web.kit_pick_title": "The kit (GLB)"
+ "web.kit_pick_title": "The kit (GLB)",
+ "web.eq_open_made": "Open one made before:"
 }

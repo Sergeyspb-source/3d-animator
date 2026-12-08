@@ -32,7 +32,7 @@ import sf3d_tool as T
 from tasks import NO_WINDOW
 
 ROOT = Path(__file__).resolve().parent.parent   # tool/
-PROPS = ("prop", "item", "building", "vegetation")
+PROPS = ("prop", "item", "armor", "building", "vegetation")
 
 
 def models_dir() -> Path | None:
