@@ -12,7 +12,7 @@ Pictures in, game-ready 3D for Godot 4 out: models, skeletons, animations, armou
 
 | Section | What you get |
 |---|---|
-| **Models** | A picture or 1–4 views → a GLB with real scale, collision and an icon (SF3D, Hunyuan3D-2, TRELLIS.2, Pixal3D). Check it, bring it closer to its pictures, release it. Mechanisms: 15 working units by seed (gears, chain, pistons, rotors, a gun's recoil, an energy core) with their own bones and clips |
+| **Models** | A picture or 1–4 views → a GLB with real scale, collision and an icon (SF3D, Hunyuan3D-2, TRELLIS.2, Pixal3D). Check it, bring it closer to its pictures, release it. Optional: **shape detail** (Direct3D-V3: rivets, mail, muscles, wood grain into the normal map at the same face count) and **new colour for a finished model**, rigged ones too (trellis2.c, a choice of variants; the skeleton, weights and clips stay). Mechanisms: 15 working units by seed (gears, chain, pistons, rotors, a gun's recoil, an energy core) with their own bones and clips |
 | **Character** | A skeleton by landmarks or by UniRig, a face (mouth, eyelids, lip sync), hair, 12 own clips in the character's manner, Mixamo clips, a clip editor with fix layers (bones, IK of hands and feet), the shape by brushes (a nose, bumps, a finger's length), the Godot fitting room |
 | **Equipment** | Armour, clothes, helmets, gloves, boots and belt items built on the character's own skin with sliders, or a ready GLB fitted on; a check in motion |
 | **Creatures** | Skeletons by template (quadruped, dragon with wings, bird, snake, many legs: spiders, scorpions, beetles, centipedes), gaits, colour variants, eyes: plain or magic (glowing spheres in the sockets, pulsing in Godot). Robots: drone and turret templates, a mechanical rig (rigid plates cut along the model's grooves, a ball / hinge / sleeve in each joint or a narrow flexible band; the same for humanoid robots in Character → Skeleton), units put on their bones |
@@ -44,6 +44,8 @@ Then apply the patches and set up the `sf3d`, `hunyuan` and `unirig` environment
 
 > **Pixal3D is optional and needs WSL.** This engine gives the most exact shape from 4 views. It needs **WSL2** (Linux inside Windows) and about **36 GB of weights**. The main installation does not install it, and **everything else works without it**: the engine is then greyed out with «not installed: needs WSL, see the README». To add it, turn WSL on and run its two scripts: [5c. Pixal3D](docs/GUIDE.md#5c-pixal3d-optional-the-most-exact-shape-from-4-views). A third one, `pixal3d-ext4.ps1`, gives it its own Linux disk on D: and makes it start about 3 times faster (443 → 157 s for the first model).
 
+> **Shape detail and new colour are optional too.** Direct3D-V3 («shape detail» after TRELLIS.2 / Pixal3D and in «Improve») needs **WSL2** and ~20 GB on a big disk: `direct3d-install.ps1`. trellis2.c («Texture the finished model» in «Improve») is built from source with CUDA and needs ~6 GB of weights: `trellis2c-install.ps1`. Both use DINOv3, whose terms you accept on Hugging Face first. Without them the buttons are greyed out with the reason: [5d](docs/GUIDE.md#5d-direct3d-v3-and-trellis2c-optional-shape-detail-and-new-colour).
+
 ## Run
 
 Double-click `3d-animator.vbs` (or `3d-animator.bat` to see the console). The interface opens at `http://127.0.0.1:7890`. Batch runs and the command line: [Running](docs/GUIDE.md#running).
@@ -59,7 +61,7 @@ This repository holds only the glue code. Each model keeps its own licence: chec
 
 - Stable Fast 3D: Stability AI Community License (free under USD 1M annual revenue).
 - Hunyuan3D-2: Tencent Hunyuan 3D 2.0 Community License, **not licensed in the EU, the UK and South Korea**.
-- TRELLIS.2, trellis.cpp, Pixal3D, UniRig: MIT. DINOv3 (used by TRELLIS.2 and Pixal3D): Meta's DINOv3 License.
+- TRELLIS.2, trellis.cpp, trellis2.c, Pixal3D, Direct3D-V3, UniRig: MIT. DINOv3 (used by TRELLIS.2, trellis2.c, Pixal3D and Direct3D-V3): Meta's DINOv3 License.
 - Robust Weight Transfer (`tool/vendor/rwt`): GPL-3.0.
 
 Details and links: [Third-party licences](docs/GUIDE.md#third-party-licences).

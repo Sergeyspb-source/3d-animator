@@ -634,6 +634,24 @@ powershell -ExecutionPolicy Bypass -File pixal3d-ext4.ps1 -Root D:\conda\wsl\p3e
 
 Measured (4 views, RTX 4060 8 GB): the first model after a break 443 s → 157 s, the next one 357 s → 123 s, the same shape (`docs/Solve problems/2026-12-02_cold-start`). The originals stay where they were: after updating the engine or its weights run it again with `-Refill`. The first run in the new distribution compiles its GPU kernels once (about 85 s more). To go back, set `pixal3d_distro` to `Ubuntu`; to remove the copy: `wsl --unregister SF3D-P3`.
 
+### 5d. Direct3D-V3 and trellis2.c (optional): shape detail and new colour
+
+Two optional steps for models the app already made. Both need DINOv3 (Meta's DINOv3 License): open its model page on Hugging Face with your account, accept the terms (Meta approves by hand, sometimes in hours) and save a token of that account in a text file (the scripts read it for the download only).
+
+**Direct3D-V3** ([DreamTechAI](https://github.com/DreamTechAI/Direct3D-V3), MIT, code and weights) refines a shape by its front picture: rivets, mail, muscles, wood grain. In «Make a model» it is a switch after TRELLIS.2 / Pixal3D, in «Improve» a button for a draft before rigging: the shape is replaced by the refined one at the same face count, the colour carried over, the fine relief baked into the normal map; «Bring the shape back» undoes it. 512 → 1024 cascade with int8 weights (our own reader), ~50k tokens: 230–380 s per model on an RTX 4060 8 GB, torch peak 3.9–5.6 GB. Linux-only parts: it runs in its own WSL distribution (official Ubuntu 24.04 image, its Linux disk in `-Root`). Never used: VecShape (Tencent FlashVDM code, not licensed in the EU / UK / South Korea), Qwen-Image «enhance» (research licence), BiRefNet.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File direct3d-install.ps1 -Root D:\conda\wsl\d3ext4 -Token D:\conda\hf\token_dinov3.txt   # ~20 GB in -Root, 30-60 min
+```
+
+**trellis2.c** ([Wimacs/trellis2.c](https://github.com/Wimacs/trellis2.c) v0.1.0, MIT; TRELLIS.2-4B texturing weights, MIT) paints a finished model's own shape from its front picture. «Improve → Texture the finished model» makes variants side by side - A: a TRELLIS.2 painted copy carried over; B: trellis2.c, its maps baked into the model's unwrap; both with the palette match - and the model does not change until you keep one. A rigged model keeps its geometry, unwrap, skeleton, weights and clips byte for byte (only its pictures change; a file with another unwrap gets the colour baked in); «Bring the colour back» restores every file. 2–4 min, ~4 GB of video memory. The script builds it from source (CUDA from the `hunyuan` env, VS 2022, its Vulkan baker with Khronos headers and `glslc` from conda-forge) - no prebuilt exe is run; its RMBG-2.0 background remover (non-commercial) is not used: the app passes its own cut-out.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File trellis2c-install.ps1 -Token D:\conda\hf\token_dinov3.txt   # build ~15 min + weights ~5 GB
+```
+
+Both write their settings into `tool\config.json` (`direct3d_distro`; `t2c_exe`, `t2c_model`, `t2c_dino`); the app sees them at once.
+
 ### 6. UniRig environment (`unirig`): auto-rigging
 
 ```powershell

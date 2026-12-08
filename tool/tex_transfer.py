@@ -115,7 +115,7 @@ def to_srgb(lin):
 
 # ---------------------------------------------------------------- the transfer
 def transfer(target, source, out, align="auto", rotate_y=0.0, keep_metal=False, keep_rough=False, blender=None,
-             work=None, log=print):
+             work=None, log=print, cage=None, ray=None):
     """-> stats {materials: {name: {hit, colour, metal, rough}}, fit_error, scale}"""
     cfg_path = ROOT / "config.json"
     cfg = json.loads((cfg_path if cfg_path.exists() else ROOT / "config.example.json").read_text(encoding="utf-8-sig"))
@@ -139,7 +139,8 @@ def transfer(target, source, out, align="auto", rotate_y=0.0, keep_metal=False, 
     passes = tmp / "passes"
     cmd = [blender, "-b", "--factory-startup", "-P", str(ROOT / "blender_tex_transfer.py"), "--", str(named),
            str(source), str(passes), f"align={align}", f"rotate_y={rotate_y}",
-           "sizes=" + ",".join(f"{k}:{v}" for k, v in sizes.items())]
+           "sizes=" + ",".join(f"{k}:{v}" for k, v in sizes.items()),
+           *([f"cage={cage}"] if cage else []), *([f"ray={ray}"] if ray else [])]
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if "TT_OK" not in r.stdout:
@@ -229,6 +230,8 @@ if __name__ == "__main__":
     ap.add_argument("--keep-metal", action="store_true", help="keep the piece's own metal")
     ap.add_argument("--keep-rough", action="store_true", help="keep the piece's own roughness")
     ap.add_argument("--work", help="keep the bake's passes in this folder")
+    ap.add_argument("--cage", type=float, help="ray start outside the piece, part of its size (default 0.03)")
+    ap.add_argument("--ray", type=float, help="ray length, part of its size (default 0.09)")
     a = ap.parse_args()
-    s = transfer(a.piece, a.copy, a.out, a.align, a.rotate_y, a.keep_metal, a.keep_rough, work=a.work)
+    s = transfer(a.piece, a.copy, a.out, a.align, a.rotate_y, a.keep_metal, a.keep_rough, work=a.work, cage=a.cage, ray=a.ray)
     print(json.dumps(s, indent=1))

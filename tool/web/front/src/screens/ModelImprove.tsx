@@ -40,6 +40,13 @@ interface Status {
   can_undo: boolean; before: string | null; fit: Record<string, number | null>; brush3d?: number;
   face?: { available: boolean; found?: boolean; on_picture?: boolean; on_model?: boolean };
   fingers?: Partial<Fingers> & { cut: boolean; applied?: { cuts: number; when: string } }; before_time?: number | null;
+  // «Детализация формы (Direct3D-V3)»: installed or why not; the dense mesh made last (its relief baked by «relief»)
+  d3?: { ok: boolean; why?: string }; detail?: null | { when: string; faces: number; seconds: number; torch_peak_gb?: number; applied?: string };
+  detail_undo?: boolean; detail_draft?: boolean;
+  // «Текстурировать готовую модель» (trellis2.c): installed or why not; the variants made last and the one kept
+  rt?: { ok: boolean; why?: string };
+  retexture?: null | { when: string; seconds: number; variants: Record<string, { glb: string; seconds: number }>;
+    renders: Record<string, Record<string, string>>; kept?: { choice: string; files: string[]; skipped?: string[]; when: string } };
   // a released character (export/character/<name>): its model changed in place, the original kept, its skeleton to rebuild
   released?: { dir: string; glb: string; backup: string | null; changed: boolean; rigged: string | null; rig_kind: 'landmark' | 'auto' | null;
     rig_old: boolean; markup: boolean; face_edits: boolean; clips: string[]; worn: number };
@@ -194,6 +201,32 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
   const accept = async (v: string, yes: boolean) => {
     if (!m) return;
     setSt(await post<Status>('/api/models/improve/codex_accept', { category: m.category, stem: m.stem, view: v, accept: yes }));
+  };
+  const runDetail = async () => {   // Direct3D-V3: the dense mesh, then Improve's run with the relief baked from it
+    if (!m) return;
+    await savePending();
+    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/detail', { category: m.category, stem: m.stem });
+    notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_queued') : r.log || '' });
+  };
+  const runRetex = async () => {   // trellis2.c: colour variants made aside; the model changes only when one is kept
+    if (!m) return;
+    await savePending();
+    const r = await post<{ ok: boolean; log?: string }>('/api/models/improve/retexture', { category: m.category, stem: m.stem });
+    notifications.show({ color: r.ok ? 'patina' : 'red', message: r.ok ? t('web.imp_queued') : r.log || '' });
+  };
+  const keepRetex = async (choice: string) => {
+    if (!m) return;
+    const r = await post<Status & { ok: boolean; changed?: string[]; skipped?: string[] }>('/api/models/improve/retexture_keep', { category: m.category, stem: m.stem, choice });
+    setSt(r);
+    if (r.skipped?.length) notifications.show({ color: 'yellow', message: t('web.rt_skipped', r.skipped.map((x) => x.split(/[\\/]/).pop()).join(', ')) });
+  };
+  const restoreRetex = async () => {
+    if (!m) return;
+    setSt(await post<Status>('/api/models/improve/retexture_restore', { category: m.category, stem: m.stem }));
+  };
+  const undoDetail = async () => {
+    if (!m) return;
+    setSt(await post<Status>('/api/models/improve/detail_undo', { category: m.category, stem: m.stem }));
   };
   const runImprove = async () => {
     if (!m || !opts) return;
@@ -487,6 +520,25 @@ export default function ModelImprove({ go }: { go: (r: Route) => void }) {
                   { value: 'pos', label: t('web.imp_sym_left') }, { value: 'neg', label: t('web.imp_sym_right') }]} /></div>
               <Switch label={t('web.imp_relief')} description={st.has_raw ? t('web.imp_relief_note') : t('web.imp_relief_none')} checked={opts.relief && st.has_raw}
                 disabled={!st.has_raw} onChange={(e) => set('relief', e.currentTarget.checked)} />
+              <div><Group gap={6}><Button size="xs" variant="light" onClick={runDetail} disabled={!st.d3?.ok || !st.detail_draft}>{t('web.d3_button')}</Button>
+                  {st.detail_undo && <Button size="xs" variant="subtle" onClick={undoDetail}>{t('web.d3_undo')}</Button>}</Group>
+                <div className="field-note">{!st.detail_draft ? t('web.d3_draft_only') : st.d3?.ok ? t('web.d3_button_info') : st.d3?.why}</div>
+                {st.detail && <div className="field-note">{t('web.d3_have', st.detail.when, (st.detail.faces || 0).toLocaleString())}</div>}</div>
+              <div><Text size="sm">{t('web.rt_title')}</Text>
+                <Button size="xs" variant="light" mt={4} onClick={runRetex} disabled={!st.rt?.ok}>{t('web.rt_button')}</Button>
+                <div className="field-note">{st.rt?.ok ? t('web.rt_button_info') : st.rt?.why}</div>
+                {st.retexture && <div style={{ display: 'flex', gap: 6, marginTop: 6, overflowX: 'auto' }}>
+                  {['before', 'A', 'B'].filter((k) => st.retexture!.renders[k]).map((k) => (
+                    <div key={k} style={{ flex: '0 0 auto', textAlign: 'center' }}>
+                      <div className="field-note">{t(k === 'before' ? 'web.rt_before' : k === 'A' ? 'web.rt_var_a' : 'web.rt_var_b')}</div>
+                      <div style={{ display: 'flex', gap: 2 }}>{['front', 'left', 'back'].map((v) => st.retexture!.renders[k][v] &&
+                        <ZoomImage key={v} src={fileUrl(st.retexture!.renders[k][v], st.retexture!.when)} style={{ width: 64 }} />)}</div>
+                      {k !== 'before' && <Button size="compact-xs" mt={4} variant={st.retexture!.kept?.choice === k ? 'filled' : 'default'}
+                        onClick={() => keepRetex(k)}>{t('web.rt_keep')}</Button>}
+                    </div>))}
+                </div>}
+                {st.retexture?.kept && <div className="field-note">{t('web.rt_kept', st.retexture.kept.choice, st.retexture.kept.when, st.retexture.kept.files.length)}
+                  {' '}<Button size="compact-xs" variant="subtle" onClick={restoreRetex}>{t('web.rt_restore')}</Button></div>}</div>
               <div><Text size="sm">{t('web.imp_sharp')}</Text><div className="field-note">{t('web.imp_sharp_note')}</div>
                 <Slider size="sm" min={1} max={8} step={0.5} value={opts.sharp} onChange={(x) => set('sharp', x)} disabled={!opts.project} /></div>
               <Switch label={t('web.imp_level')} description={t('web.imp_level_note')} checked={opts.level ?? true} disabled={!opts.project}

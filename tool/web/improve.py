@@ -154,6 +154,22 @@ def status(cat: str, stem: str) -> dict:
     s = MI.status(c, stem, cfg, d)
     if _released(cat):
         s["released"] = _released_state(cfg, d, stem)
+    try:   # «Детализация формы (Direct3D-V3)»: optional (WSL + direct3d-install.ps1)
+        import direct3d_engine as D3E
+        s["d3"] = D3E.ready(cfg)
+    except Exception as e:   # noqa: BLE001
+        s["d3"] = {"ok": False, "why": f"{type(e).__name__}: {e}"}
+    info_p = d / f"{stem}.json"
+    s["detail"] = (json.loads(info_p.read_text(encoding="utf-8")).get("detail") if info_p.exists() else None)
+    s["detail_undo"] = (MI.improve_dir(cfg, c, stem) / "before_detail.glb").exists()
+    s["detail_draft"] = not _released(cat)
+    try:   # «Текстурировать готовую модель» (trellis2.c): optional; its last variants and which one was kept
+        import retexture as RT
+        s["rt"] = RT.ready(cfg)
+        rec = _rt_work(cfg, c, stem) / "retexture.json"
+        s["retexture"] = json.loads(rec.read_text(encoding="utf-8")) if rec.exists() else None
+    except Exception as e:   # noqa: BLE001
+        s["rt"] = {"ok": False, "why": f"{type(e).__name__}: {e}"}
     return s
 
 
@@ -190,6 +206,240 @@ def run_task(p: dict) -> Task:
         task.set_lines(lines)
         return {"category": cat, "stem": stem, "improved": r}
     return Task("improve", f"{stem}", run, gpu=False, meta={"category": cat, "stem": stem})
+
+
+def detail_gen(c: str, stem: str, cfg, d: Path, log: list, live: list, emit):
+    """Direct3D-V3 «shape detail» of a draft (generator; direct3d_engine.py): the model Improve starts from
+    (before.glb, kept now if it is not yet) and its front picture -> a dense mesh with fine relief, recorded in the
+    draft's JSON as info["detail"] - the relief step (D) then bakes it into the draft's own normal map."""
+    import direct3d_engine as D3E
+    import trimesh
+    from i18n import t as _t
+    info_p = d / f"{stem}.json"
+    info = json.loads(info_p.read_text(encoding="utf-8")) if info_p.exists() else {}
+    imp = MI.improve_dir(cfg, c, stem)
+    base = imp / "before.glb"
+    if not base.exists():
+        shutil.copy2(d / f"{stem}.glb", base)
+    front = (MI.pictures(MI.load_state(imp), info).get("front") or {}).get("path")
+    if not front or not Path(front).exists():
+        raise RuntimeError(_t("web.d3_need_front"))
+    M = MI.load(base)   # (the textured mesh only: Godot's collision proxies have no unwrap)
+    coarse = imp / "d3_coarse.ply"
+    trimesh.Trimesh(M["V"], M["F"], process=False).export(coarse)
+    dense = imp / "d3_dense.ply"
+    res = yield from D3E.detail(coarse, Path(front), dense, log, live, emit, label=stem, lo_faces=len(M["F"]))
+    info = json.loads(info_p.read_text(encoding="utf-8")) if info_p.exists() else {}
+    info["detail"] = {"engine": "direct3d-v3 1024 int8", "raw": str(dense), "lo": str(dense.with_name(dense.stem + "_lo.ply")),
+                      "lo_faces": len(M["F"]), "shape": str(coarse), "picture": str(front),
+                      "when": time.strftime("%Y-%m-%d %H:%M"), **{k: res.get(k) for k in
+                      ("faces", "seconds", "torch_peak_gb", "card_peak_mb", "tokens")}}
+    info_p.write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
+    return res
+
+
+def detail_build(c: str, stem: str, cfg, d: Path, say) -> dict:
+    """The draft's shape replaced by Direct3D-V3's, at the draft's own face budget: the dense mesh simplified and
+    unwrapped (blender_draft_unwrap.py), the draft's colour / metal / roughness baked across (tex_transfer.py), the
+    dense mesh's relief baked into the normal map of ITS OWN simplified copy (blender_improve.py D: the two surfaces
+    are one, so no ray lands on another part - baking it onto the generator's mesh left bright smears where the shapes
+    differ, 2026-12-08), then the app's post-processing again (scale, pivot, collision; no second palette pass).
+    The draft before it: work_dir/improve/<category>/<name>/before_detail.glb («Вернуть форму»); Improve goes on from
+    the detailed model (before.glb = it)."""
+    import subprocess
+    import sys
+
+    import trimesh
+
+    import sf3d_ui as UI
+    t0 = time.time()
+    imp = MI.improve_dir(cfg, c, stem)
+    glb = d / f"{stem}.glb"
+    info_p = d / f"{stem}.json"
+    info = json.loads(info_p.read_text(encoding="utf-8"))
+    det = info["detail"]
+    base = imp / "before.glb"
+    keep = imp / "before_detail.glb"
+    if not keep.exists():
+        shutil.copy2(base if base.exists() else glb, keep)
+    src = keep   # (the colour and the budget come from the draft as it was before any detail)
+    import direct3d_engine as D3E
+    faces = len(MI.load(src)["F"])
+    lo = Path(det.get("lo") or imp / "d3_dense_lo.ply")
+    if not lo.exists() or det.get("lo_faces") != faces:   # (made with the run; again when the budget differs)
+        say("detail: simplify")
+        D3E.simplify(Path(det["raw"]), lo, faces)
+    dense_glb = imp / "d3_dense_lo.glb"
+    trimesh.load(str(lo), process=False).export(dense_glb)
+    say("detail: unwrap")
+    low = imp / "d3_low.glb"
+    r = subprocess.run([cfg["blender_exe"], "-b", "-noaudio", "-t", "6", "--python-exit-code", "1", "-P",
+                        str(Path(MI.ROOT) / "blender_draft_unwrap.py"), "--", str(dense_glb), str(low), f"faces={faces}"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=MI.NO_WINDOW)
+    if r.returncode or not low.exists():
+        raise RuntimeError("blender_draft_unwrap: " + (r.stdout + r.stderr)[-400:])
+    say("detail: colour")
+    painted = imp / "d3_painted.glb"
+    r = subprocess.run([sys.executable, str(Path(MI.ROOT) / "tex_transfer.py"), str(low), str(src), str(painted),
+                        "--align", "none", "--cage", "0.01", "--ray", "0.03"],   # (one place already: short rays)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=MI.NO_WINDOW)
+    if r.returncode or not painted.exists():
+        raise RuntimeError("tex_transfer: " + (r.stdout + r.stderr)[-400:])
+    say("D")
+    MI.prepare_high(Path(det["raw"]), Path(det["shape"]), painted, imp / "high.ply")
+    relief = imp / "d3_relief.glb"
+    MI.blender(cfg, [painted, relief, "bake=" + str(imp / "high.ply")])
+    # the app's post-processing as the generator did it (its pp_params.json), the palette not again
+    from models import source_work
+    rec_p = (source_work(info.get("source")) or Path()) / "pp_params.json"
+    if rec_p.exists():
+        rec = json.loads(rec_p.read_text(encoding="utf-8"))
+        pp = {**rec["pp"], "color_refs": [], "color_strength": 0.0}
+        stats = UI.pp_call(relief, glb, cfg["categories"][rec["category"]], pp)
+    else:
+        shutil.copy2(relief, glb)
+        stats = {"faces": len(MI.load(glb)["F"])}
+    shutil.copy2(glb, base)   # (Improve's next run starts from the detailed model)
+    try:
+        T.render_previews(glb, imp, d / f"{stem}_icon.png", cfg)
+    except Exception:  # noqa: BLE001
+        pass
+    info = json.loads(info_p.read_text(encoding="utf-8"))
+    info["detail"] = {**info.get("detail", {}), "applied": time.strftime("%Y-%m-%d %H:%M"), "faces_after": stats.get("faces"),
+                      "build_seconds": round(time.time() - t0, 1)}
+    if stats.get("faces"):
+        info["faces"] = stats["faces"]
+    info_p.write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
+    return {"seconds": {"total": round(time.time() - t0, 1)}, "faces": stats.get("faces")}
+
+
+def detail_undo(cat: str, stem: str) -> dict:
+    """«Вернуть форму»: the draft as it was before the detail (and Improve's base with it)"""
+    cfg, d, c = _draft(cat, stem)
+    imp = MI.improve_dir(cfg, c, stem)
+    keep = imp / "before_detail.glb"
+    if not keep.exists():
+        return {"ok": False, **status(cat, stem)}
+    shutil.copy2(keep, d / f"{stem}.glb")
+    shutil.copy2(keep, imp / "before.glb")
+    keep.unlink()
+    info_p = d / f"{stem}.json"
+    if info_p.exists():
+        info = json.loads(info_p.read_text(encoding="utf-8"))
+        (info.get("detail") or {}).pop("applied", None)
+        info_p.write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        T.render_previews(d / f"{stem}.glb", imp, d / f"{stem}_icon.png", cfg)
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True, **status(cat, stem)}
+
+
+def detail_task(p: dict) -> Task:
+    """«Детализация формы (Direct3D-V3)» on a draft (not a rigged model): the dense mesh, then detail_build - the
+    draft's shape replaced at its own face budget, its colour carried, the relief in the normal map («Вернуть форму»)"""
+    cat, stem = p.get("category") or "", p.get("stem") or ""
+
+    def run(task):
+        from i18n import t as _t
+        if _released(cat):   # (a rigged model: its shape is not changed - D3V3 is for a draft before rigging)
+            raise RuntimeError(_t("web.d3_draft_only"))
+        cfg, d, c = _draft(cat, stem)
+        lines, live = [], [""]
+
+        def emit():
+            task.set_lines(lines + ([live[0]] if live[0] else []))
+
+        info_p = d / f"{stem}.json"
+        det = (json.loads(info_p.read_text(encoding="utf-8")).get("detail") or {}) if info_p.exists() else {}
+        if p.get("reuse") and det.get("raw") and Path(det["raw"]).exists():   # (the dense mesh made before: only the build)
+            res = det
+        else:
+            gen = detail_gen(c, stem, cfg, d, lines, live, emit)
+            try:
+                res = yield_from(gen)
+            finally:
+                gen.close()
+        say = _logger(task, lines)
+        r = detail_build(c, stem, cfg, d, say)
+        lines.append(_t("web.d3_applied", r["seconds"]["total"]))
+        task.set_lines(lines)
+        return {"category": cat, "stem": stem, "detail": res, "improved": r}
+    return Task("improve", f"{stem} · Direct3D-V3", run, gpu=True, meta={"category": cat, "stem": stem})
+
+
+def _rt_work(cfg, c: str, stem: str) -> Path:
+    return MI.improve_dir(cfg, c, stem) / "retexture"
+
+
+def _rt_targets(cfg, d: Path, c: str, stem: str) -> list:
+    """the files the kept colour goes into: the model, the base Improve starts from, its rigged copies and clips
+    (retexture.keep() skips any with another unwrap)"""
+    names = [f"{stem}.glb", f"{stem}_landmarks_rigged.glb", f"{stem}_rigged.glb", f"{stem}_anim.glb", f"{stem}_fbx.glb"]
+    return [str(d / n) for n in names if (d / n).exists()] + \
+        [str(p) for p in [MI.improve_dir(cfg, c, stem) / "before.glb"] if p.exists()]
+
+
+def retexture_task(p: dict) -> Task:
+    """«Текстурировать готовую модель» (retexture.py): the variants made aside; the model stays as it is until one is kept"""
+    cat, stem = p.get("category") or "", p.get("stem") or ""
+
+    def run(task):
+        import retexture as RT
+        from i18n import t as _t
+        cfg, d, c = _draft(cat, stem)
+        info_p = d / f"{stem}.json"
+        info = json.loads(info_p.read_text(encoding="utf-8")) if info_p.exists() else {}
+        front = (MI.pictures(MI.load_state(MI.improve_dir(cfg, c, stem)), info).get("front") or {}).get("path")
+        if not front or not Path(front).exists():
+            raise RuntimeError(_t("web.d3_need_front"))
+        lines, live = [], [""]
+
+        def emit():
+            task.set_lines(lines + ([live[0]] if live[0] else []))
+
+        src = _rig_or_model(d, stem)
+        gen = RT.candidates(src, Path(front), _rt_work(cfg, c, stem), lines, live, emit, do_a=bool(p.get("a", True)))
+        try:
+            res = yield_from(gen)
+        finally:
+            gen.close()
+        return {"category": cat, "stem": stem, "retexture": res}
+    return Task("improve", f"{stem} · trellis2.c", run, gpu=True, meta={"category": cat, "stem": stem})
+
+
+def _rig_or_model(d: Path, stem: str) -> Path:
+    """what the variants are made on: the rigged copy when there is one (so its skin is what gets checked), else the model"""
+    for n in (f"{stem}_landmarks_rigged.glb", f"{stem}_rigged.glb", f"{stem}.glb"):
+        if (d / n).exists():
+            return d / n
+    raise FileNotFoundError(stem)
+
+
+def retexture_keep(cat: str, stem: str, choice: str) -> dict:
+    import retexture as RT
+    cfg, d, c = _draft(cat, stem)
+    r = RT.keep(_rt_work(cfg, c, stem), choice, _rt_targets(cfg, d, c, stem))
+    try:
+        T.render_previews(d / f"{stem}.glb", MI.improve_dir(cfg, c, stem), d / f"{stem}_icon.png", cfg)
+    except Exception:  # noqa: BLE001  (an icon is not worth failing it)
+        pass
+    return {**r, **status(cat, stem)}
+
+
+def retexture_restore(cat: str, stem: str) -> dict:
+    import retexture as RT
+    cfg, d, c = _draft(cat, stem)
+    return {**RT.restore(_rt_work(cfg, c, stem)), **status(cat, stem)}
+
+
+def yield_from(gen):
+    """drives a generator that reports through its own emit(); -> its return value"""
+    while True:
+        try:
+            next(gen)
+        except StopIteration as e:
+            return e.value
 
 
 def brush3d_get(cat: str, stem: str) -> dict:

@@ -11,7 +11,8 @@ work_dir/improve/<category>/<name>/before.glb and every run starts from it again
      the concept; the user accepts each picture, then it counts as a view for A.
   C  symmetry (characters): one half of the mesh and its texture mirrored onto the other (Blender's Symmetrize), the
      half whose front silhouette matches the concept better.
-  D  relief (Hunyuan): the dense mesh before the 50K simplification (hy_pipeline's shape_raw.ply) baked into a
+  D  relief: a dense mesh - Direct3D-V3's «shape detail» of the draft (direct3d_engine.py, any engine) or Hunyuan's
+     own one before the 50K simplification (hy_pipeline's shape_raw.ply) - baked into a
      tangent-space normal map of the draft's unwrap.
   then the vertex normals again over welded positions (sf3d_tool.welded_normals: Blender's export splits them).
 Measured on the goblin / knight / shield (work/model_improve/REPORT.md): A 36-153 s, C 4 s, D 3-30 s on the CPU, no GPU;
@@ -1123,7 +1124,12 @@ def engine_of(info: dict) -> str:
 
 
 def raw_mesh_of(info: dict):
-    """Hunyuan's dense mesh (hy_pipeline keeps shape_raw.ply since 2026-11-27) and its simplified shape.glb"""
+    """the dense mesh the relief (D) is baked from and the shape it was made over (its box puts it on the draft):
+    Direct3D-V3's «shape detail» (direct3d_engine.py: info["detail"], any engine's draft) first, then Hunyuan's own
+    (hy_pipeline keeps shape_raw.ply since 2026-11-27) and its simplified shape.glb"""
+    det = info.get("detail") or {}
+    if det.get("raw") and det.get("shape") and Path(det["raw"]).exists() and Path(det["shape"]).exists():
+        return Path(det["raw"]), Path(det["shape"])
     src = Path(info.get("source") or "")
     if src.is_dir() and (src / "shape_raw.ply").exists() and (src / "shape.glb").exists():
         return src / "shape_raw.ply", src / "shape.glb"
@@ -1711,7 +1717,7 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
         secs["unshade"] = round(time.time() - t, 1)
         steps.append("unshade")
     bl = []
-    if opts.get("relief") and engine_of(info) == "hunyuan" and raw_mesh_of(info):
+    if opts.get("relief") and raw_mesh_of(info):
         say("D")
         raw, shape = raw_mesh_of(info)
         t = time.time()
@@ -5184,7 +5190,7 @@ def status(cat: str, stem: str, cfg: dict, draft_dir: Path) -> dict:
     d = improve_root(cfg) / cat / stem
     st = load_state(d) if d.exists() else load_state(Path("."))
     pics = pictures(st, info)
-    has_raw = engine_of(info) == "hunyuan" and raw_mesh_of(info) is not None
+    has_raw = raw_mesh_of(info) is not None
     codex = {v: ({**c, "color": c.get("color") or ("model" if Path(Path(c["path"]).with_name(Path(c["path"]).stem + "_raw.png")).exists()
                                                     else "concept")} if is_closeup(v) and c.get("path") else c)
              for v, c in (st.get("codex") or {}).items()}

@@ -386,6 +386,46 @@ async def improve_run(req: Request):
     return {"ok": True, "task": t.summary()}
 
 
+@app.post("/api/models/improve/detail")
+async def improve_detail(req: Request):
+    """«Детализация формы (Direct3D-V3)»: refused here too when it is not installed (greyed out on the page)"""
+    p = await req.json()
+    ready = IM.status(p.get("category") or "", p.get("stem") or "").get("d3") or {}
+    if not ready.get("ok"):
+        return JSONResponse({"ok": False, "log": "Direct3D-V3: " + (ready.get("why") or "")})
+    t = tasks.submit(IM.detail_task(p))
+    return {"ok": True, "task": t.summary()}
+
+
+@app.post("/api/models/improve/detail_undo")
+async def improve_detail_undo(req: Request):
+    p = await req.json()
+    return await asyncio.to_thread(IM.detail_undo, p.get("category") or "", p.get("stem") or "")
+
+
+@app.post("/api/models/improve/retexture")
+async def improve_retexture(req: Request):
+    """«Текстурировать готовую модель» (trellis2.c): the variants made aside, the model unchanged until one is kept"""
+    p = await req.json()
+    ready = IM.status(p.get("category") or "", p.get("stem") or "").get("rt") or {}
+    if not ready.get("ok"):
+        return JSONResponse({"ok": False, "log": "trellis2.c: " + (ready.get("why") or "")})
+    t = tasks.submit(IM.retexture_task(p))
+    return {"ok": True, "task": t.summary()}
+
+
+@app.post("/api/models/improve/retexture_keep")
+async def improve_retexture_keep(req: Request):
+    p = await req.json()
+    return await asyncio.to_thread(IM.retexture_keep, p.get("category") or "", p.get("stem") or "", p.get("choice") or "before")
+
+
+@app.post("/api/models/improve/retexture_restore")
+async def improve_retexture_restore(req: Request):
+    p = await req.json()
+    return await asyncio.to_thread(IM.retexture_restore, p.get("category") or "", p.get("stem") or "")
+
+
 @app.post("/api/models/improve/codex")
 async def improve_codex(req: Request):
     p = await req.json()

@@ -47,10 +47,13 @@ def import_glb(path):
 def real(objs, need_named=False):
     """meshes that render (a rig's bone shapes come in as hidden meshes) and, for the piece, carry its materials"""
     return [o for o in objs if not o.hide_render and o.visible_get() and len(o.data.polygons)
+            and "colonly" not in o.name.lower()   # (Godot's collision proxy of a finished model: a bare hull around
+            #  it - its rays' first hit, black, when the copy is the app's own model: Direct3D-V3's detail, 2026-12-08)
             and (not need_named or any(m and m.name.startswith("sf3dmat_") for m in o.data.materials))]
 
 
-tgt = real(import_glb(TARGET), need_named=True)
+tgt = [o for o in real(import_glb(TARGET), need_named=True)
+       if o.data.uv_layers]   # (a rigged character's eyelids, made by the face rig, have no unwrap: nothing to receive)
 src = real(import_glb(SOURCE))
 if not tgt or not src:
     raise SystemExit("TT_FAIL no mesh in " + ("the target" if not tgt else "the copy"))
@@ -163,8 +166,9 @@ sc.cycles.device = "CPU"   # (the GPU stays with the other jobs; an emission bak
 sc.cycles.samples = 4
 bk = sc.render.bake
 bk.use_selected_to_active = True
-bk.cage_extrusion = 0.03 * diag
-bk.max_ray_distance = 0.09 * diag
+bk.cage_extrusion = float(OPT.get("cage", 0.03)) * diag   # (a generator's copy lies off the piece by a few % of its
+bk.max_ray_distance = float(OPT.get("ray", 0.09)) * diag   #  size; a copy ON the piece - Direct3D-V3's detail - wants
+                                                           #  less, or a thin shield's rays reach its other side)
 bk.margin = 2
 bk.use_clear = False
 

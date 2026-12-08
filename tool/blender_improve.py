@@ -748,7 +748,9 @@ if "fingers" in opt:   # ---- G: the fingers cut apart
 if "bake" in opt:   # ---- D
     t = time.time()
     before = set(sc.objects)
-    bpy.ops.wm.ply_import(filepath=opt["bake"])
+    # (the dense mesh is written in glTF's axes - Y up, the model facing +Z - like the model itself: read it so, or it
+    #  lies on its back beside the model and almost no ray finds it - 98 % of the map stayed flat, 2026-12-08)
+    bpy.ops.wm.ply_import(filepath=opt["bake"], forward_axis="NEGATIVE_Z", up_axis="Y")
     hi_ob = next(o for o in sc.objects if o not in before)
     size = int(opt.get("size", 2048))
     img = bpy.data.images.new("relief_normal", size, size, alpha=False, float_buffer=False)

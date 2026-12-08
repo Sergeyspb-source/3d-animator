@@ -96,7 +96,48 @@ def options(cfg) -> dict:
         "hy_fast_categories": sorted(UI.HY_FAST_CATEGORIES),
         "defaults": {"foreground_ratio": cfg.get("foreground_ratio", 0.85), "trellis_color_match": UI.TRELLIS_COLOR_MATCH},
         "gpu_needs": {"sf3d": 6400, "hunyuan": 7000, "trellis": UI.TRELLIS_VRAM_MB, "pixal3d": P3.VRAM_MB if P3 else 5000},
+        "d3": d3_ready(cfg),   # «Детализация формы (Direct3D-V3)» after TRELLIS.2 / Pixal3D: optional
     }
+
+
+D3_ENGINES = ("trellis", "pixal3d")   # (the step after these: tested on their models, 2026-12-05)
+
+
+def d3_ready(cfg) -> dict:
+    try:
+        import direct3d_engine as D3E
+        return D3E.ready(cfg)
+    except Exception as e:   # noqa: BLE001
+        return {"ok": False, "why": f"direct3d_engine: {type(e).__name__}: {e}"}
+
+
+def detail_made(task, cfg, cat, stems, lines):
+    """«Детализация формы (Direct3D-V3)» on the drafts just made: the dense mesh, then improve.detail_build (the shape
+    at the draft's face budget, its colour carried, the relief in the normal map)"""
+    import improve as IM
+    from i18n import t as _t
+    for stem in stems:
+        d = drafts_root(cfg) / cat / stem
+        if not (d / f"{stem}.glb").exists():
+            continue
+        live = [""]
+
+        def emit():
+            task.set_lines(lines + ([live[0]] if live[0] else []))
+
+        lines.append(_t("web.d3_title", stem))
+        gen = IM.detail_gen(cat, stem, cfg, d, lines, live, emit)
+        try:
+            IM.yield_from(gen)
+        except RuntimeError as e:   # (not installed, no front picture, the run failed: the draft stays as it was made)
+            lines.append(_t("web.d3_skipped", stem, e))
+            task.set_lines(lines)
+            continue
+        finally:
+            gen.close()
+        r = IM.detail_build(cat, stem, cfg, d, IM._logger(task, lines))
+        lines.append(_t("web.d3_applied", r["seconds"]["total"]))
+        task.set_lines(lines)
 
 
 # ------------------------------------------------------------------ the generation task
@@ -163,6 +204,8 @@ def generate_task(p: dict):
                 gen.close()
             if engine == "sf3d" and not any(t.meta.get("engine") == "sf3d" for t in task.queue.waiting()):
                 UI.unload_model()   # (parked in RAM: the next SF3D job brings it back in seconds, others get the card)
+            if p.get("d3_detail") and engine in D3_ENGINES and made:
+                detail_made(task, T.load_config(), cat, [r[0] for r in made], list(task.lines))
         return {"made": [r[0] for r in made], "category": cat, "last": last,
                 "drafts": [d for d in drafts(cfg) if d["stem"] in {r[0] for r in made}]}
     return run

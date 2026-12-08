@@ -19,6 +19,7 @@ interface Options {
   engines: (Choice & { ok: boolean; why?: string })[]; categories: (Choice & { preset: Record<string, any> })[];
   pivots: Choice[]; collisions: Choice[]; namings: Choice[]; veg: Choice[]; hy_fast_categories: string[];
   defaults: { foreground_ratio: number; trellis_color_match: number }; gpu_needs: Record<string, number>;
+  d3?: { ok: boolean; why?: string };   // «Детализация формы (Direct3D-V3)» after TRELLIS.2 / Pixal3D (optional)
 }
 type Pic = { name: string; path: string };
 const VIEWS = ['front', 'back', 'left', 'right'] as const;
@@ -32,6 +33,7 @@ const FORM0 = {
   paint: true, hy_tex: '2048', hy_faces: 50000, hy_steps: 50, hy_fast: false, hy_fast_set: false,   // (set: flipped by hand)
   tr_faces: 50000, tr_seed: 42, tr_res: '1024',
   p3_faces: 50000, p3_seed: 42, p3_paint: true, p3_paint_res: '512',
+  d3_detail: false,
   preview: true, overwrite: false, auto_rig: false, naming: 'mixamo', rig_tries: 3,
 };
 type Form = typeof FORM0;
@@ -271,6 +273,9 @@ export default function ModelCreate({ go, vegetation }: { go: (r: Route) => void
                   <Slider min={10000} max={150000} step={5000} value={f.tr_faces} onChange={(v) => set({ tr_faces: v })} />
                   <NumberInput label={t('ui.trellis_seed')} description={t('ui.trellis_seed_info')} value={f.tr_seed} min={0} step={1} onChange={(v) => set({ tr_seed: Number(v) || 0 })} />
                 </>}
+                {(f.engine === 'trellis' || f.engine === 'pixal3d') && <Switch label={t('web.d3_option')}
+                  description={opt.d3?.ok ? t('web.d3_option_info') : opt.d3?.why} disabled={!opt.d3?.ok}
+                  checked={!!f.d3_detail && !!opt.d3?.ok} onChange={(e) => set({ d3_detail: e.currentTarget.checked })} />}
                 {f.engine === 'pixal3d' && <>
                   <Text size="xs">{t('ui.target_face_count_after_simplifying')}: {f.p3_faces.toLocaleString()}</Text>
                   <Slider min={10000} max={150000} step={5000} value={f.p3_faces} onChange={(v) => set({ p3_faces: v })} />
