@@ -6,7 +6,7 @@
 // folder is known), the split, and saving the parts kept beside the source (<folder>/parts/<name>.glb) or in another
 // folder chosen for the kit, each with its own small texture, and into export as items if asked.
 import { useEffect, useState } from 'react';
-import { Button, Checkbox, Group, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Autocomplete, Button, Checkbox, Group, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Text } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconCut, IconDeviceFloppy, IconUpload } from '@tabler/icons-react';
@@ -39,6 +39,11 @@ export default function KitSplit() {
   const [toExport, setToExport] = useLocalStorage({ key: 'sf3d.kit_export', defaultValue: false });
   const [cat, setCat] = useLocalStorage({ key: 'sf3d.kit_cat', defaultValue: 'prop' });
   const [saving, setSaving] = useState(false);
+  // the armour's names, Russian -> English (web/armour_names.py): typed in Russian, a suggestion «наруч — bracer»
+  // writes the English name - a file name keeps Latin letters only, and the fitting knows the body part by it
+  const [dict, setDict] = useState<{ en: string; ru: string; alt: string[] }[]>([]);
+  useEffect(() => { get<{ en: string; ru: string; alt: string[] }[]>('/api/kit/names').then(setDict).catch(() => setDict([])); }, []);
+  const dictLabel = (d: { en: string; ru: string }) => `${d.ru} — ${d.en}`;
   const finished = useStore(live, (s) => s.finished);
   const busy = useStore(live, (s) => Object.values(s.tasks).some((x) => x.kind === 'kit' && x.meta?.src === st?.src && (x.status === 'running' || x.status === 'queued')));
 
@@ -139,7 +144,11 @@ export default function KitSplit() {
                           <Text size="sm" fw={700}>{p.part.slice(-2)}</Text>
                           <Checkbox size="xs" label={t('web.kit_keep')} checked={e.keep} onChange={(ev) => set({ keep: ev.currentTarget.checked })} />
                         </Group>
-                        <TextInput size="xs" aria-label={t('web.kit_name')} value={e.name} onChange={(ev) => set({ name: ev.currentTarget.value })} />
+                        <Autocomplete size="xs" aria-label={t('web.kit_name')} value={e.name} onChange={(v) => { const d = dict.find((x) => dictLabel(x) === v); set({ name: d ? d.en : v }); }}
+                          data={dict.map(dictLabel)} limit={8} comboboxProps={{ width: 260 }}
+                          filter={({ options, search }) => { const q = search.trim().toLowerCase(); if (!q) return options;
+                            return (options as { value: string; label: string }[]).filter((o) => { const d = dict.find((x) => dictLabel(x) === o.value);
+                              return !!d && [d.ru, d.en, ...d.alt].some((w) => w.startsWith(q) || q.startsWith(w)); }); }} />
                         <Text size="xs" c="dimmed">{t('web.kit_info', p.verts, m2(p.size[0]), m2(p.size[1]), m2(p.size[2]), p.kb)}</Text>
                         <Select size="xs" placeholder={t('web.kit_join')} value={null} disabled={busy} clearable={false} comboboxProps={{ withinPortal: true }}
                           data={parts.filter((x) => x.part !== p.part).map((x) => ({ value: x.part, label: `${x.part.slice(-2)} · ${edits[x.part]?.name || x.name}` }))}

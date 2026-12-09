@@ -73,7 +73,7 @@ def saved_parts(src: Path) -> list[str]:
     d = out_dir(src)
     if not d.is_dir():
         return []
-    have = {p.stem for p in d.glob("*.glb")}
+    have = {p.stem for p in d.glob("*.glb") if not re.fullmatch(r"part_\d+", p.stem)}   # (not the parts cut, unsaved)
     if not have:
         return []
     mf = {}
@@ -114,13 +114,35 @@ def out_dir(src: Path) -> Path:
 
 
 def set_out(src: Path, out: str | None):
-    """the folder for this kit's parts (None: beside it again)"""
+    """the folder for this kit's parts (None: beside it again); the parts cut and not saved yet go there with it"""
+    old = out_dir(Path(src))
     f = _work(Path(src)) / "out.txt"
     if out:
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(str(out), encoding="utf-8")
     else:
         f.unlink(missing_ok=True)
+    new = out_dir(Path(src))
+    if new.resolve() != old.resolve():
+        _move_parts(old, new)
+
+
+# The parts cut and not saved yet (part_<n>.glb) lie where they are saved to - beside the kit (its parts/), not in the
+# work folder: «Сохранить» renames the ones kept and deletes the rest, so no copy of the whole kit stays in work (the
+# user, 2026-12-09: «он целиком дублирует расклад модели в work? … рабочие части так же в папке исходной модели»).
+# The work folder keeps only the split's list (kit.json), its picture and the chosen folder.
+def _move_parts(src_dir: Path, dst_dir: Path):
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for f in dst_dir.glob("part_*.glb"):
+        f.unlink(missing_ok=True)
+    for f in Path(src_dir).glob("part_*.glb"):
+        shutil.move(str(f), str(dst_dir / f.name))
+
+
+def _part_glb(src: Path, name: str) -> Path:
+    """a cut part's file: beside the kit (now), else in the work folder (a split made before)"""
+    f = out_dir(src) / f"{name}.glb"
+    return f if f.is_file() else _work(src) / f"{name}.glb"
 
 
 def kit_names(src: Path) -> list[str]:
@@ -175,7 +197,7 @@ def state(src: str) -> dict:
     parts = []
     own = base_name(s)
     for it in d.get("items", []):
-        glb = w / f"{it['name']}.glb"
+        glb = _part_glb(s, it["name"])
         i = int(it["name"].rsplit("_", 1)[-1]) if it["name"].rsplit("_", 1)[-1].isdigit() else -1   # (by its number:
         if glb.is_file():                                                                            # a join leaves a gap)
             parts.append({"part": it["name"], "glb": glb.as_posix(), "verts": it.get("verts"), "size": it.get("size"),
@@ -212,6 +234,7 @@ def split_task(src: str, min_verts: int = 40, joins=()):
         d = json.loads(kit.read_text(encoding="utf-8"))
         d.update(min_verts=int(min_verts), joins=[list(x) for x in joins or []])
         kit.write_text(json.dumps(d, indent=2), encoding="utf-8")
+        _move_parts(w, out_dir(s))   # (the parts beside the kit, where they are saved)
         task.set_lines(lines)
         return state(str(s))
     return run
@@ -228,14 +251,18 @@ def save(src: str, parts: list, own_tex: bool = True, to_export: bool = False, c
         p = have.get(x.get("part"))
         if not p or not x.get("keep", True):
             continue
-        base = T.slug(x.get("name") or p["part"])[:48] or p["part"]
+        import armour_names as AN   # (a Russian name: by the armour's dictionary, else transliterated - not «asset»)
+        base = AN.file_name(x.get("name") or p["part"])[:48] or p["part"]
         name, n = base, 1
         while name in used:
             n += 1
             name = f"{base}_{n}"
         used.add(name)
         dst = dst_dir / f"{name}.glb"
-        shutil.copy2(p["glb"], dst)
+        if Path(p["glb"]).resolve().parent == dst_dir.resolve():   # (cut beside it: renamed, not copied)
+            Path(p["glb"]).replace(dst)
+        else:
+            shutil.copy2(p["glb"], dst)
         if own_tex:
             try:
                 import glb_own_atlas as OA
@@ -249,6 +276,8 @@ def save(src: str, parts: list, own_tex: bool = True, to_export: bool = False, c
                 exported.append(MI.import_glb(str(dst), category, name)["asset"])
             except ValueError as e:
                 errors.append(f"{name}: {e}")
+    for f in list(dst_dir.glob("part_*.glb")) + list(_work(s).glob("part_*.glb")):   # (the parts not kept: gone)
+        f.unlink(missing_ok=True)
     if saved:   # (the folder's list: which kit these parts came from - the page marks a kit taken apart already)
         m = dst_dir / MANIFEST
         try:

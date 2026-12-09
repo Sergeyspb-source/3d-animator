@@ -1403,6 +1403,13 @@ def kit_sources():
     return {"models_dir": md.as_posix() if md else None, "list": KS.sources()}
 
 
+@app.get("/api/kit/names")
+def kit_names_table():
+    """the armour's names, Russian -> English (web/armour_names.py), for the parts' name field's suggestions"""
+    import armour_names as AN
+    return AN.table()
+
+
 @app.get("/api/kit/state")
 def kit_state(src: str):
     import kit_split as KS
