@@ -1954,7 +1954,10 @@ function glove(side, p) {
         const all_r = bins.flat().sort((x, y) => x - y); if (!all_r.length) continue;
         const mid = all_r[all_r.length >> 1];
         // (each angle: its 80th percentile, no more than 1.25 of the middle - a web vertex at the side does not lift it)
-        let rad = bins.map((x) => { if (!x.length) return null; x.sort((p1, p2) => p1 - p2); return Math.min(1.25 * mid, x[Math.floor(.8 * (x.length - 1))]); });
+        // (a ring: the palm side's flesh is far thicker than the back's - the bone lies near the back -, capped at 1.25 the ring
+        // went under the leather there: the 95th, up to 1.8)
+        const [pc, cap] = ring ? [.95, 1.8] : [.8, 1.25];
+        let rad = bins.map((x) => { if (!x.length) return null; x.sort((p1, p2) => p1 - p2); return Math.min(cap * mid, x[Math.floor(pc * (x.length - 1))]); });
         rad = rad.map((r, j) => r ?? rad.reduce((best, x, m) => (x != null && (best == null || Math.abs(m - j) < best[0]) ? [Math.abs(m - j), x] : best), null)?.[1] ?? mid);
         const nb = (j) => (ring ? rad[(j + NB) % NB] : rad[Math.max(0, Math.min(NB - 1, j))]);
         for (let it = 0; it < 2; it++) rad = rad.map((r, j) => (nb(j - 1) + 2 * r + nb(j + 1)) / 4);
