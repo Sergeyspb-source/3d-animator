@@ -1942,7 +1942,9 @@ function glove(side, p) {
         // (a plate gauntlet's lames go all round the finger - the palm side metal too: the user, 2026-12-09, «у латной
         // перчатки металл двухсторонний»; the other styles' an arc over the back)
         const ring = st === 'plate_fingers', tip = k === 3;
-        const s0 = (k === 1 ? .04 : -.04) * L, s1 = (tip ? (ring ? 1.12 : 1.08) : 1.12) * L;
+        // (a ring's first joint begins under the hand's lames: the knuckles' line is the fingers' middle, a finger's own
+        // knuckle off it left a slit at its side; the thumb's root reaches back to the wrist)
+        const s0 = (k === 1 ? (ring ? (f === 'thumb' ? -.3 : -.15) : .04) : -.04) * L, s1 = (tip ? (ring ? 1.12 : 1.08) : 1.12) * L;
         const NB = ring ? 24 : 13, al = ring ? Math.PI : Math.acos(Math.max(-.6, Math.min(.6, lim))), bins = Array.from({ length: NB }, () => []);
         const binOf = (th) => (ring ? ((Math.round(th / TAU * NB) % NB) + NB) % NB : Math.round((th / al + 1) / 2 * (NB - 1)));
         for (const i of mine) {
