@@ -745,6 +745,10 @@ def skin_weights(o, me, main, radius, allowed=None, up=True):
     return sorted(groups)
 
 
+# «Надеть как есть» (the editor's checkbox, job "as_is"): the shape exactly as the editor shows it - no fit by the skin,
+# no push out of it or over the pieces underneath; only the weights (the user, 2026-12-09: «подмышкой всегда часть
+# доспеха будет в коже, селяви, геометрия не подходит … запекание должно быть как на скрине»)
+AS_IS = bool(job.get("as_is"))
 pieces = []
 for pl in job["placements"]:
     m = pl["matrix"]
@@ -768,19 +772,24 @@ for pl in job["placements"]:
     elif pl.get("limb"):
         limb = Limb((CONV @ Vector(pl["limb"]["a"]).to_4d()).to_3d(), (CONV @ Vector(pl["limb"]["b"]).to_4d()).to_3d())
         tight = [(CONV @ Vector(p).to_4d()).to_3d() for p in pl.get("tight") or []]   # glTF -> Blender
-        rep.update(fit_limb(me, limb, tight, ("Arm", "Hand") if tight else (), pl.get("follow") != "down"))
+        if not AS_IS:
+            rep.update(fit_limb(me, limb, tight, ("Arm", "Hand") if tight else (), pl.get("follow") != "down"))
     elif pl.get("hang"):   # a ready thing on a belt: out over the belt and the clothes whole (hang_out), rigid (its weights)
         lo = Vector([min(v.co[i] for v in me.vertices) for i in range(3)])
         size = (Vector([max(v.co[i] for v in me.vertices) for i in range(3)]) - lo).length
-        rep["moved_out"] = round(hang_out(me, pl["hang"]), 5)
+        if not AS_IS:
+            rep["moved_out"] = round(hang_out(me, pl["hang"]), 5)
     else:   # placed by the skeleton in the editor (a boot, a whole arm), or a pauldron: no limb axis, only the push
         # along the normal (a pauldron is rigid: its push spreads over a third of it, so it moves rather than dents)
         lo = Vector([min(v.co[i] for v in me.vertices) for i in range(3)])
         size = (Vector([max(v.co[i] for v in me.vertices) for i in range(3)]) - lo).length   # the piece's diagonal
-        rep["close_to_skin"] = push_out(me, max((.3 if pl.get("weights") else .08) * size, 1e-6), rigid=bool(pl.get("weights")))
-        if under_bvh is not None and pl.get("joint"):   # a pauldron over a cuirass's straps
+        if not AS_IS:
+            rep["close_to_skin"] = push_out(me, max((.3 if pl.get("weights") else .08) * size, 1e-6), rigid=bool(pl.get("weights")))
+        if not AS_IS and under_bvh is not None and pl.get("joint"):   # a pauldron over a cuirass's straps
             J = (CONV @ Vector(pl["joint"]).to_4d()).to_3d()
             rep["inside_under"] = push_out(me, .3 * size, cap_under_need(J, float(pl.get("r", .1 * size))), rigid=True)
+    if AS_IS:
+        rep["as_is"] = True
     me.update()
     radius = 0.0
     if KEEP:

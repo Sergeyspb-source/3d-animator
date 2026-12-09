@@ -271,6 +271,7 @@
       <label class="limbonly" title="{{ed.the_front_view_the_piece_was_made}}">{{ed.piece_picture}} <input type="file" id="wRef" accept="image/*"></label>
       <div class="row limbonly"><button id="wFit" title="{{ed.find_the_position_tilt_thickness_and}}">{{ed.fit_to_the_skin}}</button></div>
       <div id="wUnderBox" class="limbonly" hidden title="{{ed.under_hint}}"><div class="sub">{{ed.goes_over}}</div><div id="wUnder"></div></div>
+      <label class="chk" title="{{ed.as_is_hint}}"><input type="checkbox" id="wAsIs"> {{ed.as_is}}</label>
       <div class="row"><button id="wReset">{{ed.reset}}</button><button id="wSave" title="{{ed.save_the_fitting_next_to_the}}">{{ed.save}}</button><button id="wApply" class="primary" title="{{ed.fit_in_blender_and_save}}">{{ed.put_on}}</button></div>
       <label class="chk" title="{{ed.pieces_put_on_before_for_example_a}}"><input type="checkbox" id="wOthers"> {{ed.show_the_other_pieces_put_on}}</label>
       <div class="row"><button id="wCheck" title="{{ed.bend_the_arms_and_legs_a_piece_put}}">{{ed.check_pose}}</button><button id="wRest" title="{{ed.back_to_the_rest_pose}}">{{ed.reset_the_pose}}</button></div>
@@ -6547,7 +6548,8 @@ function wearState() {
                rings: (wear.rings || []).map((g) => ({ pts: g.pts.map((p) => p.toArray()), s: g.s, b: g.b, sym: g.sym })),
                under: wear.under ? [...wear.under] : null, anchor: wear.anchor ?? 4,
                belt: $('wBelt').value, beltSide: $('wBeltSide').value, replace: $('wReplace').checked,
-               symPts: $('wSymPts').checked, capTurn: !!wear.capTurn, gmarks: wear.gmarks || null, gfit: !!wear.gfit };
+               symPts: $('wSymPts').checked, capTurn: !!wear.capTurn, gmarks: wear.gmarks || null, gfit: !!wear.gfit,
+               asIs: $('wAsIs').checked };
   for (const id of WEAR_SLIDERS) st[id] = wv(id);
   return st;
 }
@@ -6557,6 +6559,7 @@ function wearRestore(st) {
   wear.anchor = st.anchor ?? 4;
   $('wReplace').checked = !!st.replace; replaceUi();
   $('wSymPts').checked = !!st.symPts;
+  $('wAsIs').checked = !!st.asIs;
   wear.gmarks = st.gmarks || null; wear.gfit = !!st.gfit; $('wGFit').classList.toggle('on', wear.gfit);
   if (st.part === 'belt') {   // its belt and numbers before it is placed by them
     beltPicked = st.belt != null; beltList(); if (st.belt != null) $('wBelt').value = st.belt; if (st.beltSide) $('wBeltSide').value = st.beltSide;
@@ -6714,7 +6717,7 @@ async function wearLoad(buf, name, state, keepPart = false, ready = false) {
   $('wearPanel').classList.toggle('skel', isSkelMode());
   $('wearPanel').classList.toggle('ready', isReady());
   $('wearPanel').classList.toggle('belt', isBelt());
-  if (!state) $('wReplace').checked = false;
+  if (!state) { $('wReplace').checked = false; $('wAsIs').checked = false; }
   if (!state) $('wSymPts').checked = !!WEAR_MID[$('wPart').value];   // (one piece on the body's middle: its two sides alike)
   replaceUi();
   if (state ? wearRestore(state) : wearAuto()) {
@@ -7006,12 +7009,13 @@ async function wearApply() {
   if (!wear) { $('wStatus').textContent = '{{js:ed.choose_the_piece_s_file_first}}'; return; }
   // a pauldron much under the skin: Blender pushes it out whole (rigid), and it comes out tilted - said before (the
   // user's, at «Масштаб» 0.61: 40 % of its inner wall under the shoulder's skin, its result 6 mm off, tilted to the neck)
-  if (wear.pca && wear.pca.cap) {
+  if (wear.pca && wear.pca.cap && !$('wAsIs').checked) {   // (as it is: nothing is pushed - no warning)
     const st = wearMatrices().filter((c) => c.L).map((c) => wearNodeStats(c)), n = st.reduce((a, x) => a + x.n, 0);
     const under = n ? Math.round(100 * st.reduce((a, x) => a + x.under, 0) / n) : 0;
     if (under > 20 && !confirm('{{js:ed.cap_under_q}}'.replace('{0}', under))) return;
   }
-  const js = await wearSend('wear', await wearRequest(), '{{js:ed.blender_is_putting_the_piece_on}}');
+  // «Надеть как есть»: Blender keeps the shape as shown here - no fit by the skin, no push out of it (blender_wear_fit AS_IS)
+  const js = await wearSend('wear', Object.assign(await wearRequest(), { as_is: $('wAsIs').checked }), '{{js:ed.blender_is_putting_the_piece_on}}');
   if (js && js.ok) await wearShowFitted(js.glb);
 }
 async function wearShowFitted(path) {
