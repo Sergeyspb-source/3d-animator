@@ -1933,15 +1933,36 @@ function glove(side, p) {
         const key = `${f}${k}_${side}`; if (!PB[key]) continue;
         const a = joint(key), d = H.fingerDir(f, k), bid = boneId(key), nx = joint(`${f}${k + 1}_${side}`);
         const mine = own.filter((i) => H.seg[i][1] === k); if (!mine.length) continue;
-        const sOf = (q) => q.clone().sub(a).dot(d), rOf = (q) => { const v = q.clone().sub(a); return v.addScaledVector(d, -v.dot(d)).length(); };
+        // an arched lame round the bone (an arc over the finger's back, its radius the finger's own at each angle): the
+        // skin offset along its normals folded into white teeth in the gaps between the fingers, where it is hollow and the
+        // normals turn sharply (the user, 2026-12-09)
+        const sOf = (q) => q.clone().sub(a).dot(d);
         const L = nx ? nx.clone().sub(a).dot(d) : Math.max(...mine.map((i) => sOf(H.pos[i])));   // (the last joint: to the tip)
-        // (no wider than the finger: at 1.3 of its middle radius the plates' sides reached into the narrow gaps between the
-        // fingers, where the normals turn sharply, and broke there into white teeth)
-        const rs = mine.map((i) => rOf(H.pos[i])).sort((x, y) => x - y), rMax = 1.0 * rs[rs.length >> 1];
-        const bDir = H.backOf[mine[0]];
-        const cand = all.filter((t) => H.tris[t].some((i) => H.seg[i][0] === f));
-        const G = clipMesh(H, cand, [(q, nq) => nq.dot(bDir) - lim, (q) => sOf(q) - (k === 1 ? .04 : -.04) * L, (q) => (k === 3 ? 1.2 : 1.12) * L - sOf(q), (q) => rMax - rOf(q)]);
-        if (G.tris.length) shellOf(acc, G, G.tris.map((_, t) => t), over + .25 * k * plate, plate, PLATE, 'plate', () => fixed(bid));
+        const up = H.backOf[mine[0]].clone().addScaledVector(d, -H.backOf[mine[0]].dot(d)).normalize(), sd = new V3().crossVectors(d, up);
+        const s0 = (k === 1 ? .04 : -.04) * L, s1 = (k === 3 ? 1.08 : 1.12) * L;
+        const NB = 13, al = Math.acos(Math.max(-.6, Math.min(.6, lim))), bins = Array.from({ length: NB }, () => []);
+        for (const i of mine) {
+          const v = H.pos[i].clone().sub(a), s = v.dot(d); if (s < s0 - .1 * L || s > s1) continue;
+          v.addScaledVector(d, -s);
+          const th = Math.atan2(v.dot(sd), v.dot(up)), b = Math.round((th / al + 1) / 2 * (NB - 1));
+          if (b >= 0 && b < NB) bins[b].push(v.length());
+        }
+        const all_r = bins.flat().sort((x, y) => x - y); if (!all_r.length) continue;
+        const mid = all_r[all_r.length >> 1];
+        // (each angle: its 80th percentile, no more than 1.25 of the middle - a web vertex at the side does not lift it)
+        let rad = bins.map((x) => { if (!x.length) return null; x.sort((p1, p2) => p1 - p2); return Math.min(1.25 * mid, x[Math.floor(.8 * (x.length - 1))]); });
+        rad = rad.map((r, j) => r ?? rad.reduce((best, x, m) => (x != null && (best == null || Math.abs(m - j) < best[0]) ? [Math.abs(m - j), x] : best), null)?.[1] ?? mid);
+        for (let it = 0; it < 2; it++) rad = rad.map((r, j) => (rad[Math.max(0, j - 1)] + 2 * r + rad[Math.min(NB - 1, j + 1)]) / 4);
+        const top = Math.max(...rad);   // (an arch, not the finger's dents: the plate no lower than ~the top's curve)
+        rad = rad.map((r) => Math.max(r, .85 * top));
+        const off = over + .25 * k * plate, rows = lin(s0, s1, 6), angs = lin(-al, al, NB);
+        // (the tip's lame closes over the tip: its last rows narrow)
+        const taper = (s) => (k === 3 && s > .5 * L ? Math.sqrt(Math.max(.15, 1 - ((s - .5 * L) / (.62 * L)) ** 2)) : 1);
+        const point = (i, j, side) => {
+          const s = rows[i], th = angs[j], r = (rad[j] + off + (side ? plate : 0)) * taper(s);
+          return a.clone().addScaledVector(d, s).addScaledVector(up, r * Math.cos(th)).addScaledVector(sd, r * Math.sin(th));
+        };
+        solid(acc, rows, angs, false, point, PLATE, 'plate', (i, j) => [rows[i] / LOOK.U, angs[j] * mid / LOOK.U], () => fixed(bid));
       }
     }
   }
