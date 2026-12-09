@@ -1908,7 +1908,9 @@ function glove(side, p) {
     // (to the knuckles' line: reaching past it into the hollows between the knuckles it broke into flakes there)
     const sK = roots4.reduce((s2, r) => s2 + r.clone().sub(H.J).dot(H.along), 0) / roots4.length + (patch ? -.05 : 0) * R;
     const sOf = (q) => q.clone().sub(H.J).dot(H.along), lim = patch ? .35 : st === 'plate_fingers' ? -1.01 : .2;   // (a plate gauntlet: round the palm too)
-    const cand = all.filter((t) => H.tris[t].some((i) => H.seg[i][0] === 'hand' || (H.seg[i][0] !== 'thumb' && H.seg[i][1] === 1)));
+    // (a plate gauntlet: the thumb's root is in the hand's plates, one piece with them - as a ring of its own it stood off
+    // the hand like a separate tube; the thumb's lames begin at its second joint. The user, 2026-12-09)
+    const cand = all.filter((t) => H.tris[t].some((i) => H.seg[i][0] === 'hand' || ((H.seg[i][0] !== 'thumb' || st === 'plate_fingers') && H.seg[i][1] === 1)));
     const back = (q, nq) => nq.dot(H.back) - lim;
     if (st === 'plate_fingers') {   // three lames across the back of the hand, each over the next towards the knuckles
       const s0 = Math.min(...H.pos.filter((_, i) => H.seg[i][0] === 'hand').map(sOf)), L = sK - s0;
@@ -1942,9 +1944,10 @@ function glove(side, p) {
         // (a plate gauntlet's lames go all round the finger - the palm side metal too: the user, 2026-12-09, «у латной
         // перчатки металл двухсторонний»; the other styles' an arc over the back)
         const ring = st === 'plate_fingers', tip = k === 3;
+        if (ring && f === 'thumb' && k === 1) continue;   // (its root: in the hand's plates)
         // (a ring's first joint begins under the hand's lames: the knuckles' line is the fingers' middle, a finger's own
-        // knuckle off it left a slit at its side; the thumb's root reaches back to the wrist)
-        const s0 = (k === 1 ? (ring ? (f === 'thumb' ? -.3 : -.15) : .04) : -.04) * L, s1 = (tip ? (ring ? 1.12 : 1.08) : 1.12) * L;
+        // knuckle off it left a slit at its side; the thumb's first lame, its second joint, under the hand's plates too)
+        const s0 = (k === 1 ? (ring ? -.15 : .04) : ring && f === 'thumb' && k === 2 ? -.2 : -.04) * L, s1 = (tip ? (ring ? 1.12 : 1.08) : 1.12) * L;
         const NB = ring ? 24 : 13, al = ring ? Math.PI : Math.acos(Math.max(-.6, Math.min(.6, lim))), bins = Array.from({ length: NB }, () => []);
         const binOf = (th) => (ring ? ((Math.round(th / TAU * NB) % NB) + NB) % NB : Math.round((th / al + 1) / 2 * (NB - 1)));
         for (const i of mine) {
