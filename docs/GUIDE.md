@@ -453,7 +453,7 @@ The Godot check then builds a heightmap ground of our own at 2.5 m, levels the p
 
 ## Requirements
 
-**Hardware:** an NVIDIA GPU with **8 GB VRAM** or more (a driver with CUDA 12.8 or newer for UniRig), 32 GB RAM recommended, and **30–70 GB** of free disk for environments, model weights and caches, by the components chosen.
+**Hardware:** an NVIDIA GPU with **8 GB VRAM** or more (a driver with CUDA 12.8 or newer for UniRig), 32 GB RAM recommended, and free disk: **about 80 GB** for the recommended set (69 GB in the engines' folder + 10 GB of programs, mostly on C:), **up to about 170 GB** with every optional engine; part by part: the README's [Disk space](../README.md#disk-space).
 
 **Software** (none of it is bundled; `install.bat` finds it or installs it with winget, the versions below):
 

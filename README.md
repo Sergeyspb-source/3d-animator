@@ -25,10 +25,32 @@ One task queue for the GPU, undo and redo everywhere, deleting into the Recycle 
 
 ## Requirements
 
-- Windows 10/11 x64, an NVIDIA GPU with 8 GB VRAM, 32 GB RAM, 30–70 GB of free disk (by the components chosen), the internet.
+- Windows 10/11 x64, an NVIDIA GPU with 8 GB VRAM, 32 GB RAM, the internet.
+- Free disk: **about 80 GB** for the recommended set, **up to about 170 GB** with every optional engine (see [Disk space](#disk-space)).
 - A Hugging Face account: the SF3D weights are gated.
 - Everything else (Git, Miniconda, Node.js, VS 2022 Build Tools, Blender 5.2, Godot 4.7) the installer finds or installs through winget. No CUDA Toolkit in Windows: the CUDA compiler goes into the environments from conda.
 - Optional: Codex CLI (a ChatGPT subscription) or an OpenRouter key for the reference pictures.
+
+## Disk space
+
+What the whole app takes with every download: the programs, the Python environments, the model weights. Measured on a clean install (2026-12-09).
+
+| Part | Size | Where it goes |
+|---|---|---|
+| **Programs**: VS 2022 Build Tools with the Windows SDK ~6.5 GB, Miniconda ~2 GB, Blender 5.2 ~1 GB, Git, Node.js, Godot, F3D ~1 GB | **~10 GB** | mostly **C:** (Build Tools and Miniconda install there whatever the engines' folder) |
+| **Base**: the sf3d environment 8 GB; Stable Fast 3D's weights 3.7 GB and the models it loads (DINOv2, CLIP) 1.7 GB; the interface's page | **~14 GB** | the engines' folder |
+| **Face points** (MediaPipe) | **~1 GB** | the engines' folder |
+| **Hunyuan3D-2**: environment 8 GB, shape and texture weights 18 GB | **~26 GB** | the engines' folder |
+| **TRELLIS.2**: build 1 GB, weights 9.3 GB (detail 512 and the 1024 cascade) | **~10 GB** | the engines' folder |
+| **UniRig**: environment 6 GB, weights 5.4 GB (downloaded on the first rig) | **~12 GB** | the engines' folder |
+| Installation caches (pip, conda packages) | ~5 GB | the engines' folder; `pip-cache` and `pkgs` may be deleted afterwards |
+| **The recommended set** (what install.bat ticks by default) | **~69 GB + 10 GB of programs ≈ 80 GB** | |
+| *Optional:* trellis2.c (new colour for a finished model): build, TRELLIS.2-4B texturing weights, DINOv3 | ~6 GB | the engines' folder |
+| *Optional:* Direct3D-V3 (shape detail, WSL) | ~20 GB | its own WSL disk in the engines' folder |
+| *Optional:* Pixal3D (WSL): environment 12 GB, weights 19 GB (36 GB while they download), its own Linux disk 35 GB (3× faster start, may be skipped) | 31–66 GB | the engines' folder; Ubuntu itself (~3 GB) on C: |
+| **Everything** | **≈ 170 GB** | |
+
+On top of that: the models you make and the app's working files (`export`, `work`, the engines' `tmp`) grow with use, from a few GB to tens of GB.
 
 ## Install
 

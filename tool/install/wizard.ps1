@@ -38,7 +38,7 @@ $S = @{
 }
 $COMP = [ordered] @{   # GB, minutes
     base = @(16, 35); facemark = @(1, 3); hunyuan = @(28, 60); trellis = @(12, 40); unirig = @(12, 25)
-    t2c = @(8, 30); pixal3d = @(70, 150); direct3d = @(22, 60)
+    t2c = @(6, 30); pixal3d = @(66, 150); direct3d = @(22, 60)   # (measured on a clean install, 2026-12-09: README «Disk space»)
 }
 
 function L([string] $Key) {
@@ -179,6 +179,10 @@ function Get-Checks {
 
     $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory / 1GB)
     Add-Row 'ram' $(if ($ram -ge 30) { 'ok' } else { 'warn' }) $(if ($ram -ge 30) { "$ram GB" } else { "$ram GB — " + (L 'ram_low') }) '' $false
+
+    # the programs (Build Tools with the Windows SDK, Miniconda) go to C: whatever the engines' folder: ~10 GB
+    $cfree = 0; try { $cfree = [math]::Round((Get-PSDrive C -ErrorAction Stop).Free / 1GB) } catch { }
+    Add-Row 'cdisk' $(if ($cfree -ge 12) { 'ok' } else { 'warn' }) $(if ($cfree -ge 12) { "$cfree GB" } else { "$cfree GB — " + (L 'cdisk_low') }) '' $false
 
     $ascii = $Sf3dRepo -notmatch '[^\x20-\x7E]'
     Add-Row 'path' $(if ($ascii) { 'ok' } else { 'miss' }) $(if ($ascii) { $Sf3dRepo } else { "$Sf3dRepo — " + (L 'path_bad') })
