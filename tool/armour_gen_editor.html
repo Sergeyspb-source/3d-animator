@@ -1733,6 +1733,46 @@ function shellOf(acc, H, sel, off, thick, mat, role, wOf, grow, smoothRim = 0, u
   for (const e of edges.values()) if (e) { const [x, y] = e; acc.face([out[y], out[x], inn[x], inn[y]], mat, role); }   // the rim
   return { ids, out, inn };   // (H's point -> its outer and inner vertex: what goes on from its rim)
 }
+// a piece of the hand's skin cut along smooth lines: the candidate triangles clipped by each keep(p, n) >= 0 (each
+// triangle's polygon cut where the value crosses 0, the place and normal between its corners interpolated), the
+// corners shared by their place -> {pos, n, tris} for shellOf. A plate's edge is then a line, not the skin triangles'
+// staircase (taken whole, their edges stood out ragged and the rim's smoothing folded slivers over them - the user,
+// 2026-12-09: «почему перчатки так странно с текстурой выглядят..рваной»)
+function clipMesh(H, cand, keep) {
+  const pos = [], n = [], tris = [], ids = new Map();
+  const id = (q) => {
+    const k = `${Math.round(q.p.x * 1e5)},${Math.round(q.p.y * 1e5)},${Math.round(q.p.z * 1e5)}`;
+    if (!ids.has(k)) { ids.set(k, pos.length); pos.push(q.p); n.push(q.n.clone().normalize()); }
+    return ids.get(k);
+  };
+  for (const t of cand) {
+    let poly = H.tris[t].map((i) => ({ p: H.pos[i].clone(), n: H.n[i].clone() }));
+    for (const f of keep) {
+      const out = [];
+      for (let j = 0; j < poly.length; j++) {
+        const A = poly[j], B = poly[(j + 1) % poly.length], fa = f(A.p, A.n), fb = f(B.p, B.n);
+        if (fa >= 0) out.push(A);
+        if ((fa >= 0) !== (fb >= 0)) {
+          const x = fa / (fa - fb);
+          out.push({ p: A.p.clone().lerp(B.p, x), n: A.n.clone().lerp(B.n, x).normalize() });
+        }
+      }
+      poly = out; if (poly.length < 3) break;
+    }
+    if (poly.length < 3) continue;
+    const v = poly.map(id);
+    for (let j = 1; j + 1 < v.length; j++) if (v[0] !== v[j] && v[j] !== v[j + 1] && v[0] !== v[j + 1]) tris.push([v[0], v[j], v[j + 1]]);
+  }
+  // only the plate itself: the islands (bits of the web between the fingers that came into the cut) smaller than a
+  // sixth of its largest piece go - they stood as white flakes along the gaps between the fingers
+  const par = pos.map((_, i) => i), root = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+  for (const [a, b, c] of tris) { par[root(b)] = root(a); par[root(c)] = root(a); }
+  const area = new Map(), e1 = new V3(), e2 = new V3();
+  const ar = (t) => e1.subVectors(pos[t[1]], pos[t[0]]).cross(e2.subVectors(pos[t[2]], pos[t[0]])).length() / 2;
+  for (const t of tris) { const r = root(t[0]); area.set(r, (area.get(r) || 0) + ar(t)); }
+  const big = Math.max(0, ...area.values());
+  return { pos, n, tris: tris.filter((t) => area.get(root(t[0])) >= big / 6) };
+}
 // the bag of a mitten round the four fingers: their skin (and the knuckles') off by off, its convex hull, as a mesh
 // like handSkin's {pos, n, w, tris, backOf}: each point with the weights of the skin nearest to it
 function hullOf(H, off) {
@@ -1862,23 +1902,46 @@ function glove(side, p) {
   }
   const over = gap + thick + .15 * R, plate = Math.max(.02, p.thickness) * R * .8;
   // the back of the hand: one plate (or a leather patch), whole with the hand
-  if (st !== 'plain_leather' && st !== 'mail_mitten') {
+  const roots4 = ['index', 'middle', 'ring', 'pinky'].map((f) => joint(`${f}1_${side}`)).filter(Boolean);
+  if (st !== 'plain_leather' && st !== 'mail_mitten' && roots4.length) {
     const hb = boneId('hand_' + side), patch = st === 'reinforced_leather';
-    const sel = all.filter((t) => H.tris[t].every((i) => H.seg[i][0] === 'hand') && backTri(t, patch ? .35 : .2));
-    shellOf(acc, H, sel, over, plate, PLATE, 'plate', () => fixed(hb), null, 4);
+    // (to the knuckles' line: reaching past it into the hollows between the knuckles it broke into flakes there)
+    const sK = roots4.reduce((s2, r) => s2 + r.clone().sub(H.J).dot(H.along), 0) / roots4.length + (patch ? -.05 : 0) * R;
+    const sOf = (q) => q.clone().sub(H.J).dot(H.along), lim = patch ? .35 : st === 'plate_fingers' ? 0 : .2;
+    const cand = all.filter((t) => H.tris[t].some((i) => H.seg[i][0] === 'hand' || (H.seg[i][0] !== 'thumb' && H.seg[i][1] === 1)));
+    const back = (q, nq) => nq.dot(H.back) - lim;
+    if (st === 'plate_fingers') {   // three lames across the back of the hand, each over the next towards the knuckles
+      const s0 = Math.min(...H.pos.filter((_, i) => H.seg[i][0] === 'hand').map(sOf)), L = sK - s0;
+      for (let b = 0; b < 3; b++) {
+        const lo = s0 + b * L / 3 - .04 * L, hi = s0 + (b + 1) * L / 3 + .06 * L;
+        const G = clipMesh(H, cand, [back, (q) => sOf(q) - lo, (q) => hi - sOf(q)]);
+        if (G.tris.length) shellOf(acc, G, G.tris.map((_, t) => t), over + .3 * b * plate, plate, PLATE, 'plate', () => fixed(hb));
+      }
+    } else {
+      const G = clipMesh(H, cand, [back, (q) => sK - sOf(q)]);
+      if (G.tris.length) shellOf(acc, G, G.tris.map((_, t) => t), over, plate, PLATE, 'plate', () => fixed(hb));
+    }
   }
   // each finger's joints: a scale (a leather patch) on its back, a little longer than the joint so they lie over one
   // another, whole with its bone
-  if (st === 'reinforced_leather' || st === 'hourglass' || st === 'hybrid' || st === 'plate_mitten') {
+  if (st === 'reinforced_leather' || st === 'hourglass' || st === 'hybrid' || st === 'plate_mitten' || st === 'plate_fingers') {
+    const lim = st === 'reinforced_leather' ? .45 : st === 'plate_fingers' ? -.35 : .15;
     for (const f of FINGERS) {
       if (st === 'plate_mitten' && f !== 'thumb') continue;
+      const own = H.pos.map((_, i) => i).filter((i) => H.seg[i][0] === f);
       for (let k = 1; k <= 3; k++) {
         const key = `${f}${k}_${side}`; if (!PB[key]) continue;
-        const sel = all.filter((t) => H.tris[t].every((i) => H.seg[i][0] === f && H.seg[i][1] === k) && backTri(t, st === 'reinforced_leather' ? .45 : .15));
-        if (!sel.length) continue;
-        const a = joint(key), d = H.fingerDir(f, k), bid = boneId(key);
-        const grow = (i) => { const q = H.pos[i].clone(), s2 = q.clone().sub(a).dot(d); return q.addScaledVector(d, .18 * s2); };
-        shellOf(acc, H, sel, over + .25 * k * plate, plate, PLATE, 'plate', () => fixed(bid), grow, 3);
+        const a = joint(key), d = H.fingerDir(f, k), bid = boneId(key), nx = joint(`${f}${k + 1}_${side}`);
+        const mine = own.filter((i) => H.seg[i][1] === k); if (!mine.length) continue;
+        const sOf = (q) => q.clone().sub(a).dot(d), rOf = (q) => { const v = q.clone().sub(a); return v.addScaledVector(d, -v.dot(d)).length(); };
+        const L = nx ? nx.clone().sub(a).dot(d) : Math.max(...mine.map((i) => sOf(H.pos[i])));   // (the last joint: to the tip)
+        // (no wider than the finger: at 1.3 of its middle radius the plates' sides reached into the narrow gaps between the
+        // fingers, where the normals turn sharply, and broke there into white teeth)
+        const rs = mine.map((i) => rOf(H.pos[i])).sort((x, y) => x - y), rMax = 1.0 * rs[rs.length >> 1];
+        const bDir = H.backOf[mine[0]];
+        const cand = all.filter((t) => H.tris[t].some((i) => H.seg[i][0] === f));
+        const G = clipMesh(H, cand, [(q, nq) => nq.dot(bDir) - lim, (q) => sOf(q) - (k === 1 ? .04 : -.04) * L, (q) => (k === 3 ? 1.2 : 1.12) * L - sOf(q), (q) => rMax - rOf(q)]);
+        if (G.tris.length) shellOf(acc, G, G.tris.map((_, t) => t), over + .25 * k * plate, plate, PLATE, 'plate', () => fixed(bid));
       }
     }
   }
@@ -1904,7 +1967,7 @@ function glove(side, p) {
   const mid = limb.angOf(H.back.clone().addScaledVector(limb.u, -H.back.dot(limb.u)).normalize());   // the buckle on the back of the wrist
   const sh = { limb, P, ta, tb, top: 'b', arcs: arcsOf(mid, 360, 0), R: P.R, thick: p.thickness * P.R,
     r: (t, a) => P.rIn(t, a) + p.flare * .5 * P.R * ((tb - t) / (tb - ta)) ** 2 };
-  const cuffSurface = st === 'mail_mitten' ? 'mail' : st === 'hourglass' || st === 'plate_mitten' ? 'plates' : 'plain';
+  const cuffSurface = st === 'mail_mitten' ? 'mail' : st === 'hourglass' || st === 'plate_mitten' || st === 'plate_fingers' ? 'plates' : 'plain';
   if (cuffSurface === 'plain') sh.mat = [LEATHER, 'backing'];
   let strapOn = sh;
   if (st === 'hybrid') {   // mail at the wrist under a leather cuff
@@ -8585,6 +8648,7 @@ Object.assign(STYLES, {
     glove_reinforced_leather: { glove: 'reinforced_leather', material: 'leather', tint: '#3a2416', cuff: 16, flare: .6, gap: 2, thickness: 7, straps: 1, strap_width: 14, buckle: true },
     glove_mail_mitten: { glove: 'mail_mitten', material: 'iron', cuff: 16, flare: .2, gap: 3, thickness: 6, straps: 1, strap_width: 10, buckle: false },
     glove_hourglass: { glove: 'hourglass', material: 'steel', hammer: .12, cuff: 26, flare: 1.2, gap: 3, thickness: 7, straps: 0, rim: 6, rivets: 60 },
+    glove_plate_fingers: { glove: 'plate_fingers', material: 'steel', hammer: .12, cuff: 24, flare: .9, gap: 3, thickness: 7, straps: 0, rim: 6, rivets: 40 },
     glove_plate_mitten: { glove: 'plate_mitten', material: 'steel', hammer: .12, cuff: 24, flare: .9, gap: 3, thickness: 7, straps: 1, strap_width: 14, buckle: true, rim: 6 },
     glove_hybrid: { glove: 'hybrid', material: 'steel', hammer: .12, cuff: 22, flare: .5, gap: 3, thickness: 7, straps: 1, strap_width: 18, buckle: true },
   },
