@@ -1284,6 +1284,8 @@
  "ed.normal_2": "normal ${i.hinge.L.min}…${i.hinge.L.max}°",
  "ed.normal_green_sector_where_the_joint": "${hf.L.what}: normal ${hf.L.min}…${hf.L.max}°. Green sector — where the joint bends, red — where it does not.",
  "ed.not_put_on": " (not put on)",
+ "ed.sh_bend": "Bend at the shoulder (°)",
+ "ed.sh_bend_hint": "A pauldron with an arm guard: the dome stays on the shoulder, the guard turns about the shoulder joint onto the arm. For a new piece the angle is set by itself - between the arm it was made for and the character's. On «Put on» the guard takes the upper arm's weights.",
  "ed.piece_pick": "Choose a model…",
  "ed.piece_pick_hint": "The picker: folders, the models as pictures and the chosen one in 3D on the right. The file is read on this computer as it is.",
  "ed.gm_cut_failed": "Could not cut the fingers apart: ",

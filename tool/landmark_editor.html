@@ -31,6 +31,7 @@
   /* an opening's and a point's sliders only while one is chosen (else they change nothing) */
   .wearpanel.noring .needring, .wearpanel.nopoint .needpoint, .wearpanel.nopts .needpts { display:none !important; }
   .wearpanel:not(.glove) .gloveonly { display:none !important; }
+  .wearpanel:not(.cap) .caponly { display:none !important; }
   .wearpanel:not(.ready) .readyonly { display:none !important; }
   .wearpanel:not(.belt) .beltonly { display:none !important; }
   .wearpanel .beltonly input[type=number] { width:4.5em; }
@@ -240,6 +241,7 @@
       <label class="limbonly gloveonly" title="{{ed.glove_bend_hint}}">{{ed.glove_thumb}} <input type="range" id="wGloveT" min="0" max="1" step="0.02" value="0"></label>
       <div class="row limbonly gloveonly"><button id="wGMark" title="{{ed.gm_hint}}">{{ed.gm_mark}}</button><button id="wGSkip">{{ed.gm_skip}}</button><button id="wGBack">{{ed.gm_back}}</button></div>
       <div class="row limbonly gloveonly"><button id="wGCut" title="{{ed.gm_cut_hint}}">{{ed.gm_cut}}</button><button id="wGFit" title="{{ed.gm_fit_hint}}">{{ed.gm_fit}}</button></div>
+      <label class="limbonly caponly" title="{{ed.sh_bend_hint}}">{{ed.sh_bend}} <input type="range" id="wShBend" min="-30" max="90" step="1" value="0"></label>
       <label class="limbonly">{{ed.position_along}} <input type="range" id="wPos" min="-0.3" max="1.2" step="0.01"></label>
       <label class="limbonly">{{ed.length}} <input type="range" id="wLen" min="0.5" max="2" step="0.01" value="1"></label>
       <label class="limbonly" title="{{ed.scale_across_the_arm_the_whole_piece}}">{{ed.girth}} <input type="range" id="wThick" min="0.6" max="1.6" step="0.01" value="1"></label>
@@ -4857,7 +4859,7 @@ const CAP = { pauldron: { bones: ['shoulder', 'arm'], out: [0, 1, 0] }, elbow: {
 const isCap = (part) => !!CAP[part];
 const WEAR_BONE = { boot: 'leg' };   // the bone a piece follows when it is not its segment's first joint
 const BELT_NUMS = ['wAround', 'wDrop', 'wSize', 'wYaw', 'wTilt'];
-const WEAR_SLIDERS = ['wPos', 'wLen', 'wThick', 'wWall', 'wTwist', 'wGap', 'wConform', 'wRigid', 'wGloveK', 'wGloveT', ...BELT_NUMS];
+const WEAR_SLIDERS = ['wPos', 'wLen', 'wThick', 'wWall', 'wTwist', 'wGap', 'wConform', 'wRigid', 'wGloveK', 'wGloveT', 'wShBend', ...BELT_NUMS];
 let wear = null, wearOn = false;
 const wearFits = [...(DATA.fits || [])];   // the saved fittings of this character: {item, fit, src, glb}
 const wearGroup = new THREE.Group(); scene.add(wearGroup);
@@ -5652,6 +5654,12 @@ function wearAutoCap(L) {   // a pauldron: made for the other shoulder -> reflec
   wear.mid = L.A.clone(); wear.lenFit = 1; wear.tooLong = false;
   $('wPos').value = 0;
   wear.s = 1.25 * L.r * (1 + wv('wGap')) / Math.max(P.rin, 1e-9);   // first guess: a shoulder a quarter wider than the arm
+  if (wear.capBendAuto && P.arm && $('wPart').value === 'pauldron') {   // (the angle its arm guard is bent up by)
+    wear.capTurn = false;
+    const c0 = wearMatrices()[0], tp = c0.L.u.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(c0.M).invert()).normalize();
+    $('wShBend').value = Math.round(THREE.MathUtils.radToDeg(P.arm.angleTo(tp)));
+    wearDeform();
+  }
   for (let it = 0; it < 4; it++) { const k = capClearance(wearMatrices()[0]); if (!k || Math.abs(k - 1) < .01) break; wear.s *= k; }
   wearFitAll();
   return true;
@@ -5913,7 +5921,8 @@ async function wearExport() {   // the copies as shown, as one GLB (plain meshes
 const wv = (id) => +$(id).value;
 function wearAuto() {
   $('wearPanel').classList.toggle('glove', $('wPart').value === 'hand');
-  $('wGloveK').value = 0; $('wGloveT').value = 0; gloveCurl();
+  $('wearPanel').classList.toggle('cap', $('wPart').value === 'pauldron');
+  $('wGloveK').value = 0; $('wGloveT').value = 0; gloveCurl(); $('wShBend').value = 0;
   $('wearPanel').classList.toggle('skel', isSkelMode());
   $('wearPanel').classList.toggle('ready', isReady());
   $('wearPanel').classList.toggle('belt', isBelt());
@@ -6242,6 +6251,7 @@ function wearDeform() {
     a.needsUpdate = true; p.geo.computeVertexNormals(); p.geo.computeBoundingSphere();
   }
   gfApply();   // (a glove fitted onto the hand's bones)
+  capBend();   // (a pauldron's arm guard bent at the shoulder)
   bootBend();
 }
 const wearCopyM = () => { const all = wearMatrices(); return (all[wear.selCopy || 0] || all[0]).M; };   // the copy being edited
@@ -6686,7 +6696,8 @@ async function wearLoad(buf, name, state, keepPart = false, ready = false) {
   for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   if (wear && wear.fitted) scene.remove(wear.fitted);
   wear = { name, item: wearItem(name), b64: btoa(bin), parts, pca: wearShape(parts), handles: [], sel: -1, fit: {}, rings: [], ringSel: -1,
-           capTurn: !state || !!state.capTurn };   // (a pauldron turned onto the arm: new fittings; old ones as saved)
+           capTurn: !state || !!state.capTurn,   // (a pauldron turned onto the arm: new fittings; old ones as saved)
+           capBendAuto: !state };   // (its arm guard bent at the shoulder by itself: a new piece)
   wear.wall = wallGrid(parts, wear.pca);
   wear.skel = wearSkelRead(gltf, parts, wear.pca);
   if (!wear.skel) {   // a piece without a skeleton sits on one limb as a tube: along the way it is open
@@ -6963,7 +6974,8 @@ async function wearRequest() {   // the piece, where it sits and how to fit it: 
   }
   const L = limbOf($('wPart').value, $('wSide').value), mid = WEAR_MID[$('wPart').value];
   const part = WEAR_BONE[$('wPart').value] || WEAR_PARTS[$('wPart').value][0], boneOf = (sd) => (mid ? PBNAME[mid.bone] : PBNAME[part + '_' + sd]) || null;
-  const un = $('wPart').value !== 'hand' ? null : wear.gfit ? wear.parts.map((q) => q.geo.attributes.position.array.slice()) : gloveUnbend();
+  const shown = () => wear.parts.map((q) => q.geo.attributes.position.array.slice());   // (the shape as it is here)
+  const un = $('wPart').value === 'hand' ? (wear.gfit ? shown() : gloveUnbend()) : capBent() ? shown() : null;
   if (un) {   // (the glove unbent with the fingers: its shape as sent, the original kept for «Открыть»)
     const r = await wearRequestLimb(L, mid, boneOf);
     return Object.assign(r, { glb: await gloveExport(un), src_glb: wear.b64, deforms: [], rings: [],
@@ -6981,7 +6993,8 @@ function wearRequestLimb(L, mid, boneOf) {
            bend: (() => { const b = bootBendParams(); return b ? { a: b.a.toArray(), up: b.up.toArray(), u: b.u.toArray() } : null; })(),
            placements: wearMatrices().map((p) => ({ side: mid ? 'C' : p.side, matrix: Array.from(p.M.elements), bone: boneOf(p.side),
                                                     follow: $('wPart').value === 'boot' ? 'down' : 'up',
-                                                    ...(wear.pca.cap ? { weights: capWeights(p.side), joint: p.L.A.toArray(), r: p.L.r }
+                                                    ...(wear.pca.cap ? { weights: capWeights(p.side), joint: p.L.A.toArray(), r: p.L.r,
+                                                        ...(capBent() ? { split: { axis: p.L.u.toArray(), r0: .5 * p.L.r, r1: 1.5 * p.L.r, bone: PBNAME['arm_' + p.side] } } : {}) }
                                                       : { limb: { a: p.L.A.toArray(), b: p.L.B.toArray() } }),
                                                     ...($('wPart').value === 'torso' ? { tight: wearArmJoints() } : {}) })),
            state: wearState() };
@@ -7217,6 +7230,32 @@ function gfApply() {   // (wearDeform) the glove's positions fitted onto the bon
   wear.gfSegs = segs;
   return true;
 }
+// ---- a pauldron with an arm guard (a dome on the shoulder and plates down the upper arm, made for an arm hanging
+// some 40 degrees down - the user, 2026-12-09: «тут два узла … часть наплечника которое предплечье где то под углом 40
+// градусов к земле»): turned whole onto the arm, its dome left the shoulder or the guard hung under the arm. Bent at
+// the shoulder ball instead, as a boot at the ankle: the vertices past the ball along its own arm (from a fifth of its
+// radius to past it, smoothly) turned about the ball's centre by «Изгиб у плеча» (a new piece: the angle between its
+// arm and this arm), the dome as it is; Blender gets it bent and gives the guard the arm's weights (the job's split)
+const capBent = () => !!(wear && wear.pca && wear.pca.cap && wear.pca.arm && $('wPart').value === 'pauldron' && Math.abs(wv('wShBend')) >= .5);
+function capBend() {
+  if (!capBent() || !(wear.s > 0) || !wear.mid) return;
+  const c = wearMatrices()[0]; if (!c || !c.L) return;
+  const P = wear.pca, J = P.mid, a = P.arm.clone().normalize();
+  const tp = c.L.u.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(c.M).invert()).normalize();
+  const k = a.clone().cross(tp); if (k.lengthSq() < 1e-12) return; k.normalize();
+  const r = P.rin, s0 = .2 * r, s1 = 1.1 * r, th = THREE.MathUtils.degToRad(wv('wShBend')), v = new V3(), q = new Q();
+  for (const p of wear.parts) {
+    const arr = p.geo.attributes.position.array;
+    for (let i = 0; i < arr.length; i += 3) {
+      v.set(arr[i] - J.x, arr[i + 1] - J.y, arr[i + 2] - J.z);
+      const x = Math.max(0, Math.min(1, (v.dot(a) - s0) / (s1 - s0))); if (!(x > 0)) continue;
+      v.applyQuaternion(q.setFromAxisAngle(k, th * x * x * (3 - 2 * x)));
+      arr[i] = J.x + v.x; arr[i + 1] = J.y + v.y; arr[i + 2] = J.z + v.z;
+    }
+    p.geo.attributes.position.needsUpdate = true; p.geo.computeVertexNormals(); p.geo.computeBoundingSphere();
+  }
+}
+$('wShBend').addEventListener('input', () => { if (wear) { wearDeform(); wearEdited(); } });
 function gmDraw(mats) {   // the marks on every copy, each finger in its colour, joined along the finger
   if (!wear || !wear.gmarks || !(wear.gmMode || wear.gfit) || !mats.length) return;
   const M0 = mats[0].M, r = .006 * H / Math.max(1, camera.zoom);

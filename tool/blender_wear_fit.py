@@ -795,9 +795,28 @@ for pl in job["placements"]:
     elif pl.get("weights"):   # the same weights for every vertex (a pauldron: between the collarbone and the arm)
         ws = {n: w for n, w in pl["weights"].items() if n in arm.data.bones and w > 1e-3}
         tot = sum(ws.values()) or 1.0
-        for n, w in ws.items():
-            o.vertex_groups.new(name=n).add(range(len(me.vertices)), w / tot, "REPLACE")
-        rep["bones"] = sorted(ws)
+        sp = pl.get("split")
+        if sp and sp.get("bone") in arm.data.bones and pl.get("joint"):
+            # a pauldron with an arm guard (bent at the shoulder in the editor): the dome these weights, the guard
+            # past the shoulder ball along the arm (r0 -> r1, smoothly) the upper arm's bone alone
+            J = (CONV @ Vector(pl["joint"]).to_4d()).to_3d()
+            ax = (CONV.to_3x3() @ Vector(sp["axis"])).normalized()
+            r0, r1 = float(sp["r0"]), max(float(sp["r1"]), float(sp["r0"]) + 1e-6)
+            groups = {n: o.vertex_groups.new(name=n) for n in set(ws) | {sp["bone"]}}
+            for v in me.vertices:
+                x = min(1.0, max(0.0, ((v.co - J).dot(ax) - r0) / (r1 - r0)))
+                k = x * x * (3 - 2 * x)
+                acc = {n: (1 - k) * w / tot for n, w in ws.items()}
+                acc[sp["bone"]] = acc.get(sp["bone"], 0.0) + k
+                for n, w in acc.items():
+                    if w > 1e-4:
+                        groups[n].add([v.index], w, "REPLACE")
+            rep["bones"] = sorted(groups)
+            rep["split"] = True
+        else:
+            for n, w in ws.items():
+                o.vertex_groups.new(name=n).add(range(len(me.vertices)), w / tot, "REPLACE")
+            rep["bones"] = sorted(ws)
     else:
         rep["bones"] = skin_weights(o, me, pl.get("bone"), radius, pl.get("bones"), pl.get("follow") != "down")
     mod = o.modifiers.new("Armature", "ARMATURE"); mod.object = arm
