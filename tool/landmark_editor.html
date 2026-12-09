@@ -31,6 +31,9 @@
   /* an opening's and a point's sliders only while one is chosen (else they change nothing) */
   .wearpanel.noring .needring, .wearpanel.nopoint .needpoint, .wearpanel.nopts .needpts { display:none !important; }
   .wearpanel:not(.glove) .gloveonly { display:none !important; }
+  .gmprompt { padding:6px 8px; border-radius:6px; border-left:4px solid var(--accent); background:rgba(255,255,255,.06); font-weight:600; line-height:1.3; }
+  .gmprompt[hidden] { display:none !important; }
+  .gmprompt small { display:block; font-weight:400; opacity:.75; margin-top:2px; }
   .wearpanel:not(.cap) .caponly { display:none !important; }
   .wearpanel:not(.ready) .readyonly { display:none !important; }
   .wearpanel:not(.belt) .beltonly { display:none !important; }
@@ -240,6 +243,7 @@
       <label class="limbonly gloveonly" title="{{ed.glove_bend_hint}}">{{ed.glove_bend}} <input type="range" id="wGloveK" min="0" max="1" step="0.02" value="0"></label>
       <label class="limbonly gloveonly" title="{{ed.glove_bend_hint}}">{{ed.glove_thumb}} <input type="range" id="wGloveT" min="0" max="1" step="0.02" value="0"></label>
       <div class="row limbonly gloveonly"><button id="wGMark" title="{{ed.gm_hint}}">{{ed.gm_mark}}</button><button id="wGSkip">{{ed.gm_skip}}</button><button id="wGBack">{{ed.gm_back}}</button></div>
+      <div class="gmprompt limbonly gloveonly" id="wGMPrompt" hidden></div>
       <div class="row limbonly gloveonly"><button id="wGCut" title="{{ed.gm_cut_hint}}">{{ed.gm_cut}}</button><button id="wGFit" title="{{ed.gm_fit_hint}}">{{ed.gm_fit}}</button></div>
       <label class="limbonly caponly" title="{{ed.sh_bend_hint}}">{{ed.sh_bend}} <input type="range" id="wShBend" min="-30" max="90" step="1" value="0"></label>
       <label class="limbonly">{{ed.position_along}} <input type="range" id="wPos" min="-0.3" max="1.2" step="0.01"></label>
@@ -7143,8 +7147,17 @@ const GM_COL = { wrist: 0xffffff, thumb: 0xff5c5c, index: 0xffb02e, middle: 0x4f
 const gmLabel = (k) => (k === 'wrist' ? '{{js:ed.gm_wrist}}' : `${GM_F[k.slice(0, -1)]}: ${GM_J[+k.slice(-1)]}`);
 const gmNext = () => GM.find((k) => !(k in (wear.gmarks || {})));
 function gmPrompt() {
-  const k = gmNext();
+  const k = gmNext(), el = $('wGMPrompt');
   $('wStatus').textContent = k ? '{{js:ed.gm_click}}'.replace('{0}', gmLabel(k)) : '{{js:ed.gm_done}}';
+  el.hidden = !(wear && wear.gmMode);
+  if (el.hidden) return;
+  const f = k ? (k === 'wrist' ? 'wrist' : k.slice(0, -1)) : null;
+  el.style.borderLeftColor = f ? '#' + GM_COL[f].toString(16).padStart(6, '0') : 'var(--accent)';
+  el.innerHTML = '';
+  const head = document.createElement('div');
+  head.textContent = k ? `${GM.indexOf(k) + 1} / ${GM.length}: ${gmLabel(k)}` : '{{js:ed.gm_done}}';
+  el.append(head);
+  if (k) { const n = document.createElement('small'); n.textContent = '{{js:ed.gm_prompt_note}}'; el.append(n); }
 }
 function gmPick(e) {
   const rc = canvas.getBoundingClientRect();
@@ -7417,7 +7430,7 @@ $('wGMark').onclick = () => {
     wear.points = wear.contour = false; $('wPoints').classList.remove('on'); $('wContour').classList.remove('on');
     if (wear.ringMode) { wear.ringMode = false; ringUi(); }
     tcW.detach(); wearDeform(); gmPrompt();
-  } else $('wStatus').textContent = '';
+  } else { $('wStatus').textContent = ''; gmPrompt(); }
   $('wGMark').classList.toggle('on', wear.gmMode); wearDraw();
 };
 $('wGSkip').onclick = () => { if (!wear || !wear.gmMode) return; const k = gmNext(); if (!k) return; wear.gmarks[k] = null; gmPrompt(); wearDraw(); };
@@ -7431,7 +7444,7 @@ $('wGFit').onclick = () => {
   if (!wear) return;
   const ok = !wear.gfit && gfSource(new THREE.Matrix4()) && gfFrame(gfSource(new THREE.Matrix4()));
   if (!wear.gfit && !ok) { $('wStatus').textContent = '{{js:ed.gm_fit_need}}'; return; }
-  wear.gfit = !wear.gfit; wear.gmMode = false; $('wGMark').classList.remove('on');
+  wear.gfit = !wear.gfit; wear.gmMode = false; $('wGMark').classList.remove('on'); $('wGMPrompt').hidden = true;
   $('wGloveK').value = 0; $('wGloveT').value = 0; gloveCurl();   // (the fingers flat: the glove goes onto them so)
   $('wGFit').classList.toggle('on', wear.gfit); wearDeform(); wearEdited();
   $('wStatus').textContent = wear.gfit ? '{{js:ed.gm_fitted}}' : '';

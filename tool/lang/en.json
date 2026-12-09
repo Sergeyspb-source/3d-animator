@@ -1284,6 +1284,7 @@
  "ed.normal_2": "normal ${i.hinge.L.min}…${i.hinge.L.max}°",
  "ed.normal_green_sector_where_the_joint": "${hf.L.what}: normal ${hf.L.min}…${hf.L.max}°. Green sector — where the joint bends, red — where it does not.",
  "ed.not_put_on": " (not put on)",
+ "ed.gm_prompt_note": "Click this place on the glove (the point goes into the finger's middle). No such joint - «Skip», a mistake - «Back».",
  "ed.as_is": "Put on as it is (no push out of the skin)",
  "ed.as_is_hint": "Blender keeps the shape exactly as here: no fit by the skin, no push out of it or over the pieces under it - only the weights. Where the piece is still in the skin (the armpit), the skin is hidden by the mask.",
  "ed.cap_under_q": "{0}% of the pauldron's inner wall is under the skin (red nodes). Blender will push it out whole and it will come out tilted. Better first raise «Scale» or press «Fit to the skin». Put it on anyway?",
