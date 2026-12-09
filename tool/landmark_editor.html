@@ -6783,6 +6783,9 @@ function wearUnderList() {
       const f = fit(g.userData.item);
       if ((f.under || []).includes(wear.item) || slotOf(f.part) === slotOf($('wPart').value)) return false;
       if (isCap(f.part) && !isCap($('wPart').value)) return false;   // a pauldron is the outer layer: a cuirass goes under it
+      // and under a pauldron only what lies on the shoulder and the upper arm: a cuirass, a rerebrace - a bracer and a
+      // glove down the arm pushed its guard out along the arm (cap_under_need casts from the shoulder joint outwards)
+      if ($('wPart').value === 'pauldron' && !['torso', 'arm'].includes(f.part)) return false;
       const b = g.userData.box || (g.userData.box = new THREE.Box3().setFromObject(g, true));
       return copies.some((m) => { const i = m.clone().intersect(b); return !i.isEmpty() && vol(i) > .05 * Math.min(vol(m), vol(b)); });
     });
@@ -7001,6 +7004,13 @@ function wearRequestLimb(L, mid, boneOf) {
 }
 async function wearApply() {
   if (!wear) { $('wStatus').textContent = '{{js:ed.choose_the_piece_s_file_first}}'; return; }
+  // a pauldron much under the skin: Blender pushes it out whole (rigid), and it comes out tilted - said before (the
+  // user's, at «Масштаб» 0.61: 40 % of its inner wall under the shoulder's skin, its result 6 mm off, tilted to the neck)
+  if (wear.pca && wear.pca.cap) {
+    const st = wearMatrices().filter((c) => c.L).map((c) => wearNodeStats(c)), n = st.reduce((a, x) => a + x.n, 0);
+    const under = n ? Math.round(100 * st.reduce((a, x) => a + x.under, 0) / n) : 0;
+    if (under > 20 && !confirm('{{js:ed.cap_under_q}}'.replace('{0}', under))) return;
+  }
   const js = await wearSend('wear', await wearRequest(), '{{js:ed.blender_is_putting_the_piece_on}}');
   if (js && js.ok) await wearShowFitted(js.glb);
 }
