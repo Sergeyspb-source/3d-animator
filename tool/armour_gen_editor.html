@@ -1907,7 +1907,7 @@ function glove(side, p) {
     const hb = boneId('hand_' + side), patch = st === 'reinforced_leather';
     // (to the knuckles' line: reaching past it into the hollows between the knuckles it broke into flakes there)
     const sK = roots4.reduce((s2, r) => s2 + r.clone().sub(H.J).dot(H.along), 0) / roots4.length + (patch ? -.05 : 0) * R;
-    const sOf = (q) => q.clone().sub(H.J).dot(H.along), lim = patch ? .35 : st === 'plate_fingers' ? 0 : .2;
+    const sOf = (q) => q.clone().sub(H.J).dot(H.along), lim = patch ? .35 : st === 'plate_fingers' ? -1.01 : .2;   // (a plate gauntlet: round the palm too)
     const cand = all.filter((t) => H.tris[t].some((i) => H.seg[i][0] === 'hand' || (H.seg[i][0] !== 'thumb' && H.seg[i][1] === 1)));
     const back = (q, nq) => nq.dot(H.back) - lim;
     if (st === 'plate_fingers') {   // three lames across the back of the hand, each over the next towards the knuckles
@@ -1939,12 +1939,16 @@ function glove(side, p) {
         const sOf = (q) => q.clone().sub(a).dot(d);
         const L = nx ? nx.clone().sub(a).dot(d) : Math.max(...mine.map((i) => sOf(H.pos[i])));   // (the last joint: to the tip)
         const up = H.backOf[mine[0]].clone().addScaledVector(d, -H.backOf[mine[0]].dot(d)).normalize(), sd = new V3().crossVectors(d, up);
-        const s0 = (k === 1 ? .04 : -.04) * L, s1 = (k === 3 ? 1.08 : 1.12) * L;
-        const NB = 13, al = Math.acos(Math.max(-.6, Math.min(.6, lim))), bins = Array.from({ length: NB }, () => []);
+        // (a plate gauntlet's lames go all round the finger - the palm side metal too: the user, 2026-12-09, «у латной
+        // перчатки металл двухсторонний»; the other styles' an arc over the back)
+        const ring = st === 'plate_fingers', tip = k === 3;
+        const s0 = (k === 1 ? .04 : -.04) * L, s1 = (tip ? (ring ? 1.12 : 1.08) : 1.12) * L;
+        const NB = ring ? 24 : 13, al = ring ? Math.PI : Math.acos(Math.max(-.6, Math.min(.6, lim))), bins = Array.from({ length: NB }, () => []);
+        const binOf = (th) => (ring ? ((Math.round(th / TAU * NB) % NB) + NB) % NB : Math.round((th / al + 1) / 2 * (NB - 1)));
         for (const i of mine) {
           const v = H.pos[i].clone().sub(a), s = v.dot(d); if (s < s0 - .1 * L || s > s1) continue;
           v.addScaledVector(d, -s);
-          const th = Math.atan2(v.dot(sd), v.dot(up)), b = Math.round((th / al + 1) / 2 * (NB - 1));
+          const b = binOf(Math.atan2(v.dot(sd), v.dot(up)));
           if (b >= 0 && b < NB) bins[b].push(v.length());
         }
         const all_r = bins.flat().sort((x, y) => x - y); if (!all_r.length) continue;
@@ -1952,17 +1956,23 @@ function glove(side, p) {
         // (each angle: its 80th percentile, no more than 1.25 of the middle - a web vertex at the side does not lift it)
         let rad = bins.map((x) => { if (!x.length) return null; x.sort((p1, p2) => p1 - p2); return Math.min(1.25 * mid, x[Math.floor(.8 * (x.length - 1))]); });
         rad = rad.map((r, j) => r ?? rad.reduce((best, x, m) => (x != null && (best == null || Math.abs(m - j) < best[0]) ? [Math.abs(m - j), x] : best), null)?.[1] ?? mid);
-        for (let it = 0; it < 2; it++) rad = rad.map((r, j) => (rad[Math.max(0, j - 1)] + 2 * r + rad[Math.min(NB - 1, j + 1)]) / 4);
+        const nb = (j) => (ring ? rad[(j + NB) % NB] : rad[Math.max(0, Math.min(NB - 1, j))]);
+        for (let it = 0; it < 2; it++) rad = rad.map((r, j) => (nb(j - 1) + 2 * r + nb(j + 1)) / 4);
         const top = Math.max(...rad);   // (an arch, not the finger's dents: the plate no lower than ~the top's curve)
         rad = rad.map((r) => Math.max(r, .85 * top));
-        const off = over + .25 * k * plate, rows = lin(s0, s1, 6), angs = lin(-al, al, NB);
-        // (the tip's lame closes over the tip: its last rows narrow)
-        const taper = (s) => (k === 3 && s > .5 * L ? Math.sqrt(Math.max(.15, 1 - ((s - .5 * L) / (.62 * L)) ** 2)) : 1);
+        // each lame flares toward its end and rolls out there: it lies over the next one's start (the next one, toward the
+        // tip, a little lower) - the joints stand out, each lame running onto the next phalanx («видны сочленения, которые
+        // как бы накатывают на каждую фалангу»); the tip's lame closes over the tip
+        const off = over + .3 * (3 - k) * plate, flare = .45 * plate, lip = .7 * plate;
+        const rows = tip ? lin(s0, s1, ring ? 9 : 6) : [...lin(s0, s1 - .1 * L, 5), s1];
+        const add = (i) => (tip ? 0 : i === rows.length - 1 ? flare + lip : flare * (rows[i] - s0) / (s1 - .1 * L - s0));
+        const angs = ring ? lin(0, TAU, NB + 1) : lin(-al, al, NB), radAt = (j) => rad[j % NB];
+        const taper = (s) => (tip && s > .5 * L ? Math.sqrt(Math.max(ring ? 0 : .15, 1 - ((s - .5 * L) / (.62 * L)) ** 2)) : 1);
         const point = (i, j, side) => {
-          const s = rows[i], th = angs[j], r = (rad[j] + off + (side ? plate : 0)) * taper(s);
+          const s = rows[i], th = angs[j], r = (radAt(j) + off + add(i) + (side ? plate : 0)) * taper(s);
           return a.clone().addScaledVector(d, s).addScaledVector(up, r * Math.cos(th)).addScaledVector(sd, r * Math.sin(th));
         };
-        solid(acc, rows, angs, false, point, PLATE, 'plate', (i, j) => [rows[i] / LOOK.U, angs[j] * mid / LOOK.U], () => fixed(bid));
+        solid(acc, rows, angs, ring, point, PLATE, 'plate', (i, j) => [rows[i] / LOOK.U, angs[j] * mid / LOOK.U], () => fixed(bid));
       }
     }
   }
