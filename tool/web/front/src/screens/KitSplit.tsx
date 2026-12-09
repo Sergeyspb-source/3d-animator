@@ -5,18 +5,19 @@
 // panel: the kit (the models folder's GLBs and the export's props, or any GLB - picked in Windows' own dialog, so its
 // folder is known), the split, and saving the parts kept beside the source (<folder>/parts/<name>.glb) or in another
 // folder chosen for the kit, each with its own small texture, and into export as items if asked.
-import { useEffect, useRef, useState } from 'react';
-import { Button, Checkbox, FileButton, Group, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core';
+import { useEffect, useState } from 'react';
+import { Button, Checkbox, Group, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconCut, IconDeviceFloppy, IconUpload } from '@tabler/icons-react';
-import { fileUrl, get, live, onTaskFinished, post, upload, useStore } from '../api';
+import { fileUrl, get, live, onTaskFinished, post, useStore } from '../api';
 import { plain, useT } from '../i18n';
 import Viewer3D from '../components/Viewer3D';
 import LoadingVeil from '../components/LoadingVeil';
 import ModelThumb from '../components/ModelThumb';
 import { ZoomImage } from '../components/Zoom';
 import { CAT_KEY } from './ModelCheck';
+import { pickModel } from '../components/ModelPicker';
 
 type Part = { part: string; glb: string; verts: number; size: number[]; kb: number; name: string };
 // (saved: the parts taken out of this kit before, in its parts folder - a kit taken apart already is marked, so it is not
@@ -60,19 +61,11 @@ export default function KitSplit() {
 
   const split = (joins: string[][]) => src && post('/api/kit/split', { src, min_verts: Number(minVerts) || 40, joins })
     .catch((e) => notifications.show({ color: 'rust', message: String(e) }));
-  const pick = async (f: File | null) => {
-    if (!f) return;
-    const [u] = await upload([f]);
-    setSrc(u.path);
-  };
-  // «Выбрать GLB…»: Windows' own dialog on this machine (the server's /api/pick) - the kit's real folder is known, its
-  // parts go beside it; an upload (the browser sends the file alone) only when that dialog cannot open
-  const fileRef = useRef<HTMLButtonElement>(null);
+  // «Выбрать GLB…»: our picker (folders, the models as pictures, the chosen one in 3D) - the kit's real path, its parts
+  // go beside it; its «С компьютера…» is Windows' own dialog for a file outside the app's folders
   const pickNative = async () => {
-    try {
-      const r = await post<{ path: string | null }>('/api/pick', { kind: 'glb', initial: src || list?.models_dir || '', title: t('web.kit_pick_title') });
-      if (r.path) setSrc(r.path);
-    } catch { fileRef.current?.click(); }
+    const u = await pickModel({ key: 'kit', title: t('web.kit_pick_title') });
+    if (u) setSrc(u.path);
   };
   // where the parts go: beside the kit (default) or a folder chosen in Windows' dialog, kept for this kit
   const setOut = (out: string | null) => src && post<KitState>('/api/kit/out', { src, out }).then((x) => setSt((o) => (o ? { ...o, out: x.out, out_default: x.out_default, saved: x.saved } : x)))
@@ -173,9 +166,6 @@ export default function KitSplit() {
             nothingFoundMessage={t('web.nothing_found')} />
         </Group>
         <Button size="xs" variant="default" leftSection={<IconUpload size={14} />} onClick={pickNative}>{t('web.kit_upload')}</Button>
-        <FileButton accept=".glb" onChange={pick}>
-          {(b) => <button {...b} ref={fileRef} type="button" hidden />}
-        </FileButton>
         <div className="field-note">{t('web.kit_what')}</div>
         {done.length > 0 && st && (
           <div className="kit-done">

@@ -293,6 +293,59 @@ def file(path: str):
     return FileResponse(p, headers={"Cache-Control": "no-cache"}, content_disposition_type="inline")
 
 
+# ------------------------------------------------------------------ the model picker (front: components/ModelPicker.tsx)
+# Our own «Open» window for GLB models with a live 3D view (Windows' own dialog shows none: no GLB preview handler):
+# the places it starts from and one folder's subfolders and models, only inside the folders the page may read
+@app.get("/api/browse/roots")
+def browse_roots():
+    import kit_split as KS
+    cfg = T.load_config()
+    out, seen = [], set()
+
+    def add(kind: str, p):
+        if not p:
+            return
+        q = Path(p)
+        if q.is_dir() and str(q.resolve()) not in seen:
+            seen.add(str(q.resolve()))
+            out.append({"kind": kind, "path": q.resolve().as_posix()})
+    add("models", KS.models_dir())
+    add("export", cfg.get("export_dir"))
+    add("work", cfg.get("work_dir"))
+    add("input", cfg.get("input_dir"))
+    for x in reversed(_picked()):   # (folders chosen in Windows' own dialog, the latest first)
+        if len(out) >= 10:
+            break
+        add("picked", x if Path(x).is_dir() else Path(x).parent)
+    return out
+
+
+@app.get("/api/browse")
+def browse(dir: str):
+    d = _allowed(dir)
+    if not d.is_dir():
+        raise HTTPException(404, "no such folder")
+    dirs, files = [], []
+    try:
+        for e in sorted(d.iterdir(), key=lambda x: x.name.lower()):
+            if e.name.startswith((".", "$")):
+                continue
+            if e.is_dir():
+                dirs.append({"name": e.name, "path": e.as_posix()})
+            elif e.suffix.lower() == ".glb":
+                st = e.stat()
+                files.append({"name": e.name, "path": e.as_posix(), "size": st.st_size, "mtime": int(st.st_mtime)})
+    except PermissionError:
+        pass
+    parent = d.parent if d.parent != d else None
+    try:
+        if parent is not None:
+            _allowed(str(parent))
+    except HTTPException:
+        parent = None
+    return {"dir": d.as_posix(), "parent": parent.as_posix() if parent else None, "dirs": dirs, "files": files}
+
+
 @app.post("/api/open")
 async def open_folder(req: Request):
     p = _allowed((await req.json()).get("path") or "")

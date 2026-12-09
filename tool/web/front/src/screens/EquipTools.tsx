@@ -2,16 +2,17 @@
 // («Броня»: place a GLB piece on the character and put it on), and «Off a dressed model» — a dressed model split into
 // segments, each given a slot, the set carried onto the character's body in parts.
 import { useEffect, useState, type ReactNode } from 'react';
-import { Button, FileButton, Group, Loader, ScrollArea, SegmentedControl, Select, Stack, Text, TextInput, useMantineColorScheme } from '@mantine/core';
+import { Button, Group, Loader, ScrollArea, SegmentedControl, Select, Stack, Text, TextInput, useMantineColorScheme } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconArrowRight, IconUpload } from '@tabler/icons-react';
-import { get, live, onTaskFinished, post, upload, useStore } from '../api';
+import { get, live, onTaskFinished, post, useStore } from '../api';
 import { plain, useT } from '../i18n';
 import { asCharacter, useCurrent, useObjects } from '../objects';
 import EditorFrame from '../components/EditorFrame';
 import { ZoomImage } from '../components/Zoom';
 import ModelThumb, { objThumb, thumbOption } from '../components/ModelThumb';
+import { pickModel } from '../components/ModelPicker';
 
 export function WearPanel({ ids }: { ids: string[] }) {
   const t = useT();
@@ -79,10 +80,9 @@ function KnifePanel({ pick }: { pick: ReactNode }) {
           <div className="kf-note">{t('web.kf_what_note')}</div>
           <div className="kf-thumb-row">
             {model && <ModelThumb path={model.path} alt={[recent.find((r) => r.path === model.path)?.light]} size={56} zoom />}
-            <FileButton accept=".glb" onChange={async (f) => { if (!f) return; const [u] = await upload([f]); setModel(u); }}>
-              {(b) => <Button {...b} size="xs" variant={model ? 'default' : 'filled'} leftSection={<IconUpload size={14} />} maw="100%" style={{ minWidth: 0 }}>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{model ? model.name : t('web.knife_upload')}</span></Button>}
-            </FileButton>
+            <Button size="xs" variant={model ? 'default' : 'filled'} leftSection={<IconUpload size={14} />} maw="100%" style={{ minWidth: 0 }}
+              onClick={async () => { const u = await pickModel({ key: 'knife', title: t('web.knife_upload') }); if (u) setModel(u); }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{model ? model.name : t('web.knife_upload')}</span></Button>
           </div>
           {recent.filter((r) => r.path !== model?.path).length > 0 && <>
             <div className="kf-note">{t('web.kf_recent')}</div>
@@ -188,9 +188,9 @@ function TripoSegments({ pick }: { pick: ReactNode }) {
       <ScrollArea className="panel"><Stack gap="sm" p="sm">
         <div className="panel-title">{t('web.eq_outfit')}</div>
         {pick}
-        <FileButton accept=".glb" onChange={async (f) => { if (!f) return; const [u] = await upload([f]); setModel(u); setScan(null); setResult([]); doScan(u); }}>
-          {(b) => <Button {...b} variant="default" leftSection={<IconUpload size={16} />} loading={busyScan}>{model ? model.name : t('ui.glb_of_the_dressed_model_with')}</Button>}
-        </FileButton>
+        <Button variant="default" leftSection={<IconUpload size={16} />} loading={busyScan}
+          onClick={async () => { const u = await pickModel({ key: 'outfit', title: t('ui.glb_of_the_dressed_model_with') }); if (!u) return; setModel(u); setScan(null); setResult([]); doScan(u); }}>
+          {model ? model.name : t('ui.glb_of_the_dressed_model_with')}</Button>
         {scan && <div className="field-note">{plain(scan.log)}</div>}
         {scan && <TextInput label={t('ui.set_name_folder_in_equipment')} value={scan.set_name} onChange={(e) => setScan({ ...scan, set_name: e.currentTarget.value })} />}
         {scan?.segs.map((s, i) => (

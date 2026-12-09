@@ -2,10 +2,10 @@
 // the markup viewer whose requests move the joints, mark the jaw and put the eyes in), its clips, its colouring, the
 // Godot view. Each page of the app works here unchanged; its requests come through the hidden fields below it.
 import { useEffect, useRef, useState } from 'react';
-import { Button, Checkbox, FileButton, Group, ScrollArea, SegmentedControl, Stack, Text, UnstyledButton, useMantineColorScheme } from '@mantine/core';
+import { Button, Checkbox, Group, ScrollArea, SegmentedControl, Stack, Text, UnstyledButton, useMantineColorScheme } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconFolder, IconPlus, IconTrash } from '@tabler/icons-react';
-import { fileUrl, get, live, onTaskFinished, post, upload, useStore, type TaskSummary } from '../api';
+import { fileUrl, get, live, onTaskFinished, post, useStore, type TaskSummary } from '../api';
 import { plain, useT } from '../i18n';
 import { asCreature, PickList, useCurrent, useObjects } from '../objects';
 import type { Route } from '../nav';
@@ -15,6 +15,7 @@ import { ZoomImage } from '../components/Zoom';
 import MechMode from '../components/MechMode';
 import { askRemove, ObjectsChecklist } from '../components/RemoveModels';
 import { Height, oddHeight } from './CharOverview';
+import { pickModel, type Picked } from '../components/ModelPicker';
 
 interface CrOverview {
   id: string; name: string; dir: string; source: string | null; rigged: string | null;
@@ -52,9 +53,8 @@ export function CrOverviewScreen({ go }: { go: (r: Route) => void }) {
   const t = useT();
   const objs = useObjects();
   const { id, o, reload } = useCreature();
-  const add = async (f: File | null) => {
-    if (!f) return;
-    const [up] = await upload([f]);
+  const add = async (up: Picked | null) => {   // (a model chosen in our picker: its path, nothing uploaded)
+    if (!up) return;
     const r = await post<{ ok: boolean; id?: string; log?: string; height?: number | null; unit_factor?: number | null }>('/api/cr/add', { path: up.path });
     if (!r.ok || !r.id) { notifications.show({ color: 'rust', message: r.log || '' }); return; }
     objs.refresh(); objs.choose(r.id);
@@ -78,7 +78,7 @@ export function CrOverviewScreen({ go }: { go: (r: Route) => void }) {
           <div><div className="panel-title">{o?.name || t('cr.section')}</div>{o && <div className="field-note">{o.dir}</div>}</div>
           {/* at the top, as on the character's overview (under the rows nobody found it) */}
           <Group grow>
-            <FileButton onChange={add} accept=".glb">{(p) => <Button {...p} variant="default" leftSection={<IconPlus size={16} />}>{t('ui.char_add')}</Button>}</FileButton>
+            <Button variant="default" leftSection={<IconPlus size={16} />} onClick={async () => add(await pickModel({ key: 'creature', title: t('ui.char_add') }))}>{t('ui.char_add')}</Button>
             {o && <Button variant="default" leftSection={<IconFolder size={16} />} onClick={() => post('/api/open', { path: o.dir })}>{t('ui.char_open_folder')}</Button>}
           </Group>
           {!id && <PickList creatures />}

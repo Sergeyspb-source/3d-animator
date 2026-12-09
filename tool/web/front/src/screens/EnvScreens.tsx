@@ -14,6 +14,7 @@ import LoadingVeil from '../components/LoadingVeil';
 import { ZoomButton, ZoomImage, zoom } from '../components/Zoom';
 import ModelThumb, { assetOption } from '../components/ModelThumb';
 import { CAT_KEY } from './ModelCheck';
+import { pickModel } from '../components/ModelPicker';
 
 // a button waiting for the server's answer: it spins meanwhile (one can see it was pressed), a failure shows
 function useWait(): [boolean, (f: () => Promise<void>) => Promise<void>] {
@@ -499,15 +500,16 @@ export function ModelMaterials() {
         <Group gap={6} wrap="nowrap" align="flex-end">
           <Select size="xs" style={{ flex: 1, minWidth: 0 }} label={t('web.mat_add_cat')} value={cat} allowDeselect={false} onChange={(v) => v && setCat(v)}
             data={(paths?.categories || ['prop']).map((c) => ({ value: c, label: t(CAT_KEY[c] || c) }))} />
-          <FileButton accept=".glb" onChange={(f) => f && add(async () => {
-            const [u] = await upload([f]);
-            const r = await post<{ asset: string; dir: string }>('/api/models/import_glb', { path: u.path, category: cat, name: f.name });
-            await reload();
-            setAsset(r.asset);
-            notifications.show({ message: t('web.mat_added', r.dir.replaceAll('/', '\\')) });
-          })}>
-            {(b) => <Button {...b} size="xs" variant="default" loading={adding} leftSection={<IconUpload size={14} />} style={{ flex: 'none' }}>{t('web.mat_add_glb')}</Button>}
-          </FileButton>
+          <Button size="xs" variant="default" loading={adding} leftSection={<IconUpload size={14} />} style={{ flex: 'none' }}
+            onClick={async () => {   // (a model chosen in our picker: its path, nothing uploaded)
+              const u = await pickModel({ key: 'materials', title: t('web.mat_add_glb') });
+              if (u) add(async () => {
+                const r = await post<{ asset: string; dir: string }>('/api/models/import_glb', { path: u.path, category: cat, name: u.name });
+                await reload();
+                setAsset(r.asset);
+                notifications.show({ message: t('web.mat_added', r.dir.replaceAll('/', '\\')) });
+              });
+            }}>{t('web.mat_add_glb')}</Button>
         </Group>
         <div className="field-note">{t('web.mat_add_note')}</div>
         <Stack gap={6} className="explain">

@@ -1,15 +1,16 @@
 // Character → Overview: what the current character has (skeleton, face, looks, clips, pieces, the fitting room),
 // each with the step that makes it; the character in 3D; add another from a GLB, open its folder, delete it.
 import { useEffect, useState } from 'react';
-import { Button, FileButton, Group, Modal, NumberInput, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
+import { Button, Group, Modal, NumberInput, ScrollArea, Stack, Text, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconFolder, IconPlus, IconRuler2, IconTrash } from '@tabler/icons-react';
-import { fileUrl, get, live, post, upload, useStore } from '../api';
+import { fileUrl, get, live, post, useStore } from '../api';
 import { useT } from '../i18n';
 import { asCharacter, PickList, useCurrent, useObjects } from '../objects';
 import type { Route } from '../nav';
 import Viewer3D from '../components/Viewer3D';
 import { askRemove, ObjectsChecklist } from '../components/RemoveModels';
+import { pickModel, type Picked } from '../components/ModelPicker';
 
 export interface Overview {
   id: string; name: string; dir: string; source: string | null; rigged: string | null; parts: string | null;
@@ -111,10 +112,9 @@ export default function CharOverview({ go }: { go: (r: Route) => void }) {
   const o = useOverview(asCharacter(cur) ? cur.id : null, again);
   const model = o ? o.rigged || o.source : null;
 
-  const add = async (f: File | null) => {
-    if (!f) return;
+  const add = async (up: Picked | null) => {   // (a model chosen in our picker: its path, nothing uploaded)
+    if (!up) return;
     try {
-      const [up] = await upload([f]);
       const r = await post<{ ok: boolean; id?: string; log: string; height?: number | null; unit_factor?: number | null }>('/api/char/add', { path: up.path });
       if (!r.ok || !r.id) { notifications.show({ color: 'rust', message: r.log }); return; }
       objs.refresh();
@@ -142,7 +142,7 @@ export default function CharOverview({ go }: { go: (r: Route) => void }) {
           </div>
           {/* at the top: under «Model height» the user did not find it */}
           <Group grow>
-            <FileButton onChange={add} accept=".glb">{(p) => <Button {...p} variant="default" leftSection={<IconPlus size={16} />}>{t('ui.char_add')}</Button>}</FileButton>
+            <Button variant="default" leftSection={<IconPlus size={16} />} onClick={async () => add(await pickModel({ key: 'char', title: t('ui.char_add') }))}>{t('ui.char_add')}</Button>
             {o && <Button variant="default" leftSection={<IconFolder size={16} />} onClick={() => post('/api/open', { path: o.dir })}>{t('ui.char_open_folder')}</Button>}
           </Group>
           {!(asCharacter(cur)) && <PickList />}

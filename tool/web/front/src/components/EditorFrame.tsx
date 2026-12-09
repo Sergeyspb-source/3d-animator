@@ -4,6 +4,7 @@
 import { useEffect, useRef } from 'react';
 import { useT } from '../i18n';
 import LoadingVeil, { useFrameLoading } from './LoadingVeil';
+import { pickModel } from './ModelPicker';
 
 export function fieldValue(id: string): string {
   return document.querySelector<HTMLTextAreaElement>(`#${id} textarea`)?.value || '';
@@ -20,6 +21,22 @@ export default function EditorFrame({ src, fields = [], onField, title, allow, g
   const loading = useFrameLoading(frame, src);
   const cb = useRef(onField);
   cb.current = onField;
+  // an editor asks for a GLB model: our picker (components/ModelPicker.tsx) answers with its path on this machine
+  // ({type: 'sf3d-pick-model', key, title} -> {type: 'sf3d-model-picked', path, name} or path null); «sf3d-picker?»:
+  // whether this page has it (the old interface has not: there the editor keeps its own file field)
+  useEffect(() => {
+    const on = async (e: MessageEvent) => {
+      const w = frame.current?.contentWindow;
+      if (e.origin !== location.origin || !w || e.source !== w || !e.data) return;
+      if (e.data.type === 'sf3d-picker?') w.postMessage({ type: 'sf3d-picker' }, location.origin);
+      else if (e.data.type === 'sf3d-pick-model') {
+        const r = await pickModel({ key: String(e.data.key || 'editor'), title: e.data.title || undefined });
+        w.postMessage({ type: 'sf3d-model-picked', path: r?.path ?? null, name: r?.name ?? null }, location.origin);
+      }
+    };
+    window.addEventListener('message', on);
+    return () => window.removeEventListener('message', on);
+  }, []);
   useEffect(() => {
     const off: (() => void)[] = [];
     for (const id of fields) {

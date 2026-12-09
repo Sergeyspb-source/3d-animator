@@ -211,7 +211,8 @@
     <div class="wearpanel noring nopoint nopts" id="wearPanel" hidden>
       <b>{{ed.armour_fitting_a_piece}}</b>
       <div id="wLibRow" hidden title="{{ed.armor_from_export_hint}}"><div class="small">{{ed.armor_from_export}}</div><div class="wtiles" id="wLibTiles"></div></div>
-      <label>{{ed.piece_glb}} <input type="file" id="wFile" accept=".glb"></label>
+      <label id="wFileRow">{{ed.piece_glb}} <input type="file" id="wFile" accept=".glb"></label>
+      <div class="row" id="wPickRow" hidden><button id="wPick" title="{{ed.piece_pick_hint}}">{{ed.piece_pick}}</button></div>
       <div class="row" id="wSavedRow" hidden><select id="wSaved" title="{{ed.pieces_saved_for_this_character}}"></select><button id="wOpen" title="{{ed.open_a_saved_fitting_placement}}">{{ed.open}}</button></div>
       <div id="wSavedBox" hidden title="{{ed.open_a_saved_fitting_placement}}"><div class="small">{{ed.pieces_saved_for_this_character}}</div><div class="wtiles" id="wSavedTiles"></div></div>
       <label>{{ed.body_part}} <select id="wPart">
@@ -7001,6 +7002,22 @@ const wearEdited = () => { if (wear) { wear.fittedShown = false; wearGroup.visib
   if ((wear.pca && wear.pca.boot) || wear.gfit) wearDeform();   // (a boot's bend at the ankle, a glove's fit on the bones follow its place)
   wearDraw(); } };
 $('mWear').onclick = () => wearMode(!wearOn);
+// the web UI's model picker (its folders as pictures, the model in 3D - components/ModelPicker.tsx), asked of the page
+// the editor is in: it answers whether it has one (the old interface has not - its file field stays), then the path
+// of the model chosen, which is read here as it is (no upload)
+if (window.parent !== window) {
+  addEventListener('message', async (e) => {
+    if (e.origin !== location.origin || !e.data) return;
+    if (e.data.type === 'sf3d-picker') { $('wFileRow').hidden = true; $('wPickRow').hidden = false; }
+    else if (e.data.type === 'sf3d-model-picked' && e.data.path) {
+      $('wStatus').textContent = '{{js:ed.loading}}';
+      try { await wearLoad(await (await fetch(fileUrl(e.data.path) + '?t=' + Date.now())).arrayBuffer(), String(e.data.name || e.data.path.split('/').pop()).replace(/\.glb$/i, '')); }
+      catch (err) { $('wStatus').textContent = '{{js:ed.could_not_open}}' + err.message; }
+    }
+  });
+  window.parent.postMessage({ type: 'sf3d-picker?' }, location.origin);
+}
+$('wPick').onclick = () => window.parent.postMessage({ type: 'sf3d-pick-model', key: 'wear', title: '{{js:ed.piece_pick}}' }, location.origin);
 $('wFile').onchange = async () => {
   const f = $('wFile').files[0]; if (!f) return;
   $('wStatus').textContent = '{{js:ed.loading}}';
