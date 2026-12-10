@@ -901,6 +901,51 @@ def matte(glb, out, k: float) -> dict:
     return info
 
 
+def _stretched(M, R):
+    """the faces a generator's unwrap stretches across the atlas (a seam's sliver: a few mm on the model, a third of
+    the texture wide): their texels lie over other islands - painting them paints those"""
+    F, V, UV = M["F"], M["V"], M["UV"]
+    p2 = np.stack([UV[:, 0] * R, UV[:, 1] * R], 1)[F]
+    a_uv = 0.5 * np.abs(np.cross(p2[:, 1] - p2[:, 0], p2[:, 2] - p2[:, 0]))
+    a_3d = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+    ok = a_3d > 0
+    dens = np.median(a_uv[ok] / a_3d[ok]) if ok.any() else 0.0
+    return (a_uv > 20 * dens * np.maximum(a_3d, 1e-12)) | (a_uv > 2e-3 * R * R)
+
+
+def recolor_faces(glb, out, fids, k=24) -> int:
+    """These faces' colour from the faces round them: each of their texels the mean of the nearest other texels on the
+    model (by 3D distance, those facing about the same way - not the scalp under the hair), 1/d² weighted. For the
+    faces «Заделать дыры» turned back: Tripo painted them as a patchwork (they were inside out), and the user would
+    have a hole «залит цветом окружающих треугольников» (2026-12-10). Returns the texels painted (0: nothing written)."""
+    from scipy.spatial import cKDTree
+    M = load(glb)
+    if M["tex"] is None or not len(fids):
+        return 0
+    H0, W0 = M["tex"].shape[:2]
+    Tx = texels(M, W0, H0)
+    bad = np.zeros(len(M["F"]), bool)
+    bad[np.asarray(fids, int)] = True
+    bad_t = bad[Tx["fid"]]
+    keep = ~bad_t & ~_stretched(M, W0)[Tx["fid"]]
+    sel = np.nonzero(bad_t & ~_stretched(M, W0)[Tx["fid"]])[0]
+    if not len(sel) or not keep.any():
+        return 0
+    tex = M["tex"][..., :3].astype(np.float32).reshape(-1, 3)
+    gi = np.nonzero(keep)[0]
+    tree = cKDTree(Tx["pos"][gi])
+    d, j = tree.query(Tx["pos"][sel], k=k)
+    g = gi[j]
+    face = np.einsum("nkc,nc->nk", Tx["nrm"][g], Tx["nrm"][sel]) > 0.3   # (the same side of the hair, not the scalp)
+    w = face / np.maximum(d, 1e-5) ** 2
+    w[w.sum(1) == 0] = 1.0 / np.maximum(d[w.sum(1) == 0], 1e-5) ** 2   # (none facing so: the nearest anyway)
+    col = np.einsum("nk,nkc->nc", w, tex[Tx["idx"][g]]) / w.sum(1, keepdims=True)
+    img = tex.copy()
+    img[Tx["idx"][sel]] = col
+    save_images(glb, out, {M["base_img"]: Image.fromarray(img.reshape(H0, W0, 3).clip(0, 255).astype(np.uint8))})
+    return int(len(sel))
+
+
 def _brush_only(glb, out, M, Tx, R, W0, H0, pos0, nrm0, only, info, T, t0):
     """the strokes painted on the model with no picture to project (a ready character has none): its own texture
     with the stamp, «blend» and «tone from here» laid on it, the texels nothing painted kept as they were. «Применить»
@@ -923,13 +968,7 @@ def _brush_only(glb, out, M, Tx, R, W0, H0, pos0, nrm0, only, info, T, t0):
     # a generator's unwrap has a few faces stretched across the whole atlas (a seam's sliver: a few mm on the model,
     # a third of the texture wide); their texels lie over other islands and the tone of the back of the head was
     # spread in wedges over the dress and the face. Those faces keep the texture under them as it is.
-    F, V, UV = M["F"], M["V"], M["UV"]
-    p2 = np.stack([UV[:, 0] * R, UV[:, 1] * R], 1)[F]
-    a_uv = 0.5 * np.abs(np.cross(p2[:, 1] - p2[:, 0], p2[:, 2] - p2[:, 0]))
-    a_3d = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
-    ok = a_3d > 0
-    dens = np.median(a_uv[ok] / a_3d[ok]) if ok.any() else 0.0
-    stretched = (a_uv > 20 * dens * np.maximum(a_3d, 1e-12)) | (a_uv > 2e-3 * R * R)
+    stretched = _stretched(M, R)
     changed &= ~stretched[Tx["fid"]]
     info["stretched_faces"] = int(stretched.sum())
     base = Image.fromarray(M["tex"][..., :3].astype(np.uint8))

@@ -166,13 +166,14 @@ def _ear_clip(P2):
     return tris
 
 
-def fix_winding(src: Path, out: Path | None = None) -> int:
+def fix_winding(src: Path, out: Path | None = None, faces: list | None = None) -> int:
     """The faces turned inside out put back. Tripo's crumpled spots in hair have patches wound the other way: seen
     from outside a game does not draw them, and the floor shows through a whole surface (a goblin child: 183 such
     faces in the hair - «просвечивает пол», after every hole was closed). Over each piece the faces are oriented
     alike across every edge two of them share (a breadth-first walk), the piece's outside chosen by its volume, and
     every face against it turned over (two indices swapped; normals as they were: fix_normals after). Writes only
-    when anything was turned. Returns the faces turned."""
+    when anything was turned. Returns the faces turned; faces (a list): each primitive's turned face indices appended,
+    in the file's order (their colour is Tripo's patchwork: model_improve.recolor_faces paints them over)."""
     from collections import defaultdict, deque
     js, bin_ = _read(src)
     new_views, turned = {}, 0
@@ -225,6 +226,8 @@ def fix_winding(src: Path, out: Path | None = None) -> int:
                     outward = 0 if (state[comp] == 0).sum() >= len(comp) / 2 else 1
                 flip[comp[state[comp] != outward]] = True
             n = int(flip.sum())
+            if faces is not None:
+                faces.append(np.nonzero(flip)[0])
             if not n:
                 continue
             tri2 = tri.copy()

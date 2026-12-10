@@ -639,10 +639,19 @@ def holes(cat: str, stem: str) -> dict:
         if (h or fl.get("faces")) and tmp.exists():
             tmp.replace(f)
         tmp.unlink(missing_ok=True)
-        # the faces turned inside out (the floor seen through a whole surface) put back, their normals with them
-        w = glb_fix.fix_winding(f)
+        # the faces turned inside out (the floor seen through a whole surface) put back, their normals with them, and
+        # their patchwork colour painted over from the faces round them (one textured piece: the faces' numbers match)
+        turned = []
+        w = glb_fix.fix_winding(f, faces=turned)
         if w:
             glb_fix.fix_normals(f, mode="off", angle=90)
+            if len(turned) == 1:
+                try:
+                    if MI.recolor_faces(f, tmp, turned[0]) and tmp.exists():
+                        tmp.replace(f)
+                except Exception:  # noqa: BLE001 - the faces stay turned back with their own colour
+                    pass
+                tmp.unlink(missing_ok=True)
         if f == glb:
             n, tris, fl0, wound = h, k, fl, w
     if (n or fl0.get("faces") or wound) and not _released(cat) and (d / f"{stem}_icon.png").exists():
