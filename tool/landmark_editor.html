@@ -4909,7 +4909,7 @@ function eigen3(c) {   // symmetric 3x3 (row-major array) -> [[value, vector] x3
   const a = [v3.x, v3.y, v3.z]; let lam3 = 0; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) lam3 += a[i] * c[i * 3 + j] * a[j];
   out.push([lam3, v3]); return out;
 }
-function wearShapeUpright(parts, boot) {   // the piece's own vertical as its axis (glTF +Y), for a cuirass, a helmet, a boot
+function wearShapeUpright(parts, boot, head = false) {   // the piece's own vertical as its axis (glTF +Y), for a cuirass, a helmet, a boot
   const box = new THREE.Box3(); for (const p of parts) { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); }
   const mid = box.getCenter(new V3()), rs = [];
   let toe = null, soleLen = 0;
@@ -4944,7 +4944,71 @@ function wearShapeUpright(parts, boot) {   // the piece's own vertical as its ax
   }
   for (const p of parts) { const a = p.geo.attributes.position, st = Math.max(1, Math.floor(a.count / 4000)); for (let i = 0; i < a.count; i += st) rs.push(Math.hypot(a.getX(i) - mid.x, a.getZ(i) - mid.z)); }
   rs.sort((x, y) => x - y);
-  return { mid, axis: new V3(0, 1, 0), L: box.max.y - box.min.y, rin: rs[Math.floor(rs.length * .15)], upright: true, toe, boot: !!boot, soleLen };
+  return { mid, axis: new V3(0, 1, 0), L: box.max.y - box.min.y, rin: rs[Math.floor(rs.length * .15)], upright: true, toe, boot: !!boot, soleLen,
+           head: !!head, face: head ? helmetFace(parts, box) : null };
+}
+// a helmet's face, in its own space (glTF, a horizontal unit vector), or null: a kit sheet's helmets come turned 3/4
+// (the image was drawn so) and went on sideways, the visor over an ear (the user, 2026-12-10). Its left-right mirror
+// plane: the vertical plane through its middle that the reflected surface fits best; the face is on that plane's line,
+// on the side the inside is seen through - eye slits, breaths, an open face (rays from the inside at eye height) -,
+// else on the side towards the viewer of the picture it was made from
+function helmetFace(parts, box) {
+  const P = [];
+  for (const p of parts) { const a = p.geo.attributes.position, st = Math.max(1, Math.floor(a.count / 2500)); for (let i = 0; i < a.count; i += st) P.push(new V3().fromBufferAttribute(a, i)); }
+  if (P.length < 50) return null;
+  const c = box.getCenter(new V3()), size = box.getSize(new V3()), cell = Math.max(size.x, size.y, size.z) / 30, grid = new Map();
+  const key = (x, y, z) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+  for (const p of P) { const k = key(p.x, p.y, p.z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(p); }
+  const near = (q) => {   // the distance to the nearest sample, looked for in the cells around (capped at 1.5 cells)
+    let best = 1.5 * cell; const ix = Math.floor(q.x / cell), iy = Math.floor(q.y / cell), iz = Math.floor(q.z / cell);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      const g = grid.get(`${ix + dx},${iy + dy},${iz + dz}`); if (g) for (const p of g) best = Math.min(best, p.distanceTo(q));
+    }
+    return best;
+  };
+  const S = P.filter((_, i) => i % 2 === 0), mirr = (n, d) => {   // the mean misfit of the surface reflected in the plane n·x = d
+    let s = 0; const q = new V3();
+    for (const p of S) { const t = 2 * (p.dot(n) - d); q.copy(p).addScaledVector(n, -t); s += near(q); }
+    return s / S.length;
+  };
+  let bn = null, bs = Infinity;
+  for (let deg = 0; deg < 180; deg += 3) {   // the plane through the middle, then shifted a little to fit (an uneven decor)
+    const n = new V3(Math.cos(deg * Math.PI / 180), 0, Math.sin(deg * Math.PI / 180));
+    for (const k of [-.06, -.03, 0, .03, .06]) {
+      const d = c.dot(n) + k * Math.max(size.x, size.z), s = mirr(n, d);
+      if (s < bs) { bs = s; bn = n; }
+    }
+  }
+  if (!bn) return null;
+  const f = new V3(-bn.z, 0, bn.x);   // along the mirror plane, level
+  // which end of that line is the face: rays from inside the helmet (its middle, at eye height and a little under)
+  // out within 35° of the line; the face lets more of them out
+  const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const meshes = parts.map((p) => {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', p.geo.attributes.position.clone());
+    if (p.geo.index) g.setIndex(p.geo.index.clone()); g.computeBoundsTree(); return new THREE.Mesh(g, mat);
+  });
+  const rc = new THREE.Raycaster(); rc.firstHitOnly = true;
+  const side = new V3(bn.x, 0, bn.z), out = (sg) => {
+    let n = 0;
+    for (const h of [.35, .45, .55, .65]) for (const sx of [-.15, 0, .15]) {
+      const o = new V3(c.x, box.min.y + h * size.y, c.z).addScaledVector(side, sx * Math.max(size.x, size.z));
+      for (const yaw of [-35, -20, -10, 0, 10, 20, 35]) for (const pitch of [-15, 0, 15]) {
+        const dir = f.clone().multiplyScalar(sg).applyAxisAngle(new V3(0, 1, 0), yaw * Math.PI / 180);
+        dir.addScaledVector(new V3(0, 1, 0), Math.tan(pitch * Math.PI / 180)).normalize();
+        rc.set(o, dir); if (!rc.intersectObjects(meshes, false).length) n++;
+      }
+    }
+    return n;
+  };
+  const a = out(1), b = out(-1);
+  for (const m of meshes) m.geometry.disposeBoundsTree();
+  console.log('helmet face', f.toArray().map((x) => x.toFixed(2)).join(','), 'rays out', a, b, 'mirror', (bs / cell).toFixed(2));
+  // a generated helmet is mostly a closed shell (the slits only painted): no ray out either way. Then the end turned to
+  // the viewer (+Z): image-to-3D makes the thing as the picture shows it, its face towards the one who looks at it
+  if (Math.abs(a - b) >= 3) return a > b ? f : f.negate();
+  if (Math.abs(f.z) < .15) return null;   // (seen from the side exactly: no sign - as it came)
+  return f.z > 0 ? f : f.negate();
 }
 // a pauldron: a dome over the shoulder. It keeps the orientation it was made in (an extraction from a dressed body,
 // a generated piece «as worn», seen from the front: up is up). The sphere of its upper part (least squares; below it
@@ -5308,9 +5372,13 @@ function wearFitCopy(c) {   // fits one copy; its correction goes into wear.fit[
   const ts = pts0.map((p) => limbCyl(L, p.x, p.y, p.z)[0]), [q1, q2] = limbOval(L, Math.min(...ts), Math.max(...ts)), u = L.u;
   const P = new Array(8).fill(0);   // shift along q1 q2 u (in limb radii), turn about q1 q2 u, log scale across, oval
   const LIM = [.5, .5, .25 * L.len / L.r, .25, .25, .35, .35, .2];
+  // a helmet is one rigid shell: moved, turned and sized alike every way - scaled across alone and squeezed to the
+  // head's oval it came out flattened and skewed, and «Сбросить» fitted it so again (the user, 2026-12-10)
+  const rigid = $('wPart').value === 'head';
+  if (rigid) LIM[7] = 0;
   const K = () => {
     const B = new THREE.Matrix4().makeBasis(q1, q2, u), s = Math.exp(P[6]);
-    const S = B.clone().multiply(new THREE.Matrix4().makeScale(s * Math.exp(P[7]), s * Math.exp(-P[7]), 1)).multiply(B.clone().transpose());
+    const S = B.clone().multiply(new THREE.Matrix4().makeScale(s * Math.exp(P[7]), s * Math.exp(-P[7]), rigid ? s : 1)).multiply(B.clone().transpose());
     const rv = q1.clone().multiplyScalar(P[3]).addScaledVector(q2, P[4]).addScaledVector(u, P[5]), ang = rv.length();
     const R = ang > 1e-12 ? new THREE.Matrix4().makeRotationAxis(rv.clone().normalize(), ang) : new THREE.Matrix4();
     const t = C.clone().addScaledVector(q1, P[0] * L.r).addScaledVector(q2, P[1] * L.r).addScaledVector(u, P[2] * L.r);
@@ -5329,7 +5397,7 @@ function wearFitCopy(c) {   // fits one copy; its correction goes into wear.fit[
       const p = nodeAt(nd, Mk), sd = skinSigned(L, p); if (!sd) continue;
       const res = sd.d - G, w = res < 0 ? 10 : 1 / (1 + (res / sig) ** 2), n = sd.n, dp = p.clone().sub(C), x = dp.clone().cross(n);
       const perp = dp.clone().addScaledVector(u, -dp.dot(u)), ov = q1.clone().multiplyScalar(dp.dot(q1)).addScaledVector(q2, -dp.dot(q2));
-      const J = [n.dot(q1) * L.r, n.dot(q2) * L.r, n.dot(u) * L.r, x.dot(q1), x.dot(q2), x.dot(u), n.dot(perp), n.dot(ov)];
+      const J = [n.dot(q1) * L.r, n.dot(q2) * L.r, n.dot(u) * L.r, x.dot(q1), x.dot(q2), x.dot(u), n.dot(rigid ? dp : perp), n.dot(ov)];
       for (let a = 0; a < 8; a++) { g[a] += w * J[a] * res; for (let b = 0; b < 8; b++) H[a][b] += w * J[a] * J[b]; }
     }
     const h = Math.max(1e-12, H.reduce((s, row, i) => s + row[i], 0) / 8);
@@ -5947,13 +6015,17 @@ function wearAuto() {
   const up = isUpright(part), cap = isCap(part);
   $('wRigidName').textContent = !cap ? '{{js:ed.rigidity}}' : part === 'knee' ? '{{js:ed.follows_the_shin}}' : part === 'elbow' ? '{{js:ed.follows_the_forearm}}' : '{{js:ed.follows_the_arm}}';
   $('wRigidName').parentNode.title = cap ? '{{js:ed.follows_the_arm_hint}}' : '{{js:ed.1_the_piece_moves_with_the_bone_and}}';
-  if (!!(wear.pca && wear.pca.upright) !== up || !!(wear.pca && wear.pca.boot) !== (part === 'boot') || !!(wear.pca && wear.pca.cap) !== cap || (cap && wear.pca.capPart !== part)) {   // another axis (and its wall grid)
-    wear.pca = cap ? wearShapeCap(wear.parts, wear.name, part) : up ? wearShapeUpright(wear.parts, part === 'boot') : wearShape(wear.parts, wear.openAxis);
+  if (!!(wear.pca && wear.pca.upright) !== up || !!(wear.pca && wear.pca.boot) !== (part === 'boot') || !!(wear.pca && wear.pca.cap) !== cap || (cap && wear.pca.capPart !== part)
+      || !!(wear.pca && wear.pca.head) !== (part === 'head')) {   // another axis (and its wall grid); a helmet: its face too
+    wear.pca = cap ? wearShapeCap(wear.parts, wear.name, part) : up ? wearShapeUpright(wear.parts, part === 'boot', part === 'head') : wearShape(wear.parts, wear.openAxis);
     wear.wall = wallGrid(wear.parts, wear.pca); wearDeform();
   }
   const P = wear.pca;
   if (!L) { $('wStatus').textContent = '{{js:ed.the_character_has_no_joints_for_this}}'; return false; }
   $('wLen').value = 1; $('wThick').value = 1; $('wWall').value = 1; $('wTwist').value = 0; $('wRigid').value = WEAR_RIGID[part];
+  // a helmet keeps its shape on the head: «Прилегание» would draw its loose cells (a visor, a skull's jaw off the face)
+  // in onto the skin when it is put on
+  $('wConform').value = part === 'head' ? 0 : .5;
   wearDeform();
   wear.off = new V3(); wear.fit = {}; wearHelper.scale.set(1, 1, 1);
   // the gizmo's own frame: at the middle of the bone, its Y along the bone (turning about Y = about its own axis)
@@ -6002,7 +6074,7 @@ function wearAuto() {
   // bent at the ankle onto the shin now that it is placed - bootBend)
   if (part !== 'boot') wearFitAll(); else wearDeform();
   // a piece much longer than this segment (a boot, a whole arm) cannot sit on one bone: it would be blown up
-  wear.tooLong = !glove && P.L * wear.s > 1.6 * L.len;
+  wear.tooLong = !glove && part !== 'head' && P.L * wear.s > 1.6 * L.len;   // (a helmet: the head's bone is shorter than the head)
   return true;
 }
 // how much wider the piece should be for its inner wall to sit on the skin + gap where it typically is: the inner
@@ -6071,8 +6143,10 @@ function wearPlacement(L) {   // armour space -> world, from the sliders (withou
   // sole's edge off the floor); its shaft is bent onto the shin at the ankle afterwards (bootBend)
   const U = P.boot ? bootUp(L) : L.u;
   let q = new Q().setFromUnitVectors(a, U);
-  if (P.toe && L.toe) {   // a boot: its toe turned about the shin onto the foot's direction
-    const t = P.toe.clone().applyQuaternion(q), f = L.toe;
+  // a boot: its toe turned about the shin onto the foot's direction; a helmet: its face onto the character's (+Z)
+  const dirs = P.toe && L.toe ? [P.toe, L.toe] : P.face ? [P.face, FW] : null;
+  if (dirs) {
+    const t = dirs[0].clone().applyQuaternion(q), f = dirs[1];
     t.addScaledVector(U, -t.dot(U)); const fp = f.clone().addScaledVector(U, -f.dot(U));
     if (t.lengthSq() > 1e-12 && fp.lengthSq() > 1e-12) {
       t.normalize(); fp.normalize();
