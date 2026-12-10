@@ -5,14 +5,16 @@ laid out side by side in one mesh) into separate GLB items.
                                          [apart=part_00]
 
 Loose pieces are found after welding UV-seam vertices. A piece joins a bigger one, whatever its size, when it belongs to
-it: its box lies mostly (80 %) inside the other's (a mug's ale, a shelf's brackets), or it stands on or under it - its
-footprint mostly inside the other's, no gap between them (a pot's lid); a sliver (few vertices, nearly flat: a strip of
-board that came apart) or a piece under min_verts joins the nearest. Everything else is an item of its own, down to
+it: its box lies mostly (80 %) inside the other's (a mug's ale, a shelf's brackets), or it stands on it - its footprint
+mostly inside the other's, no gap between them, on top and flat or narrow (a pot's lid, a cork; not a belt hanging
+under a cuirass, not a coif standing on a hauberk: lid()); a sliver (few vertices, nearly flat: a strip of board that
+came apart) or a piece under min_verts joins the nearest. Everything else is an item of its own, down to
 min_verts (a spoon of 119 vertices beside a bowl stays a spoon; min_verts=600 or 150 by hand was needed before, and
 each time something else went wrong). join= merges items by hand after that (the page's «Join with...»), named as the
-same run names them. apart= undoes the joins above inside these items (the page's «Take apart»: a coif standing on a
-hauberk's collar was joined like a lid): each piece of at least max(min_verts, 100) vertices is an item of its own,
-numbered after the others so the rest keep their numbers; kit.json's «apart» says how many each item could give. Each item is written as out_dir/part_NN.glb with its origin at the bottom centre, plus a labelled
+same run names them. apart= undoes the joins above inside these items (the page's «Take apart»: what the rules still
+join wrongly): each piece of at least max(min_verts, 100) vertices is an item of its own,
+numbered after the others so the rest keep their numbers; kit.json's «apart» says how many each item could give.
+Each item is written as out_dir/part_NN.glb with its origin at the bottom centre, plus a labelled
 overview render out_dir/overview.png and out_dir/kit.json. Prints lines starting with KIT_.
 """
 import json
@@ -98,6 +100,18 @@ def gap(a, b):
 
 
 vol = {n: ext(n, 0) * ext(n, 1) * ext(n, 2) for n in box}
+
+
+def lid(a, b):
+    """a stands on b as its own part does - a lid, a cork, a candle: on top of it (not hanging under: a belt under
+    the cuirass, the cuisses under the belt were joined into one «cuirass»), and flat or narrow beside it (a coif,
+    a helmet standing on the collar is an item of its own)"""
+    alo, ahi = box[a]
+    if (alo.z + ahi.z) / 2 < box[b][1].z - tol:
+        return False
+    flat = ext(a, 2) <= 0.75 * max(ext(a, 0), ext(a, 1))
+    narrow = ext(a, 0) * ext(a, 1) <= 0.25 * ext(b, 0) * ext(b, 1)
+    return flat or narrow
 names = sorted(box, key=lambda n: vol[n])   # small first: each looks for a bigger home
 host = {}
 for k, n in enumerate(names):
@@ -108,7 +122,7 @@ for k, n in enumerate(names):
     sliver = nv[n] < min_verts or (nv[n] < SLIVER_VERTS and dims[0] < tol * 1.5)
     held = [(overlap(n, m, (0, 1, 2)), -vol[m], m) for m in bigger]
     held = [h for h in held if h[0] >= INSIDE]
-    sits = [(overlap(n, m, (0, 1)), -vol[m], m) for m in bigger if gap(n, m) <= tol]
+    sits = [(overlap(n, m, (0, 1)), -vol[m], m) for m in bigger if gap(n, m) <= tol and lid(n, m)]
     sits = [h for h in sits if h[0] >= INSIDE]
     if held or sits:
         host[n] = max(held or sits)[2]   # (the most of it inside; the tightest of equals)
