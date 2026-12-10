@@ -615,6 +615,10 @@ TEXTS = {
     # «Текстурировать готовую модель» (tool/retexture.py): trellis2.c / TRELLIS.2 copy, the person keeps one
     "web.rt_title": ("Текстурировать готовую модель (trellis2.c)",
                     "Texture the finished model (trellis2.c)"),
+    "web.rt_front": ("Цвет берётся с картинки «Спереди» (та же, что в шаге «Картинки»); заменить — кнопка с картинкой справа.",
+                     "The colour comes from the «Front» picture (the same as in the Pictures step); the picture button on the right replaces it."),
+    "web.rt_front_none": ("Сначала дайте картинку спереди — кнопка с картинкой справа: с неё берётся новый цвет.",
+                          "First give a front picture - the picture button on the right: the new colour comes from it."),
     "web.rt_button": ("Сделать варианты цвета",
                      "Make colour variants"),
     "web.rt_button_info": ("Новый цвет по передней картинке на ЭТУ форму, не меняя её: грани, развёртка, скелет, веса и клипы остаются свои. Делаются варианты рядом — A: перенос с раскрашенной копии TRELLIS.2 + подгонка палитры; B: trellis2.c красит саму форму, карты запекаются в развёртку модели + палитра. Модель не меняется, пока вы не оставите вариант. 2–4 мин, ~4 ГБ видеопамяти. trellis2.c и веса TRELLIS.2 — MIT, кодировщик картинки — лицензия Meta DINOv3; фон вырезается свой (не RMBG-2.0).",

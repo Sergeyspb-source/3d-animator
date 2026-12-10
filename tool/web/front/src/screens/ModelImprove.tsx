@@ -284,7 +284,11 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
                 {st.detail && <div className="field-note">{t('web.d3_have', st.detail.when, (st.detail.faces || 0).toLocaleString())}</div>}</div>);
   const retexEl = () => st && (
               <div ref={retexRef}><Text size="sm">{t('web.rt_title')}</Text>
-                <Button size="xs" variant="light" mt={4} onClick={runRetex} disabled={!st.rt?.ok}>{t('web.rt_button')}</Button>
+                {/* the picture the colour comes from - the same «front» as in Pictures; a ready character has none of
+                    its own, and the button failed with «Нужна передняя картинка» and no place to give one */}
+                <div className="field-note">{t(st.pictures.front ? 'web.rt_front' : 'web.rt_front_none')}</div>
+                {viewRow('front')}
+                <Button size="xs" variant="light" mt={4} onClick={runRetex} disabled={!st.rt?.ok || !st.pictures.front}>{t('web.rt_button')}</Button>
                 <div className="field-note">{st.rt?.ok ? t('web.rt_button_info') : st.rt?.why}</div>
                 {st.retexture && <div style={{ display: 'flex', gap: 6, marginTop: 6, overflowX: 'auto' }}>
                   {['before', 'A', 'B'].filter((k) => st.retexture!.renders[k]).map((k) => (
