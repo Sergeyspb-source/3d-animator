@@ -630,7 +630,7 @@ def holes(cat: str, stem: str) -> dict:
     if not _released(cat) and not (idir / "before_holes.glb").exists():
         idir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(glb, idir / "before_holes.glb")
-    n = tris = 0
+    n = tris = wound = 0
     fl0 = {}
     for f in [glb] + [p for p in (idir / "before.glb", idir / "before_uncut.glb") if p.exists()]:
         tmp = f.with_name(f.stem + ".mending.tmp")
@@ -639,14 +639,18 @@ def holes(cat: str, stem: str) -> dict:
         if (h or fl.get("faces")) and tmp.exists():
             tmp.replace(f)
         tmp.unlink(missing_ok=True)
+        # the faces turned inside out (the floor seen through a whole surface) put back, their normals with them
+        w = glb_fix.fix_winding(f)
+        if w:
+            glb_fix.fix_normals(f, mode="off", angle=90)
         if f == glb:
-            n, tris, fl0 = h, k, fl
-    if (n or fl0.get("faces")) and not _released(cat) and (d / f"{stem}_icon.png").exists():
+            n, tris, fl0, wound = h, k, fl, w
+    if (n or fl0.get("faces") or wound) and not _released(cat) and (d / f"{stem}_icon.png").exists():
         try:
             T.render_previews(glb, idir, d / f"{stem}_icon.png", cfg)
         except Exception:  # noqa: BLE001 - the icon is not the point
             pass
-    return {"ok": True, "holes": n, "tris": tris, "flakes": fl0.get("pieces", 0), **status(cat, stem)}
+    return {"ok": True, "holes": n, "tris": tris, "flakes": fl0.get("pieces", 0), "turned": wound, **status(cat, stem)}
 
 
 def undo(cat: str, stem: str) -> dict:

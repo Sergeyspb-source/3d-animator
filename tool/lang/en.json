@@ -4968,7 +4968,7 @@
  "web.d3_draft_only": "Shape detail is for a draft before rigging: a rigged model's shape is not changed",
  "web.d3_undo": "Bring the shape back",
  "web.imp_holes": "Holes in the model",
- "web.imp_holes_note": "Small holes you see the inside through (Tripo leaves them in the hair and on seams) are closed by their own edge in the texture's colour round them. Loose scraps lying right on the surface (dark and light slivers in the hair) are taken out; small separate details away from it stay. The skeleton is built again after.",
+ "web.imp_holes_note": "Small holes you see the inside through (Tripo leaves them in the hair and on seams) are closed by their own edge in the texture's colour round them. Loose scraps lying right on the surface (dark and light slivers in the hair) are taken out; small separate details away from it stay; faces turned inside out (the floor seen through them) are turned back. The skeleton is built again after.",
  "web.imp_holes_btn": "Close the holes",
  "web.imp_holes_done": "Holes closed: {0} ({1} triangles). Where a patch is lighter, paint it with the brush.",
  "web.imp_holes_none": "No small holes found.",
@@ -5027,5 +5027,6 @@
  "web.rt_pic": "Colour sample",
  "web.rt_pic_from_front": "from Pictures: front",
  "web.rt_pic_upload": "A picture of your own for the colour variants (not projected onto the model)",
- "web.imp_flakes_done": "Loose scraps on the surface taken out: {0} (dark and light slivers in the hair). Where the skin shows through the hair, paint it with the model brush."
+ "web.imp_flakes_done": "Loose scraps on the surface taken out: {0} (dark and light slivers in the hair). Where the skin shows through the hair, paint it with the model brush.",
+ "web.imp_turned_done": "Faces turned back: {0} - they were inside out and the floor showed through them."
 }

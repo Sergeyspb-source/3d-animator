@@ -166,6 +166,78 @@ def _ear_clip(P2):
     return tris
 
 
+def fix_winding(src: Path, out: Path | None = None) -> int:
+    """The faces turned inside out put back. Tripo's crumpled spots in hair have patches wound the other way: seen
+    from outside a game does not draw them, and the floor shows through a whole surface (a goblin child: 183 such
+    faces in the hair - «просвечивает пол», after every hole was closed). Over each piece the faces are oriented
+    alike across every edge two of them share (a breadth-first walk), the piece's outside chosen by its volume, and
+    every face against it turned over (two indices swapped; normals as they were: fix_normals after). Writes only
+    when anything was turned. Returns the faces turned."""
+    from collections import defaultdict, deque
+    js, bin_ = _read(src)
+    new_views, turned = {}, 0
+    for mesh in js.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            at = prim.get("attributes", {})
+            if prim.get("mode", 4) != 4 or "POSITION" not in at or "indices" not in prim:
+                continue
+            acc = js["accessors"][prim["indices"]]
+            pos = _view(js, bin_, at["POSITION"])[0].astype(np.float64)
+            tri = _view(js, bin_, prim["indices"])[0].reshape(-1, 3).astype(np.int64)
+            size = float(np.ptp(pos, axis=0).max()) or 1.0
+            _, grp = np.unique(np.round(pos / (size * 1e-5)).astype(np.int64), axis=0, return_inverse=True)
+            G = grp.reshape(-1)[tri]
+            ef = defaultdict(list)
+            for fi, (a, b, c) in enumerate(G):
+                for u, v in ((a, b), (b, c), (c, a)):
+                    ef[(min(u, v), max(u, v))].append((fi, u < v))
+            state = np.full(len(tri), -1)
+            P = pos[tri]
+            vol6 = np.einsum("ij,ij->i", P[:, 0], np.cross(P[:, 1], P[:, 2]))
+            flip = np.zeros(len(tri), bool)
+            for s in range(len(tri)):
+                if state[s] >= 0:
+                    continue
+                state[s] = 0; q = deque([s]); comp = [s]
+                while q:
+                    f = q.popleft()
+                    a, b, c = G[f]
+                    for u, v in ((a, b), (b, c), (c, a)):
+                        l = ef[(min(u, v), max(u, v))]
+                        if len(l) != 2:   # (an edge of the boundary, or one of three or more faces: no guide)
+                            continue
+                        (f1, d1), (f2, d2) = l
+                        g, dg, df = (f2, d2, d1) if f1 == f else (f1, d1, d2)
+                        if state[g] < 0:
+                            state[g] = state[f] if dg != df else 1 - state[f]
+                            q.append(g); comp.append(g)
+                comp = np.array(comp)
+                if len(comp) < 4:
+                    continue
+                # its outside: a closed piece by its volume (the state whose volume is positive); an open one (a cap,
+                # a scrap: no volume to go by) as most of its faces are
+                gc = G[comp]
+                closed = all(len(ef[(min(u, v), max(u, v))]) >= 2 for a, b, c in gc for u, v in ((a, b), (b, c), (c, a)))
+                if closed:
+                    sgn = np.where(state[comp] == 1, -1.0, 1.0)
+                    outward = 0 if float((vol6[comp] * sgn).sum()) >= 0 else 1
+                else:
+                    outward = 0 if (state[comp] == 0).sum() >= len(comp) / 2 else 1
+                flip[comp[state[comp] != outward]] = True
+            n = int(flip.sum())
+            if not n:
+                continue
+            tri2 = tri.copy()
+            tri2[flip] = tri2[flip][:, [0, 2, 1]]
+            dt = np.dtype(_CT[acc["componentType"]])
+            new_views[acc["bufferView"]] = tri2.astype(dt).tobytes()
+            acc.pop("byteOffset", None)
+            turned += n
+    if turned:
+        _write(out or src, js, _relayout(js, bin_, new_views))
+    return turned
+
+
 def _boundary_loops(badj, xyz):
     """the boundary's edges (badj: point -> its boundary neighbours) as simple loops. A hole whose edge touches itself
     at a point (a figure eight: the point has four boundary edges) is two loops; a slit whose two ends did not meet

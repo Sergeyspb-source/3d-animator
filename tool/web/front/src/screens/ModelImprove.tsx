@@ -443,12 +443,14 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
     if (!m) return;
     setHolesBusy(true);
     try {
-      const r = await post<Status & { ok: boolean; holes: number; tris: number; flakes?: number }>('/api/models/improve/holes', { category: m.category, stem: m.stem });
+      const r = await post<Status & { ok: boolean; holes: number; tris: number; flakes?: number; turned?: number }>('/api/models/improve/holes', { category: m.category, stem: m.stem });
       setSt(r); loadList();
-      // (the loose scraps lying on the hair taken out too: dark and light slivers, the inside seen through them)
-      notifications.show({ color: r.holes || r.flakes ? 'patina' : 'gray', autoClose: 12000,
+      // (the loose scraps lying on the hair taken out too: dark and light slivers, the inside seen through them; the
+      // faces turned inside out put back: the floor seen through a whole surface)
+      const any = r.holes || r.flakes || r.turned;
+      notifications.show({ color: any ? 'patina' : 'gray', autoClose: 12000,
         message: [r.holes ? t('web.imp_holes_done', r.holes, r.tris) : '', r.flakes ? t('web.imp_flakes_done', r.flakes) : '',
-          !r.holes && !r.flakes ? t('web.imp_holes_none') : ''].filter(Boolean).join(' ') });
+          r.turned ? t('web.imp_turned_done', r.turned) : '', !any ? t('web.imp_holes_none') : ''].filter(Boolean).join(' ') });
     } catch (e) {
       notifications.show({ color: 'red', message: String((e as Error).message || e) });
     } finally { setHolesBusy(false); }
