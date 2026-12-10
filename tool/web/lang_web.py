@@ -126,6 +126,8 @@ TEXTS = {
     "web.kit_name": ("Имя", "Name"),
     "web.kit_join": ("Склеить с…", "Join with…"),
     "web.kit_apart": ("Разделить на {}", "Take apart into {}"),
+    "web.code_stale_title": ("Сервер запущен до обновления", "The server was started before an update"),
+    "web.code_stale": ("Изменились файлы: {}. Новое заработает после перезапуска сервера: закройте окно 3d-animator и консоль 3d-animator.bat, если она открыта, и запустите снова.", "Files changed: {}. The new code works once the server starts again: close the 3d-animator window and the 3d-animator.bat console if one is open, then start it again."),
     "web.kit_apart_tip": ("Предмет собран из нескольких кусков (шлем стоит на воротнике кольчуги — склеились как крышка с кастрюлей). Каждый крупный кусок станет своей частью с новым номером.", "The item is several pieces (a coif standing on the hauberk's collar was joined like a lid). Each big piece becomes a part of its own with a new number."),
     "web.kit_info": ("{} вершин · {} × {} × {} м · {} КБ", "{} vertices · {} × {} × {} m · {} KB"),
     "web.kit_out_title": ("Сохранить", "Save"),

@@ -172,6 +172,36 @@ threading.Thread(target=_gpu_loop, name="gpu-monitor", daemon=True).start()
 
 
 # ------------------------------------------------------------------ state, texts, events
+# The server's own Python changed after it started (an update, a fix): the page says so. A window opened again while an
+# old server still holds the port only attaches to it (3d-animator.bat / launch_ui.ps1 reuse a running server), so a
+# fix seemed not to work (the user, 2026-12-10: «я уже 2 раз перезапускаю и все равно не делит шапку от туловища»).
+# Each module of the tool is noted with its file's time when first seen (at start, or when imported later on).
+_CODE_SEEN: dict[str, float] = {}
+
+
+def _code_files():
+    for m in list(sys.modules.values()):
+        f = getattr(m, "__file__", None)
+        if f and f.endswith(".py"):
+            p = Path(f).resolve()
+            if TOOL in p.parents:
+                yield p
+
+
+@app.get("/api/code")
+def code_state():
+    stale = []
+    for p in _code_files():
+        try:
+            t = p.stat().st_mtime
+        except OSError:
+            continue
+        seen = _CODE_SEEN.setdefault(str(p), t)
+        if t > seen + 1:
+            stale.append(p.name)
+    return {"stale": sorted(set(stale))}
+
+
 @app.get("/api/state")
 def state():
     cfg = T.load_config()
@@ -1524,6 +1554,7 @@ def main():
     ap.add_argument("--port", type=int, default=int(os.environ.get("SF3D_WEB_PORT", 7890)))
     ap.add_argument("--host", default="127.0.0.1")
     a = ap.parse_args()
+    code_state()   # (the code's times as this server starts)
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
 
 

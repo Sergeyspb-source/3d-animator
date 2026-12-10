@@ -5,7 +5,8 @@ import { AppShell } from '@mantine/core';
 import { useHotkeys, useLocalStorage, useMediaQuery } from '@mantine/hooks';
 import { Spotlight, type SpotlightActionData } from '@mantine/spotlight';
 import { IconSearch } from '@tabler/icons-react';
-import { live, useStore, type AppState } from './api';
+import { notifications } from '@mantine/notifications';
+import { get, live, useStore, type AppState } from './api';
 import { useT } from './i18n';
 import { SECTIONS, TOOLS, hashOf, parseHash, stepOf, type Route } from './nav';
 import TopBar from './components/TopBar';
@@ -54,6 +55,19 @@ export default function App({ initial }: { initial: AppState }) {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
+  // the server's Python changed after it started: a fix is not in it until it is started again (server.py /api/code)
+  useEffect(() => {
+    let told = false;
+    const check = () => !told && get<{ stale: string[] }>('/api/code').then((r) => {
+      if (!r.stale.length) return;
+      told = true;
+      notifications.show({ id: 'stale-code', color: 'rust', autoClose: false, title: t('web.code_stale_title'), message: t('web.code_stale', r.stale.slice(0, 4).join(', ')) });
+    }).catch(() => {});
+    check();
+    const id = window.setInterval(check, 60000);
+    window.addEventListener('focus', check);
+    return () => { window.clearInterval(id); window.removeEventListener('focus', check); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const go = (r: Route) => { location.hash = hashOf(r); };
   useUndoToFrames();   // Ctrl+Z / Ctrl+Shift+Z pressed on the app's own panels: to the editor frame on screen
 
