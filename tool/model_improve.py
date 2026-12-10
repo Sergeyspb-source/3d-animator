@@ -787,7 +787,9 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
         info["views"][v] = {"iou": None if iou is None else round(iou, 3), "cam": [round(float(x), 3) for x in cam],
                             "flip": flip, "pins": len(vp or []), "seconds": round(time.time() - t, 1)}
     if not per_view:
-        raise RuntimeError("no pictures")
+        if only is None:
+            raise RuntimeError("no pictures")
+        return _brush_only(glb, out, M, Tx, R, W0, H0, pos0, nrm0, only, info, T, t0)
     t = time.time()
     if level and len(per_view) > 1:   # (the pictures' light evened out where they meet)
         info["level"] = seam_level(M, Tx, per_view)
@@ -859,6 +861,47 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
     T["total"] = round(time.time() - t0, 1)
     info["seconds"] = T
     info["coverage"] = round(float((a_ > 0.5).mean()), 3)
+    return info
+
+
+def _brush_only(glb, out, M, Tx, R, W0, H0, pos0, nrm0, only, info, T, t0):
+    """the strokes painted on the model with no picture to project (a ready character has none): its own texture
+    with the stamp, «blend» and «tone from here» laid on it, the texels nothing painted kept as they were. «Применить»
+    skipped the strokes when there was no picture (the user, 2026-12-10: «покрасил волосы сзади нажал применить но
+    ничего не поменялось»)."""
+    t = time.time()
+    uvpix = np.stack([(Tx["idx"] % R + 0.5) * W0 / R, (Tx["idx"] // R + 0.5) * H0 / R], 1)
+    own = lab(sample(M["tex"].astype(np.float32), uvpix).clip(0, 255))
+    final = own.copy()
+    if len(only) > 5 and only[5]:
+        final = clone_apply(final, pos0, nrm0, only[5])
+        info["clone"] = int(sum(len(c[0]) for c in only[5]))
+    if len(only) > 4 and (only[4] > 0).any():
+        final = blend_membrane(M, Tx, final, only[4])
+        info["blend"] = int((only[4] > 0).sum())
+    if (only[3] > 0).any():
+        final = tone_apply(M, Tx, final, only[2], only[3])
+        info["tone"] = int((only[3] > 0).sum())
+    changed = np.abs(final - own).max(1) > 1e-4
+    # a generator's unwrap has a few faces stretched across the whole atlas (a seam's sliver: a few mm on the model,
+    # a third of the texture wide); their texels lie over other islands and the tone of the back of the head was
+    # spread in wedges over the dress and the face. Those faces keep the texture under them as it is.
+    F, V, UV = M["F"], M["V"], M["UV"]
+    p2 = np.stack([UV[:, 0] * R, UV[:, 1] * R], 1)[F]
+    a_uv = 0.5 * np.abs(np.cross(p2[:, 1] - p2[:, 0], p2[:, 2] - p2[:, 0]))
+    a_3d = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+    ok = a_3d > 0
+    dens = np.median(a_uv[ok] / a_3d[ok]) if ok.any() else 0.0
+    stretched = (a_uv > 20 * dens * np.maximum(a_3d, 1e-12)) | (a_uv > 2e-3 * R * R)
+    changed &= ~stretched[Tx["fid"]]
+    info["stretched_faces"] = int(stretched.sum())
+    base = Image.fromarray(M["tex"][..., :3].astype(np.uint8))
+    img = np.asarray(base if (W0, H0) == (R, R) else base.resize((R, R), Image.LANCZOS)).reshape(R * R, 3).copy()
+    img[Tx["idx"][changed]] = rgb(final[changed])
+    save_images(glb, out, {M["base_img"]: Image.fromarray(img.reshape(R, R, 3))})
+    T["blend"] = round(time.time() - t, 1)
+    T["total"] = round(time.time() - t0, 1)
+    info.update(seconds=T, coverage=0.0, brush_only=True, painted=int(changed.sum()))
     return info
 
 
@@ -1708,6 +1751,13 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
         secs["project"] = round(time.time() - t, 1)
         steps.append("project")
         cur = d / "step_a.glb"
+    elif st.get("brush3d"):   # (no picture: the strokes painted on the model alone - _brush_only)
+        say("brush")
+        t = time.time()
+        a_info = project(base, d / "step_a.glb", {}, brush3d=st["brush3d"], log=say)
+        secs["brush"] = round(time.time() - t, 1)
+        steps.append("brush")
+        cur = d / "step_a.glb"
     k_un = float(opts.get("unshade", 0.0) or 0.0)
     un_info = None
     if k_un > 0:   # (the light baked into the texture taken out: the game's light gives its own)
@@ -1774,6 +1824,8 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
                "when": time.strftime("%Y-%m-%d %H:%M")}
     if opts.get("project", True) and pics:
         summary["fit"] = {v: (st.get("cams") or {}).get(v, {}).get("iou") for v in a_info["views"]}
+    elif "brush" in steps:
+        summary["painted"] = a_info.get("painted", 0)
     info["improved"] = summary
     info_p.write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
     st = load_state(d)   # (afresh: pins or strokes saved while the step ran are not written over)

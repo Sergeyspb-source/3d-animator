@@ -1175,6 +1175,7 @@ TEXTS = {
     "web.imp_body_none": ("Тело не разрезалось: нужны ориентиры кистей, локтей и коленей (режим «Ориентиры» на картинке спереди)",
                           "Could not cut the body: it needs the hand, elbow and knee landmarks (the «Landmarks» mode on the front picture)"),
     "web.imp_log_project": ("Перенос картинок на текстуру", "Projecting the pictures"),
+    "web.imp_log_brush": ("Кисть по модели: мазки на текстуру (картинок нет)", "The brush on the model: the strokes onto the texture (no pictures)"),
     "web.imp_log_relief": ("Рельеф: исходный меш", "Relief: the dense mesh"),
     "web.imp_log_blender": ("Blender: рельеф и симметрия", "Blender: relief and symmetry"),
     "web.imp_log_fit": ("Подгонка вида: {0}", "Fitting the view: {0}"),

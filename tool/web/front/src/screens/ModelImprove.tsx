@@ -287,7 +287,7 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
                 {/* the picture the colour comes from - the same «front» as in Pictures; a ready character has none of
                     its own, and the button failed with «Нужна передняя картинка» and no place to give one */}
                 <div className="field-note">{t(st.pictures.front ? 'web.rt_front' : 'web.rt_front_none')}</div>
-                {viewRow('front')}
+                {viewRow('front', false)}
                 <Button size="xs" variant="light" mt={4} onClick={runRetex} disabled={!st.rt?.ok || !st.pictures.front}>{t('web.rt_button')}</Button>
                 <div className="field-note">{st.rt?.ok ? t('web.rt_button_info') : st.rt?.why}</div>
                 {st.retexture && <div style={{ display: 'flex', gap: 6, marginTop: 6, overflowX: 'auto' }}>
@@ -295,7 +295,9 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
                     <div key={k} style={{ flex: '0 0 auto', textAlign: 'center' }}>
                       <div className="field-note">{t(k === 'before' ? 'web.rt_before' : k === 'A' ? 'web.rt_var_a' : 'web.rt_var_b')}</div>
                       <div style={{ display: 'flex', gap: 2 }}>{['front', 'left', 'back'].map((v) => st.retexture!.renders[k][v] &&
-                        <ZoomImage key={v} src={fileUrl(st.retexture!.renders[k][v], st.retexture!.when)} style={{ width: 64 }} />)}</div>
+                        // (src the file's path, url the address: the address passed as src was made an address again - broken pictures)
+                        <ZoomImage key={v} src={st.retexture!.renders[k][v]} url={fileUrl(st.retexture!.renders[k][v], st.retexture!.when)}
+                          group={['front', 'left', 'back'].map((x) => st.retexture!.renders[k][x]).filter(Boolean)} style={{ width: 64 }} />)}</div>
                       {k !== 'before' && <Button size="compact-xs" mt={4} variant={st.retexture!.kept?.choice === k ? 'filled' : 'default'}
                         onClick={() => keepRetex(k)}>{t('web.rt_keep')}</Button>}
                     </div>))}
@@ -440,7 +442,9 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
     setSt(await post<Status>('/api/models/improve/codex_colour', { category: m.category, stem: m.stem, view: v, color }));
     notifications.show({ color: 'patina', message: t('web.imp_cu_col_done') });
   };
-  const viewRow = (v: string) => {
+  // pins: the «Булавки» button (the projection's fit by hand); not in «Текстура по картинке» - trellis2.c paints by the
+  // picture's look, nothing is fitted point to point there
+  const viewRow = (v: string, pins = true) => {
     if (!st || !opts) return null;
     const p = st.pictures[v], c = st.codex[v];
     const mirrored = !p && opts.mirror && ((v === 'right' && st.pictures.left) || (v === 'left' && st.pictures.right));
@@ -459,7 +463,7 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
                 { value: 'concept', label: t('web.imp_cu_col_concept_s') }, { value: 'model', label: t('web.imp_cu_col_model_s') }]} /></Tooltip>)}
         </div>
         <Group gap={4} wrap="nowrap">
-          {p && <Tooltip label={t('web.imp_fit_by_hand')}><Button size="compact-xs" variant="default" onClick={() => openPins(v)} leftSection={<IconPin size={14} />}>{t('web.imp_pins')}</Button></Tooltip>}
+          {p && pins && <Tooltip label={t('web.imp_fit_by_hand')}><Button size="compact-xs" variant="default" onClick={() => openPins(v)} leftSection={<IconPin size={14} />}>{t('web.imp_pins')}</Button></Tooltip>}
           {!p && c && <>
             <Tooltip label={t('web.imp_accept')}><Button size="compact-xs" color="patina" variant="light" onClick={() => accept(v, true)}><IconCheck size={14} /></Button></Tooltip>
             <Tooltip label={t('web.imp_reject')}><Button size="compact-xs" variant="default" onClick={() => accept(v, false)}><IconX size={14} /></Button></Tooltip></>}

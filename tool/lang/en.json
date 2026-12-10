@@ -5019,5 +5019,6 @@
  "web.code_stale_title": "The server was started before an update",
  "web.code_stale": "Files changed: {}. The new code works once the server starts again: close the 3d-animator window and the 3d-animator.bat console if one is open, then start it again.",
  "web.rt_front": "The colour comes from the «Front» picture (the same as in the Pictures step); the picture button on the right replaces it.",
- "web.rt_front_none": "First give a front picture - the picture button on the right: the new colour comes from it."
+ "web.rt_front_none": "First give a front picture - the picture button on the right: the new colour comes from it.",
+ "web.imp_log_brush": "The brush on the model: the strokes onto the texture (no pictures)"
 }
