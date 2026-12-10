@@ -1421,7 +1421,7 @@ async def kit_split(req: Request):
     import kit_split as KS
     p = await req.json()
     src = _allowed(p.get("src") or "")
-    t = tasks.submit(Task("kit", _t("web.kit_task") + " · " + src.stem, KS.split_task(str(src), int(p.get("min_verts") or 40), p.get("joins") or []),
+    t = tasks.submit(Task("kit", _t("web.kit_task") + " · " + src.stem, KS.split_task(str(src), int(p.get("min_verts") or 40), p.get("joins") or [], p.get("apart") or []),
                           meta={"job": "kit", "src": src.as_posix()}))
     return {"ok": True, "task": t.summary()}
 

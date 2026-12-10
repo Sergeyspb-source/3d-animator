@@ -201,14 +201,14 @@ def state(src: str) -> dict:
         i = int(it["name"].rsplit("_", 1)[-1]) if it["name"].rsplit("_", 1)[-1].isdigit() else -1   # (by its number:
         if glb.is_file():                                                                            # a join leaves a gap)
             parts.append({"part": it["name"], "glb": glb.as_posix(), "verts": it.get("verts"), "size": it.get("size"),
-                          "kb": round(glb.stat().st_size / 1024),
+                          "kb": round(glb.stat().st_size / 1024), "apart": it.get("apart", 0),
                           "name": names[i] if 0 <= i < len(names) else f"{own}_{it['name'].rsplit('_', 1)[-1]}"})
     ov = w / "overview.png"
     return {**base, "parts": parts, "overview": ov.as_posix() if ov.is_file() else None, "work": w.as_posix(),
-            "min_verts": d.get("min_verts"), "joins": d.get("joins") or []}
+            "min_verts": d.get("min_verts"), "joins": d.get("joins") or [], "apart": d.get("apart") or []}
 
 
-def split_task(src: str, min_verts: int = 40, joins=()):
+def split_task(src: str, min_verts: int = 40, joins=(), apart=()):
     s = Path(src)
 
     def run(task):
@@ -222,7 +222,10 @@ def split_task(src: str, min_verts: int = 40, joins=()):
         j = ",".join(f"{a}:{b}" for a, b in joins or [] if a and b)
         if j:
             args.append(f"join={j}")
-        task.set_lines([f"Blender: {s.name} (min_verts={int(min_verts)}{', join ' + j if j else ''})"])
+        ap = ",".join(x for x in apart or [] if x)
+        if ap:   # (the page's «Take apart»: an item's pieces the rules joined, each its own again)
+            args.append(f"apart={ap}")
+        task.set_lines([f"Blender: {s.name} (min_verts={int(min_verts)}{', join ' + j if j else ''}{', apart ' + ap if ap else ''})"])
         cmd = [sys.executable, str(ROOT / "blender_queue.py"), "--", "-b", "--factory-startup", "-P",
                str(ROOT / "blender_split_kit.py"), "--", *args]
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
@@ -232,7 +235,7 @@ def split_task(src: str, min_verts: int = 40, joins=()):
             raise RuntimeError(((r.stdout or "") + (r.stderr or ""))[-800:] or f"blender exit {r.returncode}")
         kit = w / "kit.json"
         d = json.loads(kit.read_text(encoding="utf-8"))
-        d.update(min_verts=int(min_verts), joins=[list(x) for x in joins or []])
+        d.update(min_verts=int(min_verts), joins=[list(x) for x in joins or []], apart=[x for x in apart or [] if x])
         kit.write_text(json.dumps(d, indent=2), encoding="utf-8")
         _move_parts(w, out_dir(s))   # (the parts beside the kit, where they are saved)
         task.set_lines(lines)

@@ -4779,7 +4779,7 @@
  "web.kit_min": "Pieces smaller than this (vertices) join the nearest part",
  "web.kit_joins": "Joined: {}",
  "web.kit_none_src": "Choose a kit on the right - or a GLB of your own",
- "web.kit_parts_here": "The numbers on the overview are the cards' numbers. A name, «Keep», «Join with…» (an object that came apart in two) - then «Save the parts» on the right.",
+ "web.kit_parts_here": "The numbers on the overview are the cards' numbers. A name, «Keep», «Join with…» (an object that came apart in two), «Take apart» (two objects stuck together) - then «Save the parts» on the right.",
  "web.kit_overview": "The whole kit: the parts' numbers",
  "web.kit_keep": "Keep",
  "web.kit_name": "Name",
@@ -5013,5 +5013,7 @@
  "web.mp_info": "{0} faces · {1} m · file {2}",
  "web.mp_native": "From the computer…",
  "web.mp_cancel": "Cancel",
- "web.mp_open": "Open"
+ "web.mp_open": "Open",
+ "web.kit_apart": "Take apart into {}",
+ "web.kit_apart_tip": "The item is several pieces (a coif standing on the hauberk's collar was joined like a lid). Each big piece becomes a part of its own with a new number."
 }

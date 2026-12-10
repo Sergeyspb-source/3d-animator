@@ -5,7 +5,7 @@
 // panel: the kit (the models folder's GLBs and the export's props, or any GLB - picked in Windows' own dialog, so its
 // folder is known), the split, and saving the parts kept beside the source (<folder>/parts/<name>.glb) or in another
 // folder chosen for the kit, each with its own small texture, and into export as items if asked.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Autocomplete, Button, Checkbox, Group, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Text } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
@@ -19,10 +19,10 @@ import { ZoomImage } from '../components/Zoom';
 import { CAT_KEY } from './ModelCheck';
 import { pickModel } from '../components/ModelPicker';
 
-type Part = { part: string; glb: string; verts: number; size: number[]; kb: number; name: string };
+type Part = { part: string; glb: string; verts: number; size: number[]; kb: number; name: string; apart?: number };
 // (saved: the parts taken out of this kit before, in its parts folder - a kit taken apart already is marked, so it is not
 // split again by mistake)
-type KitState = { src: string; out: string; out_default?: string; uploaded?: boolean; names: string[]; parts: Part[]; overview: string | null; work?: string; min_verts?: number; joins: string[][]; saved?: string[] };
+type KitState = { src: string; out: string; out_default?: string; uploaded?: boolean; names: string[]; parts: Part[]; overview: string | null; work?: string; min_verts?: number; joins: string[][]; apart?: string[]; saved?: string[] };
 type Src = { path: string; label: string; group: 'models' | 'export'; saved?: number };
 type Edit = { name: string; keep: boolean };
 
@@ -48,11 +48,13 @@ export default function KitSplit() {
   const busy = useStore(live, (s) => Object.values(s.tasks).some((x) => x.kind === 'kit' && x.meta?.src === st?.src && (x.status === 'running' || x.status === 'queued')));
 
   const loadList = () => get<{ models_dir: string | null; list: Src[] }>('/api/kit/sources').then(setList).catch(() => setList(null));
-  const load = (s: string | null) => {
+  // (a join or «Take apart» keeps the other parts' numbers: the names typed and «Keep» stay; a split anew starts over)
+  const keepEdits = useRef(false);
+  const load = (s: string | null, keep = false) => {
     if (!s) { setSt(null); return; }
     get<KitState>(`/api/kit/state?src=${encodeURIComponent(s)}`).then((x) => {
       setSt(x);
-      setEdits(Object.fromEntries(x.parts.map((p) => [p.part, { name: p.name, keep: true }])));
+      setEdits((old) => Object.fromEntries(x.parts.map((p) => [p.part, (keep && old[p.part]) || { name: p.name, keep: true }])));
       if (x.min_verts) setMinVerts(x.min_verts);
     }).catch(() => setSt(null));
   };
@@ -61,11 +63,15 @@ export default function KitSplit() {
   useEffect(() => onTaskFinished((tk) => {
     if (tk.kind !== 'kit') return;
     if (tk.status === 'error') notifications.show({ color: 'rust', title: tk.title, message: tk.error || '', autoClose: false });
-    if (tk.status === 'done' && tk.meta?.src === st?.src) load(src);
+    if (tk.status === 'done' && tk.meta?.src === st?.src) load(src, keepEdits.current);
   }), [st?.src, src]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const split = (joins: string[][]) => src && post('/api/kit/split', { src, min_verts: Number(minVerts) || 40, joins })
-    .catch((e) => notifications.show({ color: 'rust', message: String(e) }));
+  // (apart: the items whose pieces the rules joined are taken apart again - «Разделить на N» on a card)
+  const split = (joins: string[][], apart: string[] = [], keep = true) => {
+    keepEdits.current = keep;
+    return src && post('/api/kit/split', { src, min_verts: Number(minVerts) || 40, joins, apart })
+      .catch((e) => notifications.show({ color: 'rust', message: String(e) }));
+  };
   // «Выбрать GLB…»: our picker (folders, the models as pictures, the chosen one in 3D) - the kit's real path, its parts
   // go beside it; its «С компьютера…» is Windows' own dialog for a file outside the app's folders
   const pickNative = async () => {
@@ -152,7 +158,9 @@ export default function KitSplit() {
                         <Text size="xs" c="dimmed">{t('web.kit_info', p.verts, m2(p.size[0]), m2(p.size[1]), m2(p.size[2]), p.kb)}</Text>
                         <Select size="xs" placeholder={t('web.kit_join')} value={null} disabled={busy} clearable={false} comboboxProps={{ withinPortal: true }}
                           data={parts.filter((x) => x.part !== p.part).map((x) => ({ value: x.part, label: `${x.part.slice(-2)} · ${edits[x.part]?.name || x.name}` }))}
-                          onChange={(v) => v && split([...(st.joins || []), [p.part, v]])} />
+                          onChange={(v) => v && split([...(st.joins || []), [p.part, v]], st.apart || [])} />
+                        {(p.apart || 0) > 0 && <Button size="compact-xs" variant="light" leftSection={<IconCut size={12} />} disabled={busy} title={t('web.kit_apart_tip')}
+                          onClick={() => split(st.joins || [], [...(st.apart || []), p.part])}>{t('web.kit_apart', (p.apart || 0) + 1)}</Button>}
                       </Stack>
                     </Group>
                   </div>);
@@ -181,7 +189,7 @@ export default function KitSplit() {
             <Text size="sm" fw={600} c="patina.4">✓ {t('web.kit_done', done.length)}</Text>
             <Text size="xs" c="dimmed">{st.out.replaceAll('/', '\\')}: {done.join(', ')}</Text>
           </div>)}
-        <Button leftSection={<IconCut size={16} />} disabled={!src || busy} loading={busy} onClick={() => split([])}>{parts.length ? t('web.kit_again') : t('web.kit_go')}</Button>
+        <Button leftSection={<IconCut size={16} />} disabled={!src || busy} loading={busy} onClick={() => split([], [], false)}>{parts.length ? t('web.kit_again') : t('web.kit_go')}</Button>
         <details className="files">
           <summary>{t('web.kit_adv')}</summary>
           <NumberInput mt={6} size="xs" label={t('web.kit_min')} value={minVerts} min={1} max={5000} step={10} onChange={setMinVerts} />

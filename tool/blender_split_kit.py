@@ -2,6 +2,7 @@
 laid out side by side in one mesh) into separate GLB items.
 
     blender -b -P blender_split_kit.py -- kit.glb out_dir [min_verts=40] [join=part_03:part_01,part_06:part_02]
+                                         [apart=part_00]
 
 Loose pieces are found after welding UV-seam vertices. A piece joins a bigger one, whatever its size, when it belongs to
 it: its box lies mostly (80 %) inside the other's (a mug's ale, a shelf's brackets), or it stands on or under it - its
@@ -9,7 +10,9 @@ footprint mostly inside the other's, no gap between them (a pot's lid); a sliver
 board that came apart) or a piece under min_verts joins the nearest. Everything else is an item of its own, down to
 min_verts (a spoon of 119 vertices beside a bowl stays a spoon; min_verts=600 or 150 by hand was needed before, and
 each time something else went wrong). join= merges items by hand after that (the page's «Join with...»), named as the
-same run names them. Each item is written as out_dir/part_NN.glb with its origin at the bottom centre, plus a labelled
+same run names them. apart= undoes the joins above inside these items (the page's «Take apart»: a coif standing on a
+hauberk's collar was joined like a lid): each piece of at least max(min_verts, 100) vertices is an item of its own,
+numbered after the others so the rest keep their numbers; kit.json's «apart» says how many each item could give. Each item is written as out_dir/part_NN.glb with its origin at the bottom centre, plus a labelled
 overview render out_dir/overview.png and out_dir/kit.json. Prints lines starting with KIT_.
 """
 import json
@@ -26,6 +29,7 @@ src, out = argv[0], Path(argv[1])
 opt = dict(a.split("=", 1) for a in argv[2:] if "=" in a)
 min_verts = int(opt.get("min_verts", 40))
 joins = [tuple(x.split(":", 1)) for x in opt.get("join", "").split(",") if ":" in x]
+apart = {x for x in opt.get("apart", "").split(",") if x}
 INSIDE, SLIVER_VERTS = 0.8, 100
 out.mkdir(parents=True, exist_ok=True)
 
@@ -122,7 +126,42 @@ obj = {o.name: o for o in pieces}
 groups = {}
 for n in names:
     groups.setdefault(root(n), []).append(n)
-for r, ms in groups.items():
+SEP = max(min_verts, SLIVER_VERTS)
+
+
+def can_part(r, ms):
+    """the pieces of an item that could stand apart (apart=part_00): its root and every other big one - a coif that
+    sits on the hauberk's collar was joined like a pot's lid"""
+    return [r] + [m for m in ms if m != r and nv[m] >= SEP]
+
+
+def ubox(ms):
+    return (Vector([min(box[m][0][i] for m in ms) for i in range(3)]), Vector([max(box[m][1][i] for m in ms) for i in range(3)]))
+
+
+def place(ms):   # top row first, left to right
+    lo, hi = ubox(ms)
+    return (round(-hi.z, 1), lo.x)
+
+
+order = sorted(groups, key=lambda r: place(groups[r]))
+final, extra = [], []   # [(name, members, how many more it could be taken apart into)]
+for i, r in enumerate(order):
+    ms, name = groups[r], f"part_{i:02d}"
+    rs = can_part(r, ms)
+    if name in apart and len(rs) > 1:   # (its own pieces apart; the small ones with the nearest; numbered after the rest)
+        sub = {x: [x] for x in rs}
+        for m in ms:
+            if m not in sub:
+                sub[min(rs, key=lambda x: gap(m, x))].append(m)
+        final.append((name, sub[r], 0))
+        extra += sorted((sub[x] for x in rs[1:]), key=place)
+    else:
+        final.append((name, ms, len(rs) - 1))
+final += [(f"part_{len(order) + k:02d}", ms, 0) for k, ms in enumerate(extra)]
+big, more = [], {}
+for name, ms, n_more in final:
+    r = max(ms, key=lambda m: vol[m])
     rest = [m for m in ms if m != r]
     if rest:
         bpy.ops.object.select_all(action="DESELECT")
@@ -131,13 +170,12 @@ for r, ms in groups.items():
         obj[r].select_set(True)
         bpy.context.view_layer.objects.active = obj[r]
         bpy.ops.object.join()
-big = [obj[r] for r in groups]
-big.sort(key=lambda o: (round(-bbox(o)[1].z, 1), bbox(o)[0].x))  # top row first, left to right
+    o = obj[r]
+    o.name = name
+    o.data.name = name
+    big.append(o)
+    more[name] = n_more
 items = []
-for i, o in enumerate(big):
-    lo, hi = bbox(o)
-    o.name = f"part_{i:02d}"
-    o.data.name = o.name
 # items joined by hand (join=part_03:part_01): the first goes into the second, the names stay as this run gives them
 by = {o.name: o for o in big}
 for a_, b_ in joins:
@@ -148,9 +186,10 @@ for a_, b_ in joins:
         bpy.context.view_layer.objects.active = by[b_]
         bpy.ops.object.join()
         big.remove(by.pop(a_))
+        more[b_] = more.get(b_, 0) + more.get(a_, 0)
 for o in big:
     lo, hi = bbox(o)
-    items.append(dict(name=o.name, verts=len(o.data.vertices), faces=len(o.data.polygons),
+    items.append(dict(name=o.name, verts=len(o.data.vertices), faces=len(o.data.polygons), apart=more.get(o.name, 0),
                       size=[round(x, 3) for x in (hi - lo)], centre=[round(x, 3) for x in (lo + hi) / 2]))
 
 # ---- overview render with numbers
