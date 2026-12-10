@@ -297,5 +297,7 @@ body { overflow: hidden; font-variant-numeric: tabular-nums; background: var(--r
 .mpick-tile.on { border-color: var(--mantine-primary-color-filled); background: var(--mantine-color-default-hover); }
 .mpick-tile.dir { color: var(--mantine-color-yellow-5); justify-content: center; min-height: 140px; }
 .mpick-tile > p { max-width: 100%; }
+/* the whole file name, wrapped: «knight armor 3d model.glb» and «… (1).glb» were both «knight armor 3d m…» */
+.mpick-name { text-align: center; overflow-wrap: anywhere; line-height: 1.25; }
 .mpick-view { min-height: 0; display: flex; flex-direction: column; }
 .mpick-3d { flex: 1; min-height: 0; position: relative; border-radius: 6px; overflow: hidden; }

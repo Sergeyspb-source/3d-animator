@@ -99,14 +99,14 @@ export function ModelPickerHost() {
               {ls?.dirs.map((d) => (
                 <UnstyledButton key={d.path} className="mpick-tile dir" onDoubleClick={() => go(d.path)} onClick={() => go(d.path)} title={d.path}>
                   <IconFolder size={44} />
-                  <Text size="xs" truncate>{d.name}</Text>
+                  <Text size="xs" lineClamp={3} className="mpick-name">{d.name}</Text>
                 </UnstyledButton>
               ))}
               {ls?.files.map((f) => (
                 <UnstyledButton key={f.path} className={`mpick-tile${sel?.path === f.path ? ' on' : ''}`} title={f.name}
                   onClick={() => { setSel(f); setMeas(null); }} onDoubleClick={() => open(f)}>
                   <ModelThumb path={f.path} size={104} />
-                  <Text size="xs" truncate>{f.name}</Text>
+                  <Text size="xs" lineClamp={3} className="mpick-name">{f.name}</Text>
                 </UnstyledButton>
               ))}
             </div>
@@ -119,7 +119,7 @@ export function ModelPickerHost() {
           </div>
           {sel && (
             <Stack gap={2} mt={6}>
-              <Text size="sm" fw={600} truncate>{sel.name}</Text>
+              <Text size="sm" fw={600} className="mpick-name" ta="left">{sel.name}</Text>
               <Text size="xs" c="dimmed">{t('web.mp_info', meas ? meas.faces.toLocaleString() : '…',
                 meas ? meas.size.map((x) => x.toFixed(2)).join(' × ') : '…', mb(sel.size))}</Text>
             </Stack>
