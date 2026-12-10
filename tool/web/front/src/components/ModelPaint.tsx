@@ -59,7 +59,7 @@ interface Mesh { obj: THREE.Mesh; pos: Float32Array; uv: Float32Array | null; lo
   sid: Int32Array; t0: Float32Array; s0: Float32Array; kmax: Float32Array;
   // (the stamp: its layer over the texture; the triangles round each welded vertex and the vertices' normals, to find a
   // point's place on the surface)
-  ov: Layer | null; tri: ArrayLike<number>; vtStart: Int32Array; vtList: Int32Array; nrm: Float32Array;
+  ov: Layer | null; tri: ArrayLike<number>; vtStart: Int32Array; vtList: Int32Array; nrm: Float32Array; stretched: Uint8Array;
   lowW?: Float32Array; broad?: Float32Array; toneMidA: THREE.BufferAttribute }
 // the texture as the strokes make it (the stamp's skin laid in, mip levels for «blend» and «tone»), the texture's own
 // pixels to copy from, and per pixel the stroke that last laid it with what was there before that stroke and its
@@ -279,6 +279,24 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
         for (let i = 0; i < nw; i++) vtStart[i + 1] += vtStart[i];
         const vtList = new Int32Array(tri.length), fillAt = vtStart.slice(0, nw);
         for (let j = 0; j < tri.length; j++) vtList[fillAt[weld[tri[j]]]++] = Math.floor(j / 3);
+        // the triangles the unwrap stretches across the atlas (a seam's sliver: a few mm at the crown, a third of the
+        // texture wide over the arm's island): the stamp laid at the crown painted the arm (the user, 2026-12-10). Left
+        // out of the stamp's raster - as model_improve._stretched leaves them out of what «Применить» paints.
+        const stretched = new Uint8Array(tri.length / 3);
+        if (uv) {
+          const ntr = tri.length / 3, ratio = new Float64Array(ntr), auv = new Float64Array(ntr);
+          for (let t_ = 0; t_ < ntr; t_++) {
+            const i0 = tri[3 * t_], i1 = tri[3 * t_ + 1], i2 = tri[3 * t_ + 2];
+            const ux = uv[2 * i1] - uv[2 * i0], uy = uv[2 * i1 + 1] - uv[2 * i0 + 1], wx = uv[2 * i2] - uv[2 * i0], wy = uv[2 * i2 + 1] - uv[2 * i0 + 1];
+            auv[t_] = 0.5 * Math.abs(ux * wy - uy * wx);
+            const e1: V3 = [pos[3 * i1] - pos[3 * i0], pos[3 * i1 + 1] - pos[3 * i0 + 1], pos[3 * i1 + 2] - pos[3 * i0 + 2]];
+            const e2: V3 = [pos[3 * i2] - pos[3 * i0], pos[3 * i2 + 1] - pos[3 * i0 + 1], pos[3 * i2 + 2] - pos[3 * i0 + 2]];
+            const a3 = 0.5 * Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]);
+            ratio[t_] = a3 > 0 ? auv[t_] / a3 : NaN;
+          }
+          const ok = Array.from(ratio).filter((x) => Number.isFinite(x)).sort((a, b) => a - b), med = ok.length ? ok[ok.length >> 1] : 0;
+          for (let t_ = 0; t_ < ntr; t_++) if (auv[t_] > 2e-3 || !(ratio[t_] <= 20 * med)) stretched[t_] = 1;
+        }
         const nrm = new Float32Array(3 * n);
         if (geo.attributes.normal) {
           const nm = new THREE.Matrix3().getNormalMatrix(o.matrixWorld);
@@ -287,7 +305,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
           }
         }
         meshes.push({ obj: o, pos, uv, low, col, toneA, toneSA, blendA, blendSA, weld, nbr, lit: mat, flat,
-          ov, tri, vtStart, vtList, nrm, toneMidA,
+          ov, tri, vtStart, vtList, nrm, toneMidA, stretched,
           onlyC: new Int8Array(n).fill(-1), onlyS: new Float32Array(n),
           tone: new Float32Array(3 * n).fill(NaN), toneS: new Float32Array(n),
           sid: new Int32Array(n).fill(-1), t0: new Float32Array(3 * n), s0: new Float32Array(n), kmax: new Float32Array(n) });
@@ -425,6 +443,7 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
           cd11 = dot(ce1, ce1); cd12 = dot(ce1, ce2); cd22 = dot(ce2, ce2); cden = cd11 * cd22 - cd12 * cd12 || 1e-30;
         };
         set.forEach((tt) => {
+          if (m.stretched[tt]) return;   // (its pixels are another island's)
           const i0 = T[3 * tt], i1 = T[3 * tt + 1], i2 = T[3 * tt + 2];
           const x0 = uv[2 * i0] * W - 0.5, y0 = uv[2 * i0 + 1] * H - 0.5, x1 = uv[2 * i1] * W - 0.5, y1 = uv[2 * i1 + 1] * H - 0.5,
             x2 = uv[2 * i2] * W - 0.5, y2 = uv[2 * i2 + 1] * H - 0.5;

@@ -846,6 +846,12 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
     if only is not None and (only[3] > 0).any():   # («tone from here»: that colour, the skin's own pattern kept on it)
         final = tone_apply(M, Tx, final, only[2], only[3])
         info["tone"] = int((only[3] > 0).sum())
+    # the unwrap's stretched faces (a seam's sliver at the crown over the arm's island): their texels keep the texture's
+    # own colour - painted by their place on the model, the stamp at the crown painted the arm (the user, 2026-12-10)
+    st_ = _stretched(M, R)[Tx["fid"]]
+    if st_.any():
+        final[st_] = own[st_]
+        info["stretched_texels"] = int(st_.sum())
     img = np.zeros((R * R, 3), np.uint8)
     img[Tx["idx"]] = rgb(final)
     mask = np.zeros(R * R, bool); mask[Tx["idx"]] = True
