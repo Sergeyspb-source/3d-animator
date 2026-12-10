@@ -4968,7 +4968,7 @@
  "web.d3_draft_only": "Shape detail is for a draft before rigging: a rigged model's shape is not changed",
  "web.d3_undo": "Bring the shape back",
  "web.imp_holes": "Holes in the model",
- "web.imp_holes_note": "Small holes you see the inside through (Tripo leaves them in the hair and on seams) are closed by their own edge in the texture's colour round them. The edges of loose flakes are left. The skeleton is built again after.",
+ "web.imp_holes_note": "Small holes you see the inside through (Tripo leaves them in the hair and on seams) are closed by their own edge in the texture's colour round them. Loose scraps lying right on the surface (dark and light slivers in the hair) are taken out; small separate details away from it stay. The skeleton is built again after.",
  "web.imp_holes_btn": "Close the holes",
  "web.imp_holes_done": "Holes closed: {0} ({1} triangles). Where a patch is lighter, paint it with the brush.",
  "web.imp_holes_none": "No small holes found.",
@@ -5026,5 +5026,6 @@
  "web.imp_matte_note": "Under light the model looks cheaper than its texture: the generator lays a made-up relief over the colour (the normal map: a lumpy face), glossy islands (wet, plastic spots) and a 0.8 darkening of the colour. The slider weakens the relief (at 100 % to a fifth), evens the roughness to matte (metal stays metal) and gives the colour back. Seen with the light on in the viewer.",
  "web.rt_pic": "Colour sample",
  "web.rt_pic_from_front": "from Pictures: front",
- "web.rt_pic_upload": "A picture of your own for the colour variants (not projected onto the model)"
+ "web.rt_pic_upload": "A picture of your own for the colour variants (not projected onto the model)",
+ "web.imp_flakes_done": "Loose scraps on the surface taken out: {0} (dark and light slivers in the hair). Where the skin shows through the hair, paint it with the model brush."
 }

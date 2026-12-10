@@ -631,19 +631,22 @@ def holes(cat: str, stem: str) -> dict:
         idir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(glb, idir / "before_holes.glb")
     n = tris = 0
+    fl0 = {}
     for f in [glb] + [p for p in (idir / "before.glb", idir / "before_uncut.glb") if p.exists()]:
         tmp = f.with_name(f.stem + ".mending.tmp")
-        h, k = glb_fix.fill_holes(f, tmp, max_edges=80, max_extent=0.05)   # (a tear in Tripo's hair: up to 64 edges)
-        if h and tmp.exists():
+        fl = {}   # (the loose scraps lying on the hair taken out too: glb_fix.fill_holes «flakes»)
+        h, k = glb_fix.fill_holes(f, tmp, max_edges=80, max_extent=0.05, flakes=fl)   # (a tear in Tripo's hair: up to 64 edges)
+        if (h or fl.get("faces")) and tmp.exists():
             tmp.replace(f)
+        tmp.unlink(missing_ok=True)
         if f == glb:
-            n, tris = h, k
-    if n and not _released(cat) and (d / f"{stem}_icon.png").exists():
+            n, tris, fl0 = h, k, fl
+    if (n or fl0.get("faces")) and not _released(cat) and (d / f"{stem}_icon.png").exists():
         try:
             T.render_previews(glb, idir, d / f"{stem}_icon.png", cfg)
         except Exception:  # noqa: BLE001 - the icon is not the point
             pass
-    return {"ok": True, "holes": n, "tris": tris, **status(cat, stem)}
+    return {"ok": True, "holes": n, "tris": tris, "flakes": fl0.get("pieces", 0), **status(cat, stem)}
 
 
 def undo(cat: str, stem: str) -> dict:

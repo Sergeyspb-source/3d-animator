@@ -166,15 +166,75 @@ def _ear_clip(P2):
     return tris
 
 
-def fill_holes(src: Path, out: Path | None = None, max_edges: int = 40, max_extent: float = 0.03) -> tuple[int, int]:
+def _boundary_loops(badj, xyz):
+    """the boundary's edges (badj: point -> its boundary neighbours) as simple loops. A hole whose edge touches itself
+    at a point (a figure eight: the point has four boundary edges) is two loops; a slit whose two ends did not meet
+    (they are a little apart, not welded) is closed between them when they are within three of its edge lengths.
+    Anything else that does not make a loop (a branching edge) is left."""
+    from collections import defaultdict
+    adj = defaultdict(list)
+    for u, l in badj.items():
+        for v in l:
+            if u < v:
+                adj[u].append(v); adj[v].append(u)
+    seen, comps = set(), []
+    for s in adj:
+        if s in seen:
+            continue
+        st, c = [s], []
+        seen.add(s)
+        while st:
+            x = st.pop(); c.append(x)
+            for y in adj[x]:
+                if y not in seen:
+                    seen.add(y); st.append(y)
+        comps.append(c)
+    out = []
+    for c in comps:
+        ends = [v for v in c if len(adj[v]) == 1]
+        if len(ends) == 2 and all(len(adj[v]) in (1, 2) for v in c):
+            el = [float(np.linalg.norm(xyz[v] - xyz[w])) for v in c for w in adj[v] if v < w]
+            if float(np.linalg.norm(xyz[ends[0]] - xyz[ends[1]])) <= 3 * float(np.median(el)):
+                adj[ends[0]].append(ends[1]); adj[ends[1]].append(ends[0])
+        if any(len(adj[v]) % 2 for v in c):
+            continue
+        # every point even: walk the unused edges; when the walk comes back to a point it passed, that stretch is a loop
+        free = {v: list(adj[v]) for v in c}
+        for s in c:
+            while free[s]:
+                path, at = [s], {s: 0}
+                x = s
+                while free[x]:
+                    y = free[x].pop(); free[y].remove(x)
+                    if y in at:
+                        i = at[y]
+                        out.append(path[i:])
+                        for v in path[i + 1:]:
+                            at.pop(v, None)
+                        path = path[:i + 1]
+                    else:
+                        at[y] = len(path); path.append(y)
+                    x = y
+    return out
+
+
+def fill_holes(src: Path, out: Path | None = None, max_edges: int = 40, max_extent: float = 0.03,
+               flakes: dict | None = None) -> tuple[int, int]:
     """Small holes in the skin closed (Tripo leaves some: you see through them, dark or light squares). Each hole -
     a loop of boundary edges (by position: a seam's split vertices are one point) at most `max_edges` long and
     `max_extent` of the model's size across - is closed by triangles over its own edge's vertices: their UVs (the
     texture's colour round the hole), skin weights and normals come with them, nothing new is added; each patch faces
     as the faces round it. Holes next to a creature's eyes (their openings, cut on purpose) are left, and so is the
     edge of a small loose piece (a flake of hair beside the head: its own edge, not a hole). Writes only when anything
-    was closed. Returns (holes closed, triangles added)."""
+    was closed. Returns (holes closed, triangles added).
+
+    flakes (a dict, filled with {pieces, faces}): the small loose scraps lying on the skin taken out too - an open
+    piece (it has an edge), smaller than the small-piece limit, every point of it within 1 % of the model's size of the
+    main surface, half of them within 0.5 %. Tripo leaves dozens on hair (a goblin child: 68 of 20-140 faces, 1-3 mm
+    over the hair, a third of them turned inside out): dark and light slivers, the inside seen through them from
+    below. The surface under them is whole; a hole under one is closed by the loops above."""
     from collections import defaultdict
+    flake_pieces, flake_faces = [0], [0]
     js, bin_ = _read(src)
     # the eyes' openings: near an eye's or a socket's mesh
     eye_pts = []
@@ -225,21 +285,18 @@ def fill_holes(src: Path, out: Path | None = None, max_edges: int = 40, max_exte
             piece = np.bincount(comp[G[:, 0]], minlength=len(par))   # faces per piece (by its root)
             small_piece = max(200, int(.02 * len(tri)))
             fn = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
-            # the boundary's directed edges as the faces walk them; the patch walks them the other way
-            nxt, rep, owner = {}, {}, {}
+            # the boundary's edges, undirected: walked by the faces' own direction a loop broke wherever a face round
+            # it was wound the other way (Tripo's crumpled spots) - three holes at the back of a goblin's head were
+            # left open, «Заделать дыры» said nothing. A point where more than two boundary edges meet ends the walk.
+            badj, rep, owner = defaultdict(list), {}, {}
             for fi, (t, (a, b, c)) in enumerate(zip(tri, G)):
                 for (u, v), (iu, iv) in (((a, b), (t[0], t[1])), ((b, c), (t[1], t[2])), ((c, a), (t[2], t[0]))):
                     if cnt[(min(u, v), max(u, v))] == 1:
-                        nxt[v] = u   # (the patch: v -> u)
-                        rep.setdefault(u, iu); rep.setdefault(v, iv); owner[v] = fi
-            seen, newtri = set(), []
-            for s in list(nxt):
-                if s in seen:
-                    continue
-                loop, x = [], s
-                while x not in seen and x in nxt and len(loop) <= max_edges + 1:
-                    seen.add(x); loop.append(x); x = nxt[x]
-                if x != s or len(loop) < 3 or len(loop) > max_edges:
+                        badj[u].append(v); badj[v].append(u)
+                        rep.setdefault(u, iu); rep.setdefault(v, iv); owner[v] = fi; owner.setdefault(u, fi)
+            newtri = []
+            for loop in _boundary_loops(badj, {g: pos[rep[g]] for g in badj}):
+                if len(loop) < 3 or len(loop) > max_edges:
                     continue
                 if piece[comp[loop[0]]] < small_piece:   # (a loose piece's edge)
                     continue
@@ -267,10 +324,30 @@ def fill_holes(src: Path, out: Path | None = None, max_edges: int = 40, max_exte
                     patch = [(a, c, b) for a, b, c in patch]
                 newtri += patch
                 holes += 1
-            if not newtri:
+            keep = np.ones(len(tri), bool)
+            if flakes is not None:   # (loose scraps lying on the skin: see the docstring)
+                from scipy.spatial import cKDTree
+                fcomp = comp[G[:, 0]]
+                mainc = int(np.bincount(fcomp).argmax())
+                mv = np.unique(G[fcomp == mainc])
+                gp = np.zeros((len(par), 3)); gp[grp] = pos
+                tree = cKDTree(gp[mv])
+                open_ = {comp[g] for g in badj}
+                for r in set(fcomp.tolist()) - {mainc}:
+                    if piece[r] >= small_piece or r not in open_:
+                        continue
+                    f_ = np.nonzero(fcomp == r)[0]
+                    dd = tree.query(gp[np.unique(G[f_])])[0]
+                    if float(np.median(dd)) <= .005 * size and float(dd.max()) <= .01 * size:
+                        keep[f_] = False
+                dropped = int((~keep).sum())
+                if dropped:
+                    flake_faces[0] += dropped
+                    flake_pieces[0] += len(set(fcomp[~keep].tolist()))
+            if not newtri and keep.all():
                 continue
             # the patch's winding: as the faces round it (each patch edge v->u against the face's u->v)
-            allt = np.concatenate([tri, np.array(newtri, dtype=np.int64)])
+            allt = np.concatenate([tri[keep], np.array(newtri, dtype=np.int64).reshape(-1, 3)])
             dt = np.dtype(_CT[acc["componentType"]])
             if allt.max() >= np.iinfo(dt).max:
                 continue
@@ -278,7 +355,9 @@ def fill_holes(src: Path, out: Path | None = None, max_edges: int = 40, max_exte
             acc["count"] = int(allt.size)
             acc.pop("byteOffset", None)
             added += len(newtri)
-    if added:
+    if flakes is not None:
+        flakes.update(pieces=flake_pieces[0], faces=flake_faces[0])
+    if added or flake_faces[0]:
         # (an index view shared with something else would be cut wrong: each primitive's own, as exporters make them)
         _write(out or src, js, _relayout(js, bin_, new_views))
     return holes, added
