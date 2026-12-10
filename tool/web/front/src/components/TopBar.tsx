@@ -1,12 +1,13 @@
-import { ActionIcon, Badge, Group, Menu, Text, Tooltip, UnstyledButton, useMantineColorScheme } from '@mantine/core';
+import { ActionIcon, Badge, Button, Group, Menu, Text, Tooltip, UnstyledButton, useMantineColorScheme } from '@mantine/core';
 import { spotlight } from '@mantine/spotlight';
-import { IconLanguage, IconMoon, IconSearch, IconSun, IconSettings } from '@tabler/icons-react';
+import { IconHeart, IconLanguage, IconMoon, IconSearch, IconSun, IconSettings } from '@tabler/icons-react';
 import { live, useStore } from '../api';
 import { useI18n } from '../i18n';
 import { type Route } from '../nav';
 
 // the card's memory as heat: cold iron while there is room, ember when it fills, yellow heat when nearly full
 const heatOf = (pct: number) => (pct > 85 ? '#f2c14e' : pct > 55 ? '#e0782e' : '#6f7c88');
+const DONATE_URL = 'https://boosty.to/neuropoligon/donate';
 
 export default function TopBar({ go, testBench }: { route: Route; go: (r: Route) => void; testBench: boolean }) {
   const { t, lang, langs, setLang } = useI18n();
@@ -24,6 +25,11 @@ export default function TopBar({ go, testBench }: { route: Route; go: (r: Route)
       <Text className="brand">3d-animator</Text>
       {testBench && <Badge color="yellow" variant="light">{t('web.test_bench')}</Badge>}
       <div style={{ flex: 1 }} />
+      {/* the author's Boosty (the «Нейрополигон» channel): opens in the browser, apart from the app's window */}
+      <Tooltip label="boosty.to/neuropoligon">
+        <Button component="a" href={DONATE_URL} target="_blank" rel="noopener noreferrer" size="compact-xs" variant="light"
+          color="orange" leftSection={<IconHeart size={14} />} aria-label="Donate">Donate</Button>
+      </Tooltip>
       <Tooltip label={t('web.gpu_tip', gpu.used ?? '—', gpu.total ?? '—', gpu.util ?? '—') + (gpu.sf3d ? '. ' + t('web.sf3d_loaded') : '')}>
         <UnstyledButton className="gpu" onClick={() => go({ section: 'gpu', step: '' })}>
           <Group gap={6} wrap="nowrap">
