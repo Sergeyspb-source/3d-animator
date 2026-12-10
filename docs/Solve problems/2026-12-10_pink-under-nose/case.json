@@ -1,0 +1,65 @@
+{
+  "id": "2026-12-10_pink-under-nose",
+  "title_ru": "Откуда у гоблина розовое пятно под носом?",
+  "title_en": "Why did the goblin get a pink patch under its nose?",
+  "hook_ru": "Программа решила, что кожа под большим носом — это внутренняя сторона губы.",
+  "status": "solved",
+  "date": "2026-12-10",
+  "sessions": [{"name": "Правки проекта", "id": "local_e34b3455-30a6-47ca-b378-81932d2b8d06"}],
+  "commits": ["1c7ac0b"],
+  "tags": ["face", "mouth", "lip_shelf", "goblin"],
+  "video": {
+    "potential": 3,
+    "why_ru": "Короткий детектив: странное пятно, ложный след (дёсны сквозь кожу), заливка цветом раскрывает загадку, простое решение.",
+    "wow_moment_ru": "Зелёная заливка точно накрывает розовое пятно.",
+    "length_seconds": 60,
+    "thumbnail": {"image": "src/01_before.png", "text_ru": "ПОЧЕМУ РОЗОВЫЙ?"}
+  },
+  "numbers": [
+    {"what_ru": "Треугольники «полки губы» под носом у гоблина", "before": 24, "after": 0, "unit_ru": "штук",
+     "better": "lower", "measured_on": "отчёт разреза рта", "run": "repeat", "note_ru": "те же файлы до и после"},
+    {"what_ru": "«Полка» верхней губы у tanya", "before": 120, "after": 115, "unit_ru": "штук",
+     "better": "lower", "measured_on": "отчёт разреза рта", "run": "repeat", "note_ru": "5 убранных — розовая точка в закрытом рте"},
+    {"what_ru": "Пересборка скелета гоблина с лицом", "before": null, "after": 220, "unit_ru": "секунд",
+     "better": "lower", "measured_on": "RTX 4060 8 ГБ, Blender 5.2", "run": "repeat", "note_ru": "тестовая копия 7891"}
+  ],
+  "media": [
+    {"file": "img/01_before_after.jpg", "clean": "src/01_before.png", "kind": "render", "role": "before",
+     "pair": "goblin-34", "caption_ru": "Розовые зубцы под кончиком носа (Godot, три четверти)"},
+    {"file": "img/01_before_after.jpg", "clean": "src/01_after.png", "kind": "render", "role": "after",
+     "pair": "goblin-34", "caption_ru": "Та же камера после исправления"},
+    {"file": "img/02_what_is_pink.jpg", "clean": "src/02_shelf_lit.png", "kind": "render", "role": "cause",
+     "pair": null, "caption_ru": "Материал «полка губы» залит зелёным — совпадает с пятном"},
+    {"file": "img/03_talking.jpg", "clean": null, "kind": "render", "role": "result",
+     "pair": null, "caption_ru": "На реплике: было и стало"},
+    {"file": "img/04_goblin_blender.jpg", "clean": null, "kind": "render", "role": "check",
+     "pair": null, "caption_ru": "Blender: «полка» пурпурным, рот закрыт и открыт"},
+    {"file": "img/05_tanya_check.jpg", "clean": null, "kind": "render", "role": "check",
+     "pair": null, "caption_ru": "tanya: точка в закрытом рте пропала, полка внутри осталась"},
+    {"file": "img/06_man_young_check.jpg", "clean": null, "kind": "render", "role": "check",
+     "pair": null, "caption_ru": "man-young: без изменений"}
+  ],
+  "models": [
+    {"role": "before", "path": "D:/conda/tmp/mouthcut_fix/before/hero_goblin_undercloth/model_cut.glb", "label_ru": "Как было (после разреза рта)",
+     "height_m": 0.95, "front_yaw_deg": 0, "quirks_ru": "без глаз: это промежуточный файл сборки"},
+    {"role": "after", "path": "D:/conda/tmp/sf3d_web_test/export/character/hero_goblin_undercloth/hero_goblin_undercloth_landmarks_rigged.glb", "label_ru": "Как стало (пересобран на копии)",
+     "height_m": 0.95, "front_yaw_deg": 0, "quirks_ru": ""}
+  ],
+  "beats": [
+    {"n": 1, "seconds": 8, "say_ru": "У гоблина под носом розовое пятно. Похоже, дёсны вылезли сквозь кожу.",
+     "sub_ru": "Розовое пятно под носом", "show": ["img/01_before_after.jpg"]},
+    {"n": 2, "seconds": 10, "say_ru": "Заливаем каждую часть своим цветом. Зелёное ложится точно на розовое: это сама кожа.",
+     "sub_ru": "Это не дёсны — это кожа", "show": ["img/02_what_is_pink.jpg"]},
+    {"n": 3, "seconds": 14, "say_ru": "Программа смотрела строго в лоб. Огромный нос закрывал кожу под собой, и она казалась складкой губ.",
+     "sub_ru": "Взгляд в лоб упирается в нос", "show": ["img/04_goblin_blender.jpg"]},
+    {"n": 4, "seconds": 12, "say_ru": "Теперь смотрим веером: прямо, сбоку, снизу. Видно хоть откуда-то — значит, это не складка.",
+     "sub_ru": "Веер лучей: до 55° вбок, до 45° вниз", "show": ["img/01_before_after.jpg"]},
+    {"n": 5, "seconds": 10, "say_ru": "Пятно исчезло. А у Тани заодно пропала розовая точка в закрытом рте.",
+     "sub_ru": "24 → 0, у tanya 120 → 115", "show": ["img/03_talking.jpg", "img/05_tanya_check.jpg"]}
+  ],
+  "reproduce_in_app": ["Персонаж → Скелет → по ориентирам → Собрать скелет (разрез рта), затем Лицо → Godot: смотреть под носом в три четверти"],
+  "regenerate": [
+    "D:\\conda\\envs\\sf3d\\python.exe <scratch>\\face_rec\\runcut.py before|after [имена]  (разрез рта на сохранённых сборках, вывод в D:\\conda\\tmp\\mouthcut_fix)",
+    "D:\\conda\\envs\\sf3d\\python.exe tool\\blender_queue.py -- -b --factory-startup -P <scratch>\\face_rec\\mouth_render.py -- D:\\conda\\tmp\\mouthcut_fix\\render_jobs.json"
+  ]
+}
