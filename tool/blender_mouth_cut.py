@@ -1001,7 +1001,21 @@ def _depth_along(vs):   # a lip's cut edge: how deep it is along x (its foremost
     return at
 slit_y = {-1: _depth_along(lower), 1: _depth_along(upper)}
 rim = {lv: {f for v in vs if v.is_valid for f in v.link_faces} for lv, vs in ((-1, lower), (1, upper))}   # on the slit
-shelf_n = {"lower": 0, "upper": 0}
+shelf_n = {"lower": 0, "upper": 0, "seen": 0}
+# "hidden" above is measured from straight in front: under a big low nose the upper lip's top is behind the nose's tip
+# and went pink (hero_goblin_undercloth: 24 faces 0.04-0.21 W over the line, in FRONT of the mouth's point, seen from
+# the side and from below as a jagged pink patch under the nose). A fold between the lips is seen from nowhere in front;
+# the skin under a nose is: rays from the face out toward the viewer, aside and down, one that meets no skin = seen.
+_FAN = [Vector((math.sin(math.radians(a)) * math.cos(math.radians(p)), -math.cos(math.radians(a)) * math.cos(math.radians(p)),
+                math.sin(math.radians(p)))) for a in (0, -30, 30, -55, 55) for p in (0, -25, -45)]
+
+
+def _seen_from_front(c, n):
+    o = c + n * (0.02 * W)
+    for d in _FAN:
+        if d.dot(n) > 0.15 and skin_bvh.ray_cast(o, d, 4 * W)[0] is None:
+            return True
+    return False
 blob = []
 # (a rebuilt face mask has no source fold: it lies a little inside the old skin, so "hidden at rest" took its lips and
 # its philtrum - pink plates on fairy and goblin_1)
@@ -1032,6 +1046,9 @@ for f in ([] if OVAL else bm.faces):
     # down into the fold, a little behind is enough. Never what the closed mouth shows: by the corners, and on a lip
     # seen from below, it went pink
     elif hid is not None and (hid > 0.03 * W or f in rim[lv] and hid > 0.008 * W and abs(n.z) > 0.3 and 0.12 < u < 0.88):
+        if lv == 1 and _seen_from_front(c, n):   # (the skin under a nose: the painter saw it, its own colour stays)
+            shelf_n["seen"] += 1
+            continue
         f.material_index = shelf_idx; shelf_n["lower" if lv == -1 else "upper"] += 1
 report["lip_shelf_faces"] = shelf_n
 bmesh.ops.delete(bm, geom=blob, context="FACES_ONLY")   # (the vertices stay: the slit's lists still name some)
