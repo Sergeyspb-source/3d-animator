@@ -9,8 +9,9 @@ laid out apart; ten relics) split into a model per object.
    and its kit_parts.json; the list of kits marks them too), the parts, their sizes, the names to suggest (the item's prompt.txt
    «Kit parts: a; b; c», the order the parts come in: left to right; without it the kit's own name and the part's
    number - crystal cluster 3d model.glb: crystal_cluster_00, base_name), the folder they will go to;
-3) save(src, parts, own_tex, to_export, category): the parts kept, under their names, to <the source's folder>/parts/
-   <name>.glb (an uploaded file's: the work folder's parts/) or the folder the user chose for this kit (set_out: the
+3) save(src, parts, own_tex, to_export, category): the parts kept, under their names, to <the source's folder>/<the
+   kit's file name>/<name>.glb (an uploaded file's: the work folder's parts/; a kit saved to <folder>/parts/ before keeps
+   it) or the folder the user chose for this kit (set_out: the
    page's «Другая папка…», Windows' own dialog); own_tex - each part's own small texture cut out of the
    kit's whole atlas (glb_own_atlas: a spoon was 4 MB of a 2048 atlas); to_export - each also one of the app's models,
    export/<category>/<name>/ (web/model_import.import_glb: Materials, Release see it).
@@ -54,7 +55,7 @@ def sources() -> list[dict]:
     md = models_dir()
     if md and md.is_dir():
         for p in sorted(md.rglob("*.glb")):
-            if "parts" not in p.relative_to(md).parts[:-1]:
+            if not any(_parts_dir(d) for d in p.parents if md in d.parents):
                 out.append({"path": p.as_posix(), "label": p.relative_to(md).as_posix(), "group": "models",
                             "saved": len(saved_parts(p))})
     import model_import as MI
@@ -65,6 +66,11 @@ def sources() -> list[dict]:
 
 
 MANIFEST = "kit_parts.json"   # (in a parts folder: {a kit's file name: [the names of the parts saved from it]})
+
+
+def _parts_dir(d: Path) -> bool:
+    """a folder of parts taken out of kits, not of kits: its list, the old name parts/, or a kit's name beside it"""
+    return (d / MANIFEST).is_file() or d.name == "parts" or (d.parent / f"{d.name}.glb").is_file()
 
 
 def saved_parts(src: Path) -> list[str]:
@@ -98,9 +104,24 @@ def _uploaded(src: Path) -> bool:
 
 
 def default_out(src: Path) -> Path:
-    """Where the parts go by default: beside the source (its folder's parts/); an uploaded file's folder is not known
-    (the browser sends the file alone): into its work folder."""
-    return _work(src) / "parts" if _uploaded(src) else src.parent / "parts"
+    """Where the parts go by default: beside the source, a folder named as the kit's file (chainmail armor 3d model.glb
+    -> chainmail armor 3d model/): one parts/ for every kit of a folder mixed their parts, chainmail_armor_00 beside
+    knight_armor_00, and the cut ones part_00 of two kits overwrote each other (the user, 2026-12-10: «назвать папку
+    именем той модели которую разобрали»). A kit saved before keeps the folder whose list names it (parts/, or the
+    same folder renamed by hand: parts -> armor9). An uploaded file's folder is not known (the browser sends the file
+    alone): into its work folder."""
+    if _uploaded(src):
+        return _work(src) / "parts"
+    own = src.parent / (src.stem.strip(" .") or "parts")
+    if (own / MANIFEST).is_file():
+        return own
+    for m in sorted(src.parent.glob(f"*/{MANIFEST}")):
+        try:
+            if src.name in json.loads(m.read_text(encoding="utf-8")):
+                return m.parent
+        except (OSError, ValueError):
+            continue
+    return own
 
 
 def out_dir(src: Path) -> Path:
@@ -127,7 +148,7 @@ def set_out(src: Path, out: str | None):
         _move_parts(old, new)
 
 
-# The parts cut and not saved yet (part_<n>.glb) lie where they are saved to - beside the kit (its parts/), not in the
+# The parts cut and not saved yet (part_<n>.glb) lie where they are saved to - beside the kit (its own folder), not in the
 # work folder: «Сохранить» renames the ones kept and deletes the rest, so no copy of the whole kit stays in work (the
 # user, 2026-12-09: «он целиком дублирует расклад модели в work? … рабочие части так же в папке исходной модели»).
 # The work folder keeps only the split's list (kit.json), its picture and the chosen folder.
@@ -143,6 +164,21 @@ def _part_glb(src: Path, name: str) -> Path:
     """a cut part's file: beside the kit (now), else in the work folder (a split made before)"""
     f = out_dir(src) / f"{name}.glb"
     return f if f.is_file() else _work(src) / f"{name}.glb"
+
+
+def _old_cut(src: Path, kit: Path):
+    """the parts cut, not saved, while every kit's went to the folder's parts/: into the kit's own folder - only when
+    they are this kit's last split (written just before its kit.json: Blender's export, then the list) and its folder
+    has none yet"""
+    old, new = src.parent / "parts", out_dir(src)
+    if old.resolve() == new.resolve() or any(new.glob("part_*.glb")) or not old.is_dir():
+        return
+    cut = list(old.glob("part_*.glb"))
+    t = kit.stat().st_mtime
+    if cut and all(t - 20 < f.stat().st_mtime <= t + 1 for f in cut) and not (_work(src) / "part_00.glb").is_file():
+        _move_parts(old, new)
+        if not any(old.iterdir()):
+            old.rmdir()   # (an empty parts/ left behind)
 
 
 def kit_names(src: Path) -> list[str]:
@@ -190,6 +226,7 @@ def state(src: str) -> dict:
             "uploaded": _uploaded(s), "names": names, "parts": [], "overview": None, "saved": saved_parts(s)}
     if not kit.is_file():
         return base
+    _old_cut(s, kit)
     try:
         d = json.loads(kit.read_text(encoding="utf-8"))
     except (OSError, ValueError):

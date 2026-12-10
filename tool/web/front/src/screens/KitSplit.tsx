@@ -3,7 +3,7 @@
 // the kit before it is split, then the numbered overview and a card per part - its name (the item's prompt.txt «Kit
 // parts» suggests them), keep or drop it, «Join with...» for a stray piece (the kit split again with that join). The
 // panel: the kit (the models folder's GLBs and the export's props, or any GLB - picked in Windows' own dialog, so its
-// folder is known), the split, and saving the parts kept beside the source (<folder>/parts/<name>.glb) or in another
+// folder is known), the split, and saving the parts kept beside the source (<folder>/<the kit's file name>/<name>.glb) or in another
 // folder chosen for the kit, each with its own small texture, and into export as items if asked.
 import { useEffect, useRef, useState } from 'react';
 import { Autocomplete, Button, Checkbox, Group, NumberInput, ScrollArea, SegmentedControl, Select, Stack, Text } from '@mantine/core';
