@@ -135,10 +135,13 @@ def load(path):
             "j": j, "bin": bin0, "base_img": bi, "mr_img": mi_, "path": str(path)}
 
 
-def save_images(src_glb, out_glb, images):
-    """images: {image index: PIL image} -> the GLB with those pictures swapped (PNG), all else byte for byte"""
+def save_images(src_glb, out_glb, images, patch=None):
+    """images: {image index: PIL image} -> the GLB with those pictures swapped (PNG), all else byte for byte;
+    patch(j): the JSON changed too (a material's factors)"""
     raw = Path(src_glb).read_bytes()
     j, bin_ = tex_pad.read_glb(raw)
+    if patch:
+        patch(j)
     new = {}
     for i, im in images.items():
         buf = io.BytesIO()
@@ -864,6 +867,40 @@ def project(glb, out, pics, mirror=False, res=None, c0=0.1, c1=0.55, sharp=4.0, 
     return info
 
 
+def matte(glb, out, k: float) -> dict:
+    """«Матовый материал» (0..1): what an image-to-3D generator lays over its colour - and what made a ready goblin
+    look cheaply textured under light while its colour alone, unlit, looked right (the user, 2026-12-10): its normal
+    map (a relief it made up: a lumpy face) weakened, its roughness map's glossy islands (wet, plastic spots on the
+    cheeks) drawn to an even matte, the non-metal parts' metalness taken out (a buckle, a blade stay metal), and the
+    colour's darkening factor (0.8) back to 1. k = 1: the normal map at a fifth, the roughness all at its matte level."""
+    k = float(min(1.0, max(0.0, k)))
+    M = load(glb)
+    info = {"k": k}
+    images = {}
+    if M["mr"] is not None and M["mr_img"] is not None:
+        mr = M["mr"].astype(np.float32)
+        r, m = mr[..., 1], mr[..., 2]
+        metal = m > 128
+        target = max(float(np.median(r[~metal])) if (~metal).any() else 190.0, 0.75 * 255)
+        mr[..., 1] = np.where(metal, r, r + (target - r) * k)
+        mr[..., 2] = np.where(metal, m, m * (1 - k))
+        images[M["mr_img"]] = Image.fromarray(mr.clip(0, 255).astype(np.uint8))
+        info.update(rough_from=round(float(r[~metal].mean()) / 255, 3), rough_to=round(target / 255, 3),
+                    metal_share=round(float(metal.mean()), 4))
+
+    def patch(j):
+        for mat in j.get("materials", []):
+            pbr = mat.setdefault("pbrMetallicRoughness", {})
+            f = pbr.get("baseColorFactor")
+            if f:
+                pbr["baseColorFactor"] = [x + (1 - x) * k for x in f[:3]] + list(f[3:])
+            if "normalTexture" in mat:
+                mat["normalTexture"]["scale"] = round(float(mat["normalTexture"].get("scale", 1.0)) * (1 - 0.8 * k), 3)
+                info["normal_scale"] = mat["normalTexture"]["scale"]
+    save_images(glb, out, images, patch=patch)
+    return info
+
+
 def _brush_only(glb, out, M, Tx, R, W0, H0, pos0, nrm0, only, info, T, t0):
     """the strokes painted on the model with no picture to project (a ready character has none): its own texture
     with the stamp, «blend» and «tone from here» laid on it, the texels nothing painted kept as they were. «Применить»
@@ -1197,7 +1234,7 @@ def defaults(info: dict, pics: dict, has_raw: bool) -> dict:
     char = cat in ("character", "creature")
     return {"project": True, "mirror": cat == "character", "sharp": 4.0, "delight": 0.0, "face": char,
             "sym": "auto" if cat == "character" else "off", "relief": bool(has_raw), "seam": 0.06, "level": True,
-            "unshade": 0.0, "uv": False,
+            "unshade": 0.0, "uv": False, "matte": 0.0,
             "codex_missing": [v for v in VIEWS if v not in pics and not is_closeup(v) and not (v == "right" and "left" in pics and char)
                               and not (v == "left" and "right" in pics and char)] if char else []}
 
@@ -1811,6 +1848,15 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
         else:
             say("uv: the body's parts were not found (not a T / A-posed character) - the unwrap stays as it is")
         secs["uv"] = round(time.time() - t, 1)
+    m_info = None
+    k_m = float(opts.get("matte", 0.0) or 0.0)
+    if k_m > 0:   # (the generator's normal map, glossy islands and darkening taken down: matte())
+        say("matte")
+        t = time.time()
+        m_info = matte(cur, d / "step_m.glb", k_m)
+        cur = d / "step_m.glb"
+        secs["matte"] = round(time.time() - t, 1)
+        steps.append("matte")
     t = time.time()
     set_normals(cur, glb)
     secs["normals"] = round(time.time() - t, 1)
@@ -1826,6 +1872,8 @@ def run(cat: str, stem: str, cfg: dict, draft_dir: Path, opts: dict, log=None) -
         summary["fit"] = {v: (st.get("cams") or {}).get(v, {}).get("iou") for v in a_info["views"]}
     elif "brush" in steps:
         summary["painted"] = a_info.get("painted", 0)
+    if m_info:
+        summary["matte"] = m_info
     info["improved"] = summary
     info_p.write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
     st = load_state(d)   # (afresh: pins or strokes saved while the step ran are not written over)

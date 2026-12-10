@@ -31,7 +31,7 @@ const KIND_KEY: Record<string, string> = { concept: 'web.imp_kind_concept', code
 // the skins laid flat (a character's): the view the pins editor opens, the texts' key (web.imp_<key>, _note, _tip)
 const SKINS = [['skin_head', 'skin'], ['skin_ears', 'ears'], ['skin_torso', 'torso'], ['skin_arms', 'arms'], ['skin_legs', 'legs']] as const;
 type SkinView = typeof SKINS[number][0];
-interface Opts { project: boolean; mirror: boolean; sharp: number; delight: number; sym: string; relief: boolean; face?: boolean; seam?: number; level?: boolean; unshade?: number; uv?: boolean }
+interface Opts { project: boolean; mirror: boolean; sharp: number; delight: number; sym: string; relief: boolean; face?: boolean; seam?: number; level?: boolean; unshade?: number; uv?: boolean; matte?: number }
 interface Status {
   engine: string; category: string; pictures: Record<string, { path: string; kind: string }>;
   codex: Record<string, { path: string; render: string; accepted: boolean; seconds?: number }>; brush3d_head?: number; pins: Record<string, number>; marks?: Record<string, number>;
@@ -337,6 +337,11 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
   const unshadeEl = () => opts && (
               <div><Text size="sm">{t('web.imp_unshade')}</Text><div className="field-note">{t('web.imp_unshade_note')}</div>
                 <Slider size="sm" min={0} max={1} step={0.05} value={opts.unshade ?? 0} onChange={(x) => set('unshade', x)}
+                  label={(x) => `${Math.round(x * 100)} %`} />
+                {/* the generator's normal map, glossy islands and darkening (model_improve.matte): under light the model
+                    looked cheaply textured, its colour alone right */}
+                <Text size="sm" mt="sm">{t('web.imp_matte')}</Text><div className="field-note">{t('web.imp_matte_note')}</div>
+                <Slider size="sm" min={0} max={1} step={0.05} value={opts.matte ?? 0} onChange={(x) => set('matte', x)}
                   label={(x) => `${Math.round(x * 100)} %`} /></div>);
   const waitingEl = () => st && waiting.length > 0 && (   // (an AI's picture not taken yet: «Improve» leaves it out)
               <div className="imp-block">

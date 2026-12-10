@@ -175,6 +175,7 @@ def status(cat: str, stem: str) -> dict:
 
 def _logger(task, lines):
     names = {"A": "web.imp_log_project", "D": "web.imp_log_relief", "C/D": "web.imp_log_blender", "brush": "web.imp_log_brush",
+             "matte": "web.imp_log_matte",
              "A (for the render)": "web.imp_log_project", "fingers": "web.imp_log_fingers", "fingers fill": "web.imp_log_fingers_fill"}
 
     def say(msg):
@@ -193,7 +194,7 @@ def _logger(task, lines):
 
 def run_task(p: dict) -> Task:
     cat, stem = p.get("category") or "", p.get("stem") or ""
-    opts = {k: p.get(k) for k in ("project", "mirror", "sharp", "delight", "sym", "relief", "face", "seam", "level", "unshade", "uv") if k in p}
+    opts = {k: p.get(k) for k in ("project", "mirror", "sharp", "delight", "sym", "relief", "face", "seam", "level", "unshade", "uv", "matte") if k in p}
 
     def run(task):
         cfg, d, c = _draft(cat, stem)
