@@ -3382,9 +3382,20 @@ def codex_accept(cat: str, stem: str, cfg: dict, view: str, accept: bool) -> dic
 
 
 def set_picture(cat: str, stem: str, cfg: dict, view: str, path) -> dict:
-    """the user's own picture for a view (path), or None to drop the view ("off")"""
+    """the user's own picture for a view (path), or None to drop the view ("off"). view «rt»: the picture «Текстура по
+    картинке» (trellis2.c) takes its colour from, apart from the projected ones - one given there for the colour variants
+    was projected too by «Применить» and laid the picture's parting as a pale stripe over the hair (the user, 2026-12-10)"""
     d = improve_dir(cfg, cat, stem)
     st = load_state(d)
+    if view == "rt":
+        if path:
+            dst = d / f"pic_rt{Path(path).suffix.lower() or '.png'}"
+            shutil.copy2(path, dst)
+            st["rt_picture"] = str(dst)
+        else:
+            st.pop("rt_picture", None)
+        save_state(d, st)
+        return st
     if path:
         dst = d / f"pic_{view}{Path(path).suffix.lower() or '.png'}"
         shutil.copy2(path, dst)
@@ -5312,6 +5323,7 @@ def status(cat: str, stem: str, cfg: dict, draft_dir: Path) -> dict:
             "codex": codex, "pins": {v: len(p) for v, p in (st.get("pins") or {}).items()},
             "marks": {v: len(m) for v, m in (st.get("marks") or {}).items()},
             "brush3d": len(st.get("brush3d") or []), "brush3d_head": len(head_strokes(st)),
+            "rt_picture": st.get("rt_picture") if st.get("rt_picture") and Path(st["rt_picture"]).exists() else None,
             "options": st.get("options") or defaults(info, pics, has_raw), "defaults": defaults(info, pics, has_raw),
             "has_raw": has_raw, "improved": info.get("improved"), "can_undo": (d / "before.glb").exists(),
             "fingers": {**{k: v for k, v in (st.get("fingers") or {}).items() if k in ("cuts", "tubes", "gap", "sym", "round", "applied")},

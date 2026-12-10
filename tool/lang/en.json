@@ -5018,10 +5018,13 @@
  "web.kit_apart_tip": "The item is several pieces (a coif standing on the hauberk's collar was joined like a lid). Each big piece becomes a part of its own with a new number.",
  "web.code_stale_title": "The server was started before an update",
  "web.code_stale": "Files changed: {}. The new code works once the server starts again: close the 3d-animator window and the 3d-animator.bat console if one is open, then start it again.",
- "web.rt_front": "The colour comes from the «Front» picture (the same as in the Pictures step); the picture button on the right replaces it.",
+ "web.rt_front": "The colour comes from this picture. It is for the colour variants only: «Apply» does not project it. The picture button on the right replaces it.",
  "web.rt_front_none": "First give a front picture - the picture button on the right: the new colour comes from it.",
  "web.imp_log_brush": "The brush on the model: the strokes onto the texture (no pictures)",
  "web.imp_log_matte": "Matte material: the generator's normal map and glossy spots",
  "web.imp_matte": "Matte material",
- "web.imp_matte_note": "Under light the model looks cheaper than its texture: the generator lays a made-up relief over the colour (the normal map: a lumpy face), glossy islands (wet, plastic spots) and a 0.8 darkening of the colour. The slider weakens the relief (at 100 % to a fifth), evens the roughness to matte (metal stays metal) and gives the colour back. Seen with the light on in the viewer."
+ "web.imp_matte_note": "Under light the model looks cheaper than its texture: the generator lays a made-up relief over the colour (the normal map: a lumpy face), glossy islands (wet, plastic spots) and a 0.8 darkening of the colour. The slider weakens the relief (at 100 % to a fifth), evens the roughness to matte (metal stays metal) and gives the colour back. Seen with the light on in the viewer.",
+ "web.rt_pic": "Colour sample",
+ "web.rt_pic_from_front": "from Pictures: front",
+ "web.rt_pic_upload": "A picture of your own for the colour variants (not projected onto the model)"
 }

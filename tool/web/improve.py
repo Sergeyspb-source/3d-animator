@@ -391,7 +391,8 @@ def retexture_task(p: dict) -> Task:
         cfg, d, c = _draft(cat, stem)
         info_p = d / f"{stem}.json"
         info = json.loads(info_p.read_text(encoding="utf-8")) if info_p.exists() else {}
-        front = (MI.pictures(MI.load_state(MI.improve_dir(cfg, c, stem)), info).get("front") or {}).get("path")
+        st_ = MI.load_state(MI.improve_dir(cfg, c, stem))   # (its own picture, else the projection's front one)
+        front = st_.get("rt_picture") or (MI.pictures(st_, info).get("front") or {}).get("path")
         if not front or not Path(front).exists():
             raise RuntimeError(_t("web.d3_need_front"))
         lines, live = [], [""]

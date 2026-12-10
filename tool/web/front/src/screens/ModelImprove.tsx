@@ -45,6 +45,7 @@ interface Status {
   detail_undo?: boolean; detail_draft?: boolean;
   // «Текстурировать готовую модель» (trellis2.c): installed or why not; the variants made last and the one kept
   rt?: { ok: boolean; why?: string };
+  rt_picture?: string | null;   // (the colour variants' own picture, apart from the projected ones)
   retexture?: null | { when: string; seconds: number; variants: Record<string, { glb: string; seconds: number }>;
     renders: Record<string, Record<string, string>>; kept?: { choice: string; files: string[]; skipped?: string[]; when: string } };
   // a released character (export/character/<name>): its model changed in place, the original kept, its skeleton to rebuild
@@ -282,13 +283,25 @@ export default function ModelImprove({ go, sub }: { go: (r: Route) => void; sub?
                   {st.detail_undo && <Button size="xs" variant="subtle" onClick={undoDetail}>{t('web.d3_undo')}</Button>}</Group>
                 <div className="field-note">{!st.detail_draft ? t('web.d3_draft_only') : st.d3?.ok ? t('web.d3_button_info') : st.d3?.why}</div>
                 {st.detail && <div className="field-note">{t('web.d3_have', st.detail.when, (st.detail.faces || 0).toLocaleString())}</div>}</div>);
+  const rtPic = st ? st.rt_picture || st.pictures.front?.path || null : null;
   const retexEl = () => st && (
               <div ref={retexRef}><Text size="sm">{t('web.rt_title')}</Text>
-                {/* the picture the colour comes from - the same «front» as in Pictures; a ready character has none of
-                    its own, and the button failed with «Нужна передняя картинка» and no place to give one */}
-                <div className="field-note">{t(st.pictures.front ? 'web.rt_front' : 'web.rt_front_none')}</div>
-                {viewRow('front', false)}
-                <Button size="xs" variant="light" mt={4} onClick={runRetex} disabled={!st.rt?.ok || !st.pictures.front}>{t('web.rt_button')}</Button>
+                {/* the picture the colour comes from: its own (st.rt_picture), else the projection's «front». Its own and
+                    not the projection's: one given here as «front» was also projected by «Применить» and laid the
+                    picture's parting as a pale stripe over the hair */}
+                <div className="field-note">{t(rtPic ? 'web.rt_front' : 'web.rt_front_none')}</div>
+                <div className="imp-view">
+                  <div className="imp-thumb">{rtPic ? <ZoomImage src={rtPic} fit="contain" h={64} w={52} /> : <span className="imp-none">—</span>}</div>
+                  <div style={{ flex: 1, minWidth: 0 }}><Group gap={6} wrap="nowrap"><Text size="sm" fw={600}>{t('web.rt_pic')}</Text>
+                    <span className="tag">{st.rt_picture ? t('web.imp_kind_upload') : rtPic ? t('web.rt_pic_from_front') : t('web.imp_kind_none')}</span></Group></div>
+                  <Group gap={4} wrap="nowrap">
+                    <FileButton accept="image/png,image/jpeg,image/webp" onChange={(f) => f && setPicture('rt', f)}>
+                      {(props) => <Tooltip label={t('web.rt_pic_upload')}><Button size="compact-xs" variant="default" {...props}><IconPhotoUp size={14} /></Button></Tooltip>}
+                    </FileButton>
+                    {st.rt_picture && <Tooltip label={t('web.imp_drop')}><Button size="compact-xs" variant="subtle" color="gray" onClick={() => setPicture('rt', null)}><IconX size={14} /></Button></Tooltip>}
+                  </Group>
+                </div>
+                <Button size="xs" variant="light" mt={4} onClick={runRetex} disabled={!st.rt?.ok || !rtPic}>{t('web.rt_button')}</Button>
                 <div className="field-note">{st.rt?.ok ? t('web.rt_button_info') : st.rt?.why}</div>
                 {st.retexture && <div style={{ display: 'flex', gap: 6, marginTop: 6, overflowX: 'auto' }}>
                   {['before', 'A', 'B'].filter((k) => st.retexture!.renders[k]).map((k) => (

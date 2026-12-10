@@ -615,8 +615,11 @@ TEXTS = {
     # «Текстурировать готовую модель» (tool/retexture.py): trellis2.c / TRELLIS.2 copy, the person keeps one
     "web.rt_title": ("Текстурировать готовую модель (trellis2.c)",
                     "Texture the finished model (trellis2.c)"),
-    "web.rt_front": ("Цвет берётся с картинки «Спереди» (та же, что в шаге «Картинки»); заменить — кнопка с картинкой справа.",
-                     "The colour comes from the «Front» picture (the same as in the Pictures step); the picture button on the right replaces it."),
+    "web.rt_front": ("Цвет берётся с этой картинки. Она только для вариантов цвета: «Применить» её на модель не переносит. Заменить — кнопка с картинкой справа.",
+                     "The colour comes from this picture. It is for the colour variants only: «Apply» does not project it. The picture button on the right replaces it."),
+    "web.rt_pic": ("Образец цвета", "Colour sample"),
+    "web.rt_pic_from_front": ("из «Картинок»: спереди", "from Pictures: front"),
+    "web.rt_pic_upload": ("Своя картинка для вариантов цвета (на модель не переносится)", "A picture of your own for the colour variants (not projected onto the model)"),
     "web.rt_front_none": ("Сначала дайте картинку спереди — кнопка с картинкой справа: с неё берётся новый цвет.",
                           "First give a front picture - the picture button on the right: the new colour comes from it."),
     "web.rt_button": ("Сделать варианты цвета",
