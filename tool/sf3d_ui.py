@@ -2234,28 +2234,30 @@ MAT_CHOICES = [(v[0], k) for k, v in MT.MATERIALS.items()]
 MAX_GROUPS = 8
 
 
-def _mat_assets():
+def _mat_records():
+    """«category/name» -> (record folder, record) of each model with a post-processing record in work, in the folders'
+    order. A name met twice - a test bench's own work folder inside work (work/pixal_btn_test/work/hunyuan/item/
+    leather_boot beside work/hunyuan/item/leather_boot) - is one entry, the record nearest work's top: the web list
+    of Models -> Materials fell over a name given twice, and Analyse / Apply took whichever record came first."""
     cfg = T.load_config()
-    out = []
+    out = {}
     for p in sorted(Path(cfg["work_dir"]).rglob("pp_params.json")):
         try:
             d = json.loads(p.read_text(encoding="utf-8-sig"))
-            out.append(f"{d['category']}/{d['name']}")
+            key = f"{d['category']}/{d['name']}"
         except Exception:  # noqa: BLE001
-            pass
+            continue
+        if key not in out or len(p.parts) < len(out[key][0].parts):
+            out[key] = (p.parent, d)
     return out
 
 
+def _mat_assets():
+    return list(_mat_records())
+
+
 def _mat_params(asset):
-    cfg = T.load_config()
-    for p in Path(cfg["work_dir"]).rglob("pp_params.json"):
-        try:
-            d = json.loads(p.read_text(encoding="utf-8-sig"))
-        except Exception:  # noqa: BLE001
-            continue
-        if f"{d['category']}/{d['name']}" == asset:
-            return p.parent, d
-    return None, None
+    return _mat_records().get(asset, (None, None))
 
 
 def _hidden_groups():

@@ -65,12 +65,15 @@ def resolve(asset: str) -> Path | None:
 
 def asset_paths() -> dict:
     cfg = T.load_config()
-    mat = {}
-    for _p, d in _records():
+    mat, depth = {}, {}
+    for p, d in _records():
         try:
             key = f"{d['category']}/{d['name']}"
         except (KeyError, TypeError):
             continue
+        if key in depth and len(p.parts) >= depth[key]:   # (a name met twice: the record nearest work's top, as sf3d_ui._mat_records)
+            continue
+        depth[key] = len(p.parts)
         final, src = Path(d.get("final") or ""), Path(d.get("src") or "")
         glb = final if final.is_file() else src if src.is_file() and src.suffix.lower() == ".glb" else None
         mat[key] = glb.as_posix() if glb else ""
