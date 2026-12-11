@@ -7120,9 +7120,9 @@ if (window.parent !== window) {
       catch (err) { $('wStatus').textContent = '{{js:ed.could_not_open}}' + err.message; }
     }
   });
-  window.parent.postMessage({ type: 'sf3d-picker?' }, location.origin);
+  try { window.parent.postMessage({ type: 'sf3d-picker?' }, location.origin); } catch (e) { /* (a srcdoc page: opaque origin) */ }
 }
-$('wPick').onclick = () => window.parent.postMessage({ type: 'sf3d-pick-model', key: 'wear', title: '{{js:ed.piece_pick}}' }, location.origin);
+$('wPick').onclick = () => { try { window.parent.postMessage({ type: 'sf3d-pick-model', key: 'wear', title: '{{js:ed.piece_pick}}' }, location.origin); } catch (e) { /* (alone) */ } };
 $('wFile').onchange = async () => {
   const f = $('wFile').files[0]; if (!f) return;
   $('wStatus').textContent = '{{js:ed.loading}}';
