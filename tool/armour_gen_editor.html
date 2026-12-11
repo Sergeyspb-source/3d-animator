@@ -251,10 +251,13 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+// (the room is given the renderer: without it its lamp is 5 where r160's lights mean 900, its walls black, and
+// polished steel mirrored them as black chrome; 0.86 keeps a lit skin at the lightness it had at 1.0 - Lab L)
+renderer.toneMappingExposure = 0.86;
 stage.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--stage').trim() || '#cfc8bc');
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture;
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(renderer), .04).texture;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x554433, .6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(2, 4, 3); scene.add(sun);
 const backLight = new THREE.DirectionalLight(0xffffff, .9); backLight.position.set(-2, 3, -3); scene.add(backLight);   // the back is not black

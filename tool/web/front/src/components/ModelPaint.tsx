@@ -141,11 +141,11 @@ export default function ModelPaint({ url, strokes: initial, onSave, onClose, pen
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.7;   // (as Viewer3D: a texture at its own lightness)
+    renderer.toneMappingExposure = 0.62;   // (as Viewer3D: a texture at its own lightness, the room lit as three means it)
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
     const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 500);
     const controls = new OrbitControls(cam, renderer.domElement);
     controls.enableDamping = true;

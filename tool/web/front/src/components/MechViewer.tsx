@@ -27,11 +27,11 @@ export default function MechViewer({ url, clip = null, empty, onClips }: Props) 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.75;
+    renderer.toneMappingExposure = 0.66;   // (0.75 before the room was lit as three means it - Viewer3D's note)
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
     const cam = new THREE.PerspectiveCamera(35, 1, 0.01, 500);
     const controls = new OrbitControls(cam, renderer.domElement);
     controls.enableDamping = true;
