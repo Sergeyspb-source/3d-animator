@@ -597,6 +597,7 @@ function drawKnives(G) {
     const h = new THREE.Mesh(handleGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
     h.position.set(...p); h.scale.setScalar(hs); h.renderOrder = 10; knifeGroup.add(h);
   }
+  histUi();   // (undo / redo also work on the points being placed)
 }
 function drawEdits() {
   for (const o of [...editGroup.children]) editGroup.remove(o);
@@ -651,18 +652,28 @@ function undoKeys(run) {
 const hist = [], redo = [];
 const snap = () => JSON.stringify({ knives, keep: keep.map((k) => ({ p: k.p })), edits });
 function restore(s) { const o = JSON.parse(s); knives = o.knives; keep = o.keep; edits = o.edits; selKnife = -1; drawEdits(); analyze(); saveState(); }
-const histUi = () => { $('undo').disabled = !hist.length; $('redo').disabled = !redo.length; };
+const histUi = () => { $('undo').disabled = !hist.length && !pending.length; $('redo').disabled = !redo.length && !pendRedo.length; };
 function commit(before) { if (before === snap()) return; hist.push(before); if (hist.length > UNDO_MAX) hist.shift(); redo.length = 0; histUi(); saveState(); markStale(); }
-function step(back) { const from = back ? hist : redo, to = back ? redo : hist; if (drag || stroke || !from.length) return; to.push(snap()); restore(from.pop()); histUi(); markStale(); }
+function step(back) {
+  if (drag || stroke) return;
+  // a line (or a knife) still being placed: undo takes its last point back, redo puts it again - the operations
+  // before it only after its points (undo left the points and took back the last cut line, which was not wanted)
+  if (back && pending.length) { pendRedo.push(pending.pop()); analyze(); return; }
+  if (!back && pendRedo.length) { pending.push(pendRedo.pop()); analyze(); return; }
+  const from = back ? hist : redo, to = back ? redo : hist;
+  if (!from.length) return;
+  pendRedo = [];
+  to.push(snap()); restore(from.pop()); histUi(); markStale();
+}
 $('undo').onclick = () => step(true);
 $('redo').onclick = () => step(false);
 undoKeys((r) => step(!r));
 
 // ------------------------------------------------------------------------------------------------ modes and the mouse
-let mode = 'move', pending = [], drag = null, stroke = null, down = null;
+let mode = 'move', pending = [], pendRedo = [], drag = null, stroke = null, down = null;   // (pendRedo: points undo took back)
 const MODES = { mMove: 'move', mKnife: 'knife', mPath: 'path', mKeep: 'keep', mDel: 'del', mRestore: 'keep_b', mFill: 'fill', mFlat: 'flat' };
 function setMode(m) {
-  mode = m; pending = [];
+  mode = m; pending = []; pendRedo = [];
   for (const [id, v] of Object.entries(MODES)) $(id).classList.toggle('on', v === m);
   $('hint').textContent = m === 'move' ? TX.hint_move : m === 'knife' ? TX.hint_knife : m === 'path' ? TX.hint_path : m === 'keep' ? TX.hint_keep : TX.hint_brush;
   analyze();
@@ -673,14 +684,14 @@ $('addPath').onclick = () => setMode('path');
 function closePath() {   // the line by points closed (three points at least)
   if (pending.length < 3) return;
   const b = snap();
-  knives.push({ type: 'path', p: pending }); selKnife = knives.length - 1; pending = [];
+  knives.push({ type: 'path', p: pending }); selKnife = knives.length - 1; pending = []; pendRedo = [];
   commit(b); analyze();
 }
 addEventListener('keydown', (e) => {
   if (mode !== 'path' || typing(e.target)) return;
   if (e.key === 'Enter') { e.preventDefault(); closePath(); }
-  else if (e.key === 'Escape') { pending = []; analyze(); }
-  else if (e.key === 'Backspace' && pending.length) { e.preventDefault(); pending.pop(); analyze(); }
+  else if (e.key === 'Escape') { pending = []; pendRedo = []; analyze(); }
+  else if (e.key === 'Backspace' && pending.length) { e.preventDefault(); pendRedo.push(pending.pop()); analyze(); }
 });
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
 function pick(e, objs) {
@@ -728,10 +739,10 @@ cv.addEventListener('pointerup', (e) => {
       const r = cv.getBoundingClientRect(), s = new V3(...pending[0]).project(camera);
       if (Math.hypot((s.x + 1) / 2 * r.width + r.left - e.clientX, (1 - s.y) / 2 * r.height + r.top - e.clientY) < 12) { closePath(); return; }
     }
-    pending.push(hit.point.toArray().map((x) => +x.toFixed(5)));
+    pending.push(hit.point.toArray().map((x) => +x.toFixed(5))); pendRedo = [];
     analyze();
   } else if (mode === 'knife') {
-    pending.push(hit.point.toArray());
+    pending.push(hit.point.toArray()); pendRedo = [];
     if (pending.length === 3) {
       const b = snap();
       knives.push({ p: pending, margin: .08, perp: false }); selKnife = knives.length - 1; pending = [];
