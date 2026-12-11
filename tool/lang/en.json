@@ -1364,6 +1364,8 @@
  "ed.points": "Points",
  "ed.replace_foot": "Replace the foot (the foot under the boot gone whole)",
  "ed.replace_foot_hint": "The character's foot under the boot (all that moves with the foot's and the toes' bones) is taken away whole in the game and the fitting room while the boot is on: toes and a heel standing out are gone. The boot's foot goes on exactly as placed here; its shaft is fitted to the shin, and the shin in its upper half stays seen down the opening",
+ "ed.head_hide": "Closed helmet: the ears and the head out of the way",
+ "ed.head_hide_hint": "The ears, the top and the back of the head under the helmet do not shape its fit (it does not bulge over the ears) and are taken away in the game and the fitting room while it is on: nothing stands out through it. The face in front - brows to chin, cheek to cheek - stays as it was: the helmet is fitted against it and it is seen. The face is found by the eyes' and the chin's marks.",
  "ed.take": "Take",
  "ed.armor_from_export_hint": "The models of the «Armour» category (export\\armor): choose one and press «Take» - as a file picked by hand",
  "ed.armor_from_export": "Armour from export",

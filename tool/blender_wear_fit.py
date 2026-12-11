@@ -238,6 +238,64 @@ for o in body:
         owner.append((o, tuple(t.vertices)))
 bvh = BVHTree.FromPolygons(verts, tris)
 
+# «Закрытый шлем: уши и голова под ним не мешают» (the editor's tick on a helmet, job "head_hide": {"bone": the head's
+# bone, "eyes": [L, R], "chin": the jaw's tip, glTF}): the head's skin out of the face - the ears, the top and the back
+# of the head, what a closed helmet covers - neither shapes the fit (a goblin's ears widened a helmet into bumps or
+# stood out through it) nor shows (into the body mask). The face in front - between the cheeks, from the brows to the
+# chin, as far back as a little behind the eyes - is fitted against and seen as before (the user, 2026-12-11:
+# «переднюю часть я бы не трогал, ее и должно быть видно»). The skin stays whole - taken out of it, the face was an open
+# sheet and everything of the helmet behind it counted as under the skin, pushed out through it into spikes; its hidden
+# triangles (HIDDEN_TRI) push nothing and widen nothing: a cell whose ray meets them, a vertex nearest to them, stays
+HEAD_HIDE = job.get("head_hide") or None
+FACE_W, FACE_BACK, FACE_UP, FACE_DOWN = 2.3, 1.0, 1.7, .8   # in half the eyes' distance: across, behind them, up, below the chin
+head_keys, HIDDEN_TRI = set(), set()
+if HEAD_HIDE:
+    _hb = arm.data.bones.get(HEAD_HIDE.get("bone") or "") or next(
+        (arm.data.bones.get(pl.get("bone") or "") for pl in job["placements"] if arm.data.bones.get(pl.get("bone") or "")), None)
+    if _hb is not None:
+        _fam = {_hb.name} | {c.name for c in _hb.children_recursive}
+        _up = Vector((0, 0, 1))
+        _eyes = [(CONV @ Vector(p).to_4d()).to_3d() for p in HEAD_HIDE.get("eyes") or []]
+        if len(_eyes) == 2 and (_eyes[0] - _eyes[1]).length > 1e-6:
+            _c = (_eyes[0] + _eyes[1]) / 2
+            _e = (_eyes[0] - _eyes[1]).length / 2
+            _side = _eyes[0] - _eyes[1]
+        else:   # no eyes marked: the head's bone - its eyes about a third up it, as wide apart as a fifth of it
+            _J, _T = arm.matrix_world @ _hb.head_local, arm.matrix_world @ _hb.tail_local
+            _c, _e, _side = _J + (_T - _J) * .35, .2 * (_T - _J).length, Vector((1, 0, 0))
+        _side.z = 0
+        _side = _side.normalized() if _side.length > 1e-9 else Vector((1, 0, 0))
+        _fwd = _up.cross(_side).normalized()
+        if _fwd.y > 0:   # (Blender's front is -Y: glTF's +Z)
+            _fwd = -_fwd
+        _chin = (CONV @ Vector(HEAD_HIDE["chin"]).to_4d()).to_3d() if HEAD_HIDE.get("chin") else _c - _up * (2.4 * _e)
+        _low = (_chin - _c).dot(_up) - FACE_DOWN * _e
+
+        def _face(p):
+            q = p - _c
+            return abs(q.dot(_side)) < FACE_W * _e and q.dot(_fwd) > -FACE_BACK * _e and _low < q.dot(_up) < FACE_UP * _e
+
+        _hid, _nface = [], 0   # _hid aligned with verts: the body's vertices in the order they were gathered
+        for o in body:
+            names = [g.name for g in o.vertex_groups]
+            W = o.matrix_world
+            for v in o.data.vertices:
+                on = tot = 0.0
+                for g in v.groups:
+                    tot += g.weight
+                    if names[g.group] in _fam:
+                        on += g.weight
+                h = tot > 1e-9 and on / tot > .5   # the head's own skin (its bone and the jaw, the eyes... below it)
+                if h and _face(W @ v.co):
+                    h = False
+                    _nface += 1
+                _hid.append(h)
+                if h:   # (the mask's key: body_mask's, the place at rest, x z -y)
+                    head_keys.add((round(v.co.x * 1000), round(v.co.z * 1000), round(-v.co.y * 1000)))
+        HIDDEN_TRI = {k for k, t in enumerate(tris) if all(_hid[i] for i in t)}
+        report["head_hidden"] = len(head_keys)
+        report["head_face_kept"] = _nface
+
 
 def skin_of(idx, words):
     """The share of a body triangle's weight on the bones whose names have one of the words (Arm, Hand: the arms)."""
@@ -440,13 +498,16 @@ def fit_limb(me, limb, tight=(), foreign=(), tube=True):
     # the inner wall on the same ray as the skin: the drawing in goes by it (the nearest vertex of a cell is often a
     # rim or a rivet bent inwards, and the wall beside it stands well off the skin); widening goes by the nearest one
     wall = [[None] * NA for _ in range(NT)]
+    free = [[False] * NA for _ in range(NT)]   # the ray met the head hidden under a closed helmet: kept as placed
     own = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
     for i in range(NT):
         o = limb.axis(t0 + (i + .5) / NT * (t1 - t0))
         for j in range(NA):
             d = limb.out(-math.pi + (j + .5) / NA * 2 * math.pi)
             hit = bvh.ray_cast(o, d, limb.len)
-            if hit[0] is not None and not (foreign and skin_of(hit[2], foreign) > .5) \
+            if hit[0] is not None and hit[2] in HIDDEN_TRI:
+                free[i][j] = True
+            elif hit[0] is not None and not (foreign and skin_of(hit[2], foreign) > .5) \
                     and not any(d.dot(td) > .8 and hit[3] > .85 * rj for td, rj in tdir):
                 skin[i][j] = hit[3]
             hit = own.ray_cast(o, d, limb.len)
@@ -501,6 +562,8 @@ def fit_limb(me, limb, tight=(), foreign=(), tube=True):
                 need[i][j] = f if f > 1 else 0.0                        # never inside the skin (a loose cell needs nothing)
                 fw = (skin[i][j] + offset) / wall[i][j] if wall[i][j] and wall[i][j] >= .75 * skin[i][j] else f
                 want[i][j] = f if f > 1 else 1 + c * (min(1.0, fw) - 1)   # loose cells drawn in by «conform»
+            elif free[i][j]:   # (over the hidden head: needs nothing, drawn in by nothing - not filled from the face's cells)
+                need[i][j], want[i][j] = 0.0, 1.0
     # a row with no skin around it (above the top of a head under a helmet's dome, past the end of a limb) stays as
     # it is: filled from its neighbours it would take their widening and blow the dome up into a brim. A boot's foot
     # (below the ankle - tube False: the limb is the shin, a = the ankle) is no tube round the shin's axis: its rays
@@ -624,8 +687,8 @@ def push_out(me, radius, need_of=None, rigid=False, foreign=(), skip=()):
                     need[v.index] = p
                 continue
             loc, nrm, idx, dist = bvh.find_nearest(v.co)
-            if loc is None or (foreign and skin_of(idx, foreign) > .5):   # another limb's skin (an arm by a cuirass)
-                continue
+            if loc is None or idx in HIDDEN_TRI or (foreign and skin_of(idx, foreign) > .5):   # another limb's skin (an arm
+                continue   # by a cuirass), the head under a closed helmet (HEAD_HIDE: hidden, it pushes nothing)
             gap = (v.co - loc).dot(nrm)
             if gap < offset:
                 need[v.index] = nrm * (offset - gap)
@@ -841,6 +904,7 @@ if job.get("mask"):   # what of the body the pieces hide (the game takes it away
     keys = {tuple(x) for x in body_mask(body, pieces)}
     if job.get("mask_keep") and Path(job["mask_keep"]).exists():
         keys |= {tuple(x) for x in json.loads(Path(job["mask_keep"]).read_text(encoding="utf-8"))}
+    keys |= head_keys   # (a closed helmet: the head under it out of the face - HEAD_HIDE)
     if REPLACE:   # the foot under the boot whole: the skin moving mostly with the bones below the limb's own
         # (first: the give-back below then keeps what of it is the shin seen down the shaft - this rig's lower
         # shin moves mostly with the foot's bone, and hidden after it, it left holes there)

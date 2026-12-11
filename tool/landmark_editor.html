@@ -229,6 +229,7 @@
         <option value="ready">{{ed.ready_piece}}</option>
         <option value="belt">{{ed.on_the_belt}}</option></select></label>
       <label class="chk" id="wReplaceRow" hidden title="{{ed.replace_foot_hint}}"><input type="checkbox" id="wReplace"> {{ed.replace_foot}}</label>
+      <label class="chk" id="wHeadHideRow" hidden title="{{ed.head_hide_hint}}"><input type="checkbox" id="wHeadHide"> {{ed.head_hide}}</label>
       <label class="notready">{{ed.side_2}} <select id="wSide"><option value="L">{{ed.left_on_the_right_of_the_screen}}</option><option value="R">{{ed.right_on_the_left_of_the_screen}}</option></select></label>
       <label class="chk notready"><input type="checkbox" id="wMirror" checked> {{ed.mirror_onto_the_other_side}}</label>
       <label class="beltonly" title="{{ed.belt_worn_hint}}">{{ed.belt_worn}} <select id="wBelt"></select></label>
@@ -6262,7 +6263,15 @@ const BOOT_FOOT_T = .08;   // (below this share of the shin up from the ankle: a
 // bones) is taken away whole while it is on: a big foot (the goblin's toes) stood out of a boot's flat toe; the game
 // shows the boot in its place. The boot's foot goes on as placed (as always), its shaft fitted to the shin
 const replaceOn = () => !!(wear && $('wReplace').checked && ['boot', 'foot'].includes($('wPart').value));
-const replaceUi = () => { $('wReplaceRow').hidden = !['boot', 'foot'].includes($('wPart').value); };
+const replaceUi = () => { $('wReplaceRow').hidden = !['boot', 'foot'].includes($('wPart').value); $('wHeadHideRow').hidden = $('wPart').value !== 'head'; };
+// «Закрытый шлем: уши и голова не мешают» (a helmet): the head's skin out of the face - the ears, the top and the back -
+// neither fits the helmet nor shows under it (blender_wear_fit HEAD_HIDE: left out of the skin it is fitted against, into
+// the body mask); the face in front stays, told by the eyes and the chin
+const headHideOn = () => !!(wear && $('wHeadHide').checked && $('wPart').value === 'head');
+function headFace() {
+  const eL = S.pos.eye_L, eR = S.pos.eye_R, chin = S.pos.jaw_end || S.marks.chin;
+  return { bone: PBNAME.head || null, eyes: eL && eR ? [V(eL).toArray(), V(eR).toArray()] : [], chin: chin ? V(chin).toArray() : null };
+}
 // the character's foot under this ankle, heel to toe along the toes' way (its skin below the ankle, on this side of
 // the body): a boot sized by its shaft alone came out shorter than the goblin's long foot, the toes stood out of it
 function footSpan(L) {
@@ -6635,7 +6644,7 @@ function wearState() {
                under: wear.under ? [...wear.under] : null, anchor: wear.anchor ?? 4,
                belt: $('wBelt').value, beltSide: $('wBeltSide').value, replace: $('wReplace').checked,
                symPts: $('wSymPts').checked, capTurn: !!wear.capTurn, gmarks: wear.gmarks || null, gfit: !!wear.gfit,
-               asIs: $('wAsIs').checked };
+               asIs: $('wAsIs').checked, headHide: $('wHeadHide').checked };
   for (const id of WEAR_SLIDERS) st[id] = wv(id);
   return st;
 }
@@ -6646,6 +6655,7 @@ function wearRestore(st) {
   $('wReplace').checked = !!st.replace; replaceUi();
   $('wSymPts').checked = !!st.symPts;
   $('wAsIs').checked = !!st.asIs;
+  $('wHeadHide').checked = !!st.headHide;
   wear.gmarks = st.gmarks || null; wear.gfit = !!st.gfit; $('wGFit').classList.toggle('on', wear.gfit);
   if (st.part === 'belt') {   // its belt and numbers before it is placed by them
     beltPicked = st.belt != null; beltList(); if (st.belt != null) $('wBelt').value = st.belt; if (st.beltSide) $('wBeltSide').value = st.beltSide;
@@ -6803,7 +6813,7 @@ async function wearLoad(buf, name, state, keepPart = false, ready = false) {
   $('wearPanel').classList.toggle('skel', isSkelMode());
   $('wearPanel').classList.toggle('ready', isReady());
   $('wearPanel').classList.toggle('belt', isBelt());
-  if (!state) { $('wReplace').checked = false; $('wAsIs').checked = false; }
+  if (!state) { $('wReplace').checked = false; $('wAsIs').checked = false; $('wHeadHide').checked = false; }
   if (!state) $('wSymPts').checked = !!WEAR_MID[$('wPart').value];   // (one piece on the body's middle: its two sides alike)
   replaceUi();
   if (state ? wearRestore(state) : wearAuto()) {
@@ -6901,6 +6911,7 @@ function wearUnderList() {
 async function wearMode(on) {
   if (on && !poseOn) { await setPose(true); if (!poseOn) return; }
   wearOn = on; document.body.classList.toggle('wear', on);
+  if (!on) wearMaskApply(null);   // (the body whole again out of «Броня»)
   $('wearPanel').hidden = !on; wearGroup.visible = on && !!wear && !(wear && wear.fitted && wear.fittedShown);
   if (wear && wear.fitted) wear.fitted.visible = on;
   wearOthers.visible = on && $('wOthers').checked;
@@ -7082,6 +7093,7 @@ function wearRequestLimb(L, mid, boneOf) {
            rings: ringList().map((g) => ({ c: g.c.toArray(), n: g.n.toArray(), r: g.r, s: g.s, b: g.b })),
            under: [...(wear.under || [])],
            replace: replaceOn(),   // («Заменить стопу»: put on as placed, the foot under it taken away whole)
+           head_hide: headHideOn() ? headFace() : null,   // («Закрытый шлем»: the ears and the head under it out of the way)
            bend: (() => { const b = bootBendParams(); return b ? { a: b.a.toArray(), up: b.up.toArray(), u: b.u.toArray() } : null; })(),
            placements: wearMatrices().map((p) => ({ side: mid ? 'C' : p.side, matrix: Array.from(p.M.elements), bone: boneOf(p.side),
                                                     follow: $('wPart').value === 'boot' ? 'down' : 'up',
@@ -7110,8 +7122,38 @@ async function wearShowFitted(path) {
   wear.fitted = g; wear.fittedShown = true; scene.add(g);
   wearGroup.visible = false; tcW.detach(); $('wInfo').textContent = '';
   $('wStatus').textContent += '{{js:ed.check_it_in_a_pose_check_pose_or}}';
+  await wearMaskShow(path);
 }
-const wearEdited = () => { if (wear) { wear.fittedShown = false; wearGroup.visible = true; if (wear.fitted) wear.fitted.visible = false;
+// what of the body the piece put on hides (<piece>.mask.json beside its .glb: blender_wear_fit's body mask - a closed
+// helmet's ears and head with it), taken away here as in the game while «Надеть»'s result is shown: the triangles whose
+// three corners it holds (armour_gen_editor's hideBody). Before, the ears still stood out through the helmet here
+async function wearMaskShow(glb) {
+  let m = null;
+  try {
+    const r = await fetch(fileUrl(String(glb).replace(/\.glb$/i, '.mask.json')) + '?t=' + Date.now());
+    if (r.ok) m = new Set((await r.json()).filter((q) => q.length === 3).map((q) => q.join()));
+  } catch (e) { m = null; }
+  wearMaskApply(m);
+}
+function wearMaskHas(m, x, y, z) {   // the mask's places are thousandths: either rounding near a half
+  const opts = [x, y, z].map((v) => { const q = v * 1000, r = Math.round(q), f = q - r; return Math.abs(f) > .3 ? [r, r + Math.sign(f)] : [r]; });
+  for (const a of opts[0]) for (const b of opts[1]) for (const c of opts[2]) if (m.has(`${a},${b},${c}`)) return true;
+  return false;
+}
+function wearMaskApply(m) {   // null: the whole body back
+  for (const o of poseMeshes) {
+    const g = o.geometry; if (!o.isSkinnedMesh || !g.index) continue;
+    if (!o.userData.fullIndex) { if (!m) continue; o.userData.fullIndex = g.index.array.slice(); }
+    const full = o.userData.fullIndex;
+    if (!m || !m.size) { g.setIndex(new THREE.BufferAttribute(full, 1)); continue; }
+    const P = g.attributes.position, hid = new Uint8Array(P.count);
+    for (let i = 0; i < P.count; i++) if (wearMaskHas(m, P.getX(i), P.getY(i), P.getZ(i))) hid[i] = 1;
+    const keep = [];
+    for (let t = 0; t < full.length; t += 3) if (!(hid[full[t]] && hid[full[t + 1]] && hid[full[t + 2]])) keep.push(full[t], full[t + 1], full[t + 2]);
+    g.setIndex(keep);
+  }
+}
+const wearEdited = () => { if (wear) { wearMaskApply(null); wear.fittedShown = false; wearGroup.visible = true; if (wear.fitted) wear.fitted.visible = false;
   if ((wear.pca && wear.pca.boot) || wear.gfit) wearDeform();   // (a boot's bend at the ankle, a glove's fit on the bones follow its place)
   wearDraw(); } };
 $('mWear').onclick = () => wearMode(!wearOn);

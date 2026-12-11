@@ -632,6 +632,8 @@ def _wear(cfg, req, rigged: Path, item: str, put_on: bool) -> dict:
            "replace": bool(req.get("replace")),   # («Заменить стопу»: as placed, the foot under it taken away whole)
            "bend": req.get("bend"),   # (a boot bent at the ankle onto the shin: the editor's bootBend)
            "as_is": bool(req.get("as_is")),   # («Надеть как есть»: the shape as shown, no fit by the skin, no push out)
+           # («Закрытый шлем»: the ears and the head under it out of the face neither fit it nor show - its bone, eyes, chin)
+           "head_hide": req.get("head_hide") or None,
            "report": str(work / "report.json"), "mask": None if hang else str(work / "mask.json")}
     (work / "job.json").write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
     blender = cfg.get("blender_exe") or _P.blender()
