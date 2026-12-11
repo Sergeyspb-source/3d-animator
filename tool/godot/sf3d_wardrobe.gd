@@ -108,6 +108,7 @@ func _ready() -> void:
 	if _args.has("dark"):   # (night: the eyes' own light judged)
 		_env.background_color = Color(0.01, 0.01, 0.014)
 		_env.ambient_light_energy = 0.04
+		_env.reflected_light_source = Environment.REFLECTION_SOURCE_BG   # (the sky's reflections dark too)
 		_sun.light_energy = 0.03
 	_ui()
 	_place_camera()
@@ -579,6 +580,17 @@ func _stage(box: AABB) -> void:
 	env.environment.background_color = Color(0.17, 0.18, 0.2)
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color = Color(0.55, 0.57, 0.62)
+	# (reflections from a neutral sky, the background still the flat colour above: with only that 0.17 grey to mirror,
+	# polished steel - Tripo's plates, metal 1, roughness ~0.25 - came out near black while its picture is light steel)
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.66, 0.68, 0.72)
+	sky_mat.sky_horizon_color = Color(0.8, 0.8, 0.82)
+	sky_mat.ground_horizon_color = Color(0.5, 0.49, 0.47)
+	sky_mat.ground_bottom_color = Color(0.24, 0.23, 0.22)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	env.environment.sky = sky
+	env.environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	add_child(env)
 	_env = env.environment
 	var sun := DirectionalLight3D.new()
