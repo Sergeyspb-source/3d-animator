@@ -38,8 +38,10 @@ export const SECTIONS: Section[] = [
     { id: 'ready', key: 'web.step_eq_ready', about: 'web.about_eq_ready' },
     { id: 'catalog', key: 'web.step_catalog', about: 'web.about_eq_catalog' },
     { id: 'outfit', key: 'web.step_eq_outfit', about: 'web.about_eq_outfit' },
-    { id: 'workshop', key: 'web.step_workshop', about: 'web.about_eq_workshop' },
+    // (the Workshop is the catalogue's own step now: its tiles, then the piece open in the editor - EquipWorkspace)
     { id: 'check', key: 'web.step_check', about: 'web.about_eq_check' },
+    // (the character in everything its folder holds, in the browser and in Godot - EquipSteps.FittingPage)
+    { id: 'fitting', key: 'web.step_eq_fitting', about: 'web.about_eq_fitting' },
     { id: 'release', key: 'web.step_release', about: 'web.about_eq_release' },
   ] },
   { id: 'creatures', key: 'cr.section', icon: IconPaw, object: 'creature', steps: [
@@ -69,7 +71,7 @@ export const TOOLS = [
 
 export interface Route { section: string; step: string; sub?: string }
 // steps that were merged into another (a link kept from before still lands on its work)
-const MOVED: Record<string, string> = { 'equipment-fit': 'workshop', 'equipment-materials': 'workshop' };
+const MOVED: Record<string, string> = { 'equipment-fit': 'catalog', 'equipment-materials': 'catalog', 'equipment-workshop': 'catalog' };
 export function parseHash(h: string): Route {
   const [section, step0, sub] = h.replace(/^#/, '').split('-');
   const step = MOVED[`${section}-${step0}`] ?? step0;

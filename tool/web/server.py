@@ -765,9 +765,10 @@ def editor_equip(rigged: str):
 
 
 @app.get("/api/equip/made")
-def equip_made(rigged: str):
+def equip_made(rigged: str, hair: int = 0):
+    """the character's pieces (hair=1: its hair and beards - the Fitting room shows both)"""
     _allowed(rigged)
-    return EQ.made(rigged)
+    return EQ.made(rigged, hair=bool(hair))
 
 
 @app.get("/api/equip/qa")

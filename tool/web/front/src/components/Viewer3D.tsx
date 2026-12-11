@@ -34,7 +34,10 @@ export interface Measured { faces: number; size: [number, number, number] }
 /** a part of the model's texture lit up: labels - a picture of the texture's size whose red channel is each texel's
  *  group number (0: none), group - the one shown, color - its tint */
 export interface Tint { labels: string; group: number; color?: string }
-interface Props { url: string | null; empty?: string; onMeasured?: (m: Measured | null) => void; person?: boolean; tint?: Tint | null }
+// extras: more GLBs in the same place (the pieces a character wears, in its rest pose as it is: Equipment → Fitting
+// room), each loaded once and shown or hidden; the camera frames the model alone
+export interface Extra { url: string; visible: boolean }
+interface Props { url: string | null; empty?: string; onMeasured?: (m: Measured | null) => void; person?: boolean; tint?: Tint | null; extras?: Extra[] }
 
 const pixelsOf = (src: CanvasImageSource, w: number, h: number) => {
   const c = document.createElement('canvas');
@@ -46,7 +49,7 @@ const pixelsOf = (src: CanvasImageSource, w: number, h: number) => {
 };
 const loadImg = (url: string) => new Promise<HTMLImageElement>((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url; });
 
-export default function Viewer3D({ url, empty, onMeasured, person: personDefault = false, tint = null }: Props) {
+export default function Viewer3D({ url, empty, onMeasured, person: personDefault = false, tint = null, extras }: Props) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const ctx = useRef<any>(null);
@@ -95,6 +98,8 @@ export default function Viewer3D({ url, empty, onMeasured, person: personDefault
     man.add(tag);
     const root = new THREE.Group();
     scene.add(root);
+    const extra = new THREE.Group();
+    scene.add(extra);
     const resize = () => {
       const w = el.clientWidth, h = el.clientHeight;
       if (!w || !h) return;
@@ -110,7 +115,8 @@ export default function Viewer3D({ url, empty, onMeasured, person: personDefault
     let raf = 0;
     const tick = () => { controls.update(); renderer.render(scene, cam); raf = requestAnimationFrame(tick); };
     tick();
-    ctx.current = { renderer, scene, cam, controls, gridH, man, tag, root, box: new THREE.Box3(), loader: new GLTFLoader() };
+    ctx.current = { renderer, scene, cam, controls, gridH, man, tag, root, extra, extraOf: new Map<string, THREE.Object3D | null>(),
+      box: new THREE.Box3(), loader: new GLTFLoader() };
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
@@ -191,12 +197,39 @@ export default function Viewer3D({ url, empty, onMeasured, person: personDefault
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
 
+  // the extras: the ones not loaded yet loaded, the ones gone taken out, each shown as asked
+  const extrasKey = (extras || []).map((x) => `${x.url}|${x.visible ? 1 : 0}`).join('\n');
+  useEffect(() => {
+    const c = ctx.current;
+    if (!c) return;
+    const want = new Map((extras || []).map((x) => [x.url, x.visible]));
+    for (const [u, o] of [...c.extraOf.entries()]) {
+      if (!want.has(u)) { if (o) c.extra.remove(o); c.extraOf.delete(u); }
+    }
+    want.forEach((vis, u) => {
+      if (c.extraOf.has(u)) { const o = c.extraOf.get(u); if (o) o.visible = vis; return; }
+      c.extraOf.set(u, null);   // (loading)
+      c.loader.load(u, (g: any) => {
+        if (!c.extraOf.has(u)) return;   // (dropped meanwhile)
+        const o: THREE.Object3D = g.scene;
+        o.traverse((m: any) => { if (COLLISION.test(m.name || '')) m.visible = false; });
+        c.extraOf.set(u, o);
+        c.extra.add(o);
+        const now = (extrasRef.current || []).find((x) => x.url === u);
+        o.visible = now ? now.visible : vis;
+        applyLook();
+      }, undefined, () => { /* a piece that does not load: the rest are shown */ });
+    });
+  }, [extrasKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const extrasRef = useRef(extras);
+  extrasRef.current = extras;
+
   const applyLook = () => {
     const c = ctx.current;
     if (!c) return;
     c.gridH.visible = grid;
     c.man.visible = person;
-    c.root.traverse((o: any) => {
+    for (const g of [c.root, c.extra]) g.traverse((o: any) => {
       if (o.userData.collision) {
         o.visible = col;
         o.traverse((m: any) => { if (m.isMesh) m.material = new THREE.MeshBasicMaterial({ color: 0xff8a3d, wireframe: true, transparent: true, opacity: 0.7 }); });

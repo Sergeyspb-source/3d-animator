@@ -1,14 +1,16 @@
 // The equipment's steps around the procedural editor (EquipWorkspace keeps the editor; these are the shell's own parts):
-// Catalog (what to make, the pieces made), the Workshop's empty state, Check's panel (the bake, the check in motion
-// over the clips, the Godot fitting room) and Release (the character's pieces in a table).
+// Catalog (what to make, the pieces made - its tiles while no piece is open there), Check's panel (the bake, the
+// check in motion over the clips, the Godot fitting room), the Fitting room (the character in all its pieces) and
+// Release (the character's pieces in a table).
 import { useEffect, useState } from 'react';
-import { Alert, Badge, Button, Group, Progress, ScrollArea, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core';
+import { Alert, Badge, Button, Checkbox, Group, Progress, ScrollArea, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core';
 import { IconFolder, IconRefresh } from '@tabler/icons-react';
 import { fileUrl, get, live, post, useStore, type TaskSummary } from '../api';
 import { useI18n } from '../i18n';
 import PieceIcon from '../components/PieceIcon';
 import LoadingVeil from '../components/LoadingVeil';
 import { ZoomImage } from '../components/Zoom';
+import Viewer3D from '../components/Viewer3D';
 
 export interface PieceOn { piece: string | null; style: string | null; label: string; item: string }
 export interface CatBlock { title: string; hair: boolean; items: { piece: string; style: string | null; label: string }[] }
@@ -30,13 +32,20 @@ export function QaBadge({ qa }: { qa: MadeRow['qa'] }) {
 }
 
 // ------------------------------------------------------------------ Catalog: what to make, the pieces made
-export function CatalogPage({ catalog, made, current, pick, open }:
-  { catalog: CatBlock[]; made: Made | null; current: PieceOn | null; pick: (piece: string, style: string | null) => void; open: (item: string) => void }) {
+// (one step with the Workshop since 2026-12-11: a tile or a piece made opens the editor - shape, fit, materials - in
+// this same step; «back» returns to the piece open there)
+export function CatalogPage({ catalog, made, current, pick, open, back }:
+  { catalog: CatBlock[]; made: Made | null; current: PieceOn | null; pick: (piece: string, style: string | null) => void; open: (item: string) => void;
+    back?: () => void }) {
   const { t } = useI18n();
   const mine = (made?.rows ?? []).filter((r) => r.editable);
   return (
     <ScrollArea h="100%">
       <Stack p="md" gap="lg" maw={1400}>
+        <Group justify="space-between" wrap="nowrap" align="flex-start">
+          <Text size="sm" c="dimmed">{t('web.eq_pick_text')}</Text>
+          {back && current?.piece && <Button size="xs" variant="light" onClick={back} style={{ flex: 'none' }}>{t('web.eq_back_to_piece', current.label || current.item)}</Button>}
+        </Group>
         {mine.length > 0 && (
           <Stack gap={6}>
             <Text fw={600}>{t('web.eq_made')}</Text>
@@ -66,31 +75,45 @@ export function CatalogPage({ catalog, made, current, pick, open }:
   );
 }
 
-// ------------------------------------------------------------------ Workshop with no piece on
-// (the pieces made here before: opened again from this page - its text says so, and there was no way to do it here)
-export function WorkshopEmpty({ toCatalog, made, open }: { toCatalog: () => void; made: Made | null; open: (item: string) => void }) {
+// ------------------------------------------------------------------ Fitting room: the character in everything it has
+// (the user, 2026-12-11: «посмотреть на модели всю броню которая у него есть в папке с моделью … и так же посмотреть в
+// годот … он как то размазан по всему приложению»). Every piece fitted to the character (its folder: procedural, a
+// finished GLB, cut by the knife; hair and beards too) on the rigged character in one view, each shown or hidden; the
+// same set in the Godot fitting room - the editor's own «room» button (Check and Release press it too).
+export function FittingPage({ rigged, made, hair, press, open }:
+  { rigged: string; made: Made | null; hair: Made | null; press: (id: string) => void; open: (item: string) => void }) {
   const { t } = useI18n();
-  const mine = (made?.rows ?? []).filter((r) => r.editable);
+  const rows = [...(made?.rows ?? []), ...(hair?.rows ?? [])];
+  const [off, setOff] = useState<Record<string, boolean>>({});
+  const extras = rows.filter((r) => r.glb).map((r) => ({ url: fileUrl(r.glb, r.when), visible: !off[r.item] }));
+  const all = rows.length > 0 && rows.every((r) => !off[r.item]);
   return (
-    <div className="placeholder">
-      <Stack maw={620} gap="md">
-        <Title order={3}>{t('web.eq_pick_title')}</Title>
-        <Text>{t('web.eq_pick_text')}</Text>
-        <Stack gap={4}>
-          {(['shape', 'fit', 'materials'] as const).map((k) => (
-            <Text key={k} size="sm"><b>{t(`web.eq_tab_${k}`)}</b>: {t(`web.eq_tab_${k}_about`)}</Text>))}
+    <div className="fitting">
+      <div className="fitting-view">
+        <Viewer3D url={fileUrl(rigged)} extras={extras} empty={t('web.need_character')} />
+      </div>
+      <ScrollArea className="fitting-list">
+        <Stack p="sm" gap="xs">
+          <Title order={5}>{t('web.eq_fit_title', rows.length)}</Title>
+          <Text size="xs" c="dimmed">{t('web.eq_fit_note')}</Text>
+          <Group gap={6}>
+            <Button size="xs" variant="default" onClick={() => press('room')}>{t('ed.fitting_room_in_godot')}</Button>
+            {made?.folder && <Button size="xs" variant="subtle" color="gray" leftSection={<IconFolder size={14} />}
+              onClick={() => post('/api/open', { path: made.folder })}>{t('web.eq_rel_folder')}</Button>}
+          </Group>
+          {!made && <Text c="dimmed" size="sm">{t('web.eq_catalog_loading')}</Text>}
+          {made && !rows.length && <Text size="sm">{t('web.eq_rel_empty')}</Text>}
+          {rows.length > 1 && <Checkbox size="xs" label={t('web.eq_fit_all')} checked={all} indeterminate={!all && rows.some((r) => !off[r.item])}
+            onChange={() => setOff(all ? Object.fromEntries(rows.map((r) => [r.item, true])) : {})} />}
+          {rows.map((r) => (
+            <Group key={r.item} gap={8} wrap="nowrap" justify="space-between">
+              <Checkbox size="xs" checked={!off[r.item]} onChange={(e) => { const v = e.currentTarget.checked; setOff((o) => ({ ...o, [r.item]: !v })); }}
+                label={<Group gap={6} wrap="nowrap"><PieceIcon piece={r.piece} style={r.style} size={22} />
+                  <span><Text size="sm" span fw={500}>{r.item}</Text> <Text size="xs" span c="dimmed">{r.label}{r.layer != null ? ` · ${t('web.eq_rel_layer')} ${r.layer}` : ''}</Text></span></Group>} />
+              {r.editable && <Button size="compact-xs" variant="subtle" onClick={() => open(r.item)}>{t('web.eq_rel_open')}</Button>}
+            </Group>))}
         </Stack>
-        {mine.length > 0 && (
-          <Stack gap={6}>
-            <Text fw={600}>{t('web.eq_open_made')}</Text>
-            <Group gap={6}>
-              {mine.map((r) => (
-                <Button key={r.item} size="compact-sm" variant="default" leftSection={<PieceIcon piece={r.piece} style={r.style} size={20} />}
-                  onClick={() => open(r.item)} title={r.label}>{r.item}</Button>))}
-            </Group>
-          </Stack>)}
-        <Group><Button onClick={toCatalog}>{t('web.eq_open_catalog')}</Button></Group>
-      </Stack>
+      </ScrollArea>
     </div>
   );
 }

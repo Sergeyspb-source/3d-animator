@@ -1,8 +1,8 @@
-// Equipment: a finished piece | the procedural catalogue | armour off a model → Workshop (shape, fit, materials) →
-// Check → Release, and Character → Looks. One procedural editor
+// Equipment: a finished piece | the procedural catalogue and its Workshop (shape, fit, materials: one step since
+// 2026-12-11) | armour off a model → Check → Fitting room → Release, and Character → Looks. One procedural editor
 // (tool/armour_gen_editor.html) stays loaded under all of them, on the current character: the Workshop and Looks show it
-// with their part of its rail, Check shows its stage beside the shell's report, Catalog and Release cover it with pages
-// of their own (EquipSteps). It talks to the shell by messages (adapters/armour_editor.js): the piece on and its
+// with their part of its rail, Check shows its stage beside the shell's report, the catalogue's tiles, the Fitting room
+// and Release cover it with pages of their own (EquipSteps). It talks to the shell by messages (adapters/armour_editor.js): the piece on and its
 // catalogue come from it; the shell asks it to take a piece, to open one made before, to press its buttons. Its
 // requests reach the server through the hidden field and button below (the editor's own way to talk to its page).
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -11,7 +11,7 @@ import { useLocalStorage } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconPhoto } from '@tabler/icons-react';
 import { WearPanel, OutfitPanel } from './EquipTools';
-import { CatalogPage, CheckPanel, ReleasePage, WorkshopEmpty, type CatBlock, type Made, type PieceOn } from './EquipSteps';
+import { CatalogPage, CheckPanel, FittingPage, ReleasePage, type CatBlock, type Made, type PieceOn } from './EquipSteps';
 import { get, onTaskFinished } from '../api';
 import { useI18n } from '../i18n';
 import { asCharacter, useCurrent } from '../objects';
@@ -39,8 +39,15 @@ export default function EquipWorkspace({ step, info, bridge, wear, go }:
   const [shots, setShots] = useState<Shot[]>([]);
   const [showShots, setShowShots] = useState(false);
   const rigged = asCharacter(cur) ? cur.rigged : null;
+  // «Процедурная генерация брони» is one step with the Workshop (the user saw them as one thing, 2026-12-11): its tiles
+  // while no piece is open, the editor (shape, fit, materials) once one is - picked, opened from a list, or still open
+  // from before; «Сменить вещь» shows the tiles again (browse) without closing it
+  const [browse, setBrowse] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const editing = step === 'catalog' && !browse && (!!piece?.piece || picking);
   // (what the editor shows: under the three ways to a piece, its catalogue)
-  const editorStep = step === 'workshop' ? (TABS.includes(tab) ? tab : 'shape') : PICK.includes(step) ? 'catalog' : step;
+  // (the Fitting room covers it as Release does: its rail as there)
+  const editorStep = editing ? (TABS.includes(tab) ? tab : 'shape') : PICK.includes(step) ? 'catalog' : step === 'fitting' ? 'release' : step;
   const stepNow = useRef(editorStep);
   stepNow.current = editorStep;
   // a new page only for another character, theme or language (the step it opens on is the one shown then)
@@ -53,15 +60,21 @@ export default function EquipWorkspace({ step, info, bridge, wear, go }:
   useEffect(() => {
     const on = (e: MessageEvent) => {
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
-      if (e.data?.type === 'sf3d-piece') setPiece(e.data);
+      if (e.data?.type === 'sf3d-piece') { setPiece(e.data); if (e.data.piece) setPicking(false); }
       else if (e.data?.type === 'sf3d-catalog' && Array.isArray(e.data.blocks) && e.data.blocks.length) setCatalog(e.data.blocks);
     };
     window.addEventListener('message', on);
     return () => window.removeEventListener('message', on);
   }, [setCatalog]);
   useEffect(() => { setPiece(null); }, [rigged]);
-  const loadMade = () => { if (rigged) get<Made>(`/api/equip/made?rigged=${encodeURIComponent(rigged)}`).then(setMade).catch(() => setMade(null)); };
-  useEffect(() => { setMade(null); loadMade(); }, [rigged]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (the hair and beards too, for the Fitting room: Release lists the armour alone)
+  const [hairMade, setHairMade] = useState<Made | null>(null);
+  const loadMade = () => {
+    if (!rigged) return;
+    get<Made>(`/api/equip/made?rigged=${encodeURIComponent(rigged)}`).then(setMade).catch(() => setMade(null));
+    get<Made>(`/api/equip/made?rigged=${encodeURIComponent(rigged)}&hair=1`).then(setHairMade).catch(() => setHairMade(null));
+  };
+  useEffect(() => { setMade(null); setHairMade(null); setBrowse(false); setPicking(false); loadMade(); }, [rigged]); // eslint-disable-line react-hooks/exhaustive-deps
   const goStep = (s: string) => go({ section: 'equipment', step: s });
   useEffect(() => onTaskFinished((tk) => {
     if (tk.kind !== 'equip') return;
@@ -74,8 +87,9 @@ export default function EquipWorkspace({ step, info, bridge, wear, go }:
           <Button size="compact-xs" onClick={() => goStep('check')}>{t('web.eq_to_check')}</Button></Group>) });
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pick = (p: string, style: string | null) => { toEditor({ type: 'sf3d-pick', piece: p, style }); if (step !== 'workshop') goStep('workshop'); };
-  const open = (item: string) => { toEditor({ type: 'sf3d-open', item }); goStep('workshop'); };
+  // (a tile or a piece made: the editor in this step; from Release, Check or the Fitting room too)
+  const pick = (p: string, style: string | null) => { toEditor({ type: 'sf3d-pick', piece: p, style }); setBrowse(false); setPicking(true); if (step !== 'catalog') goStep('catalog'); };
+  const open = (item: string) => { toEditor({ type: 'sf3d-open', item }); setBrowse(false); setPicking(true); goStep('catalog'); };
   const check = (item: string) => { toEditor({ type: 'sf3d-open', item }); goStep('check'); };
   const press = (id: string) => toEditor({ type: 'sf3d-click', id });
 
@@ -93,20 +107,20 @@ export default function EquipWorkspace({ step, info, bridge, wear, go }:
   };
 
   const pieceName = <Text size="sm" fw={600} style={{ whiteSpace: 'nowrap' }}>{t('web.piece')}: <Text span c={piece?.label ? undefined : 'dimmed'} fw={600}>{piece?.label || t('web.no_piece')}</Text></Text>;
-  const about = step === 'workshop' ? t(`web.eq_tab_${editorStep}_about`) : info ? t(info.about) : '';
-  const cover = PICK.includes(step) || step === 'release' || (step === 'workshop' && !!src && !piece?.piece && !loading);
+  const about = editing ? t(`web.eq_tab_${editorStep}_about`) : info ? t(info.about) : '';
+  const cover = (PICK.includes(step) && !editing) || step === 'release' || step === 'fitting';
   return (
     <div className="equip">
       <Group className="equip-head" gap="md" wrap="nowrap">
-        {!PICK.includes(step) && step !== 'release' && pieceName}
-        {step === 'workshop' && <SegmentedControl size="xs" value={editorStep} onChange={(v) => setTab(v as Tab)}
+        {(editing || !PICK.includes(step)) && step !== 'release' && step !== 'fitting' && pieceName}
+        {editing && <SegmentedControl size="xs" value={editorStep} onChange={(v) => setTab(v as Tab)}
           data={TABS.map((k) => ({ value: k, label: t(`web.eq_tab_${k}`) }))} />}
         <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>{about}</Text>
-        {step === 'workshop' && piece?.piece && <Button size="compact-sm" variant="subtle" color="gray" onClick={() => goStep('catalog')}>{t('web.eq_change_piece')}</Button>}
-        {(step === 'workshop' || step === 'look') && shots.length > 0 && <Button size="compact-sm" variant={showShots ? 'light' : 'subtle'} color="gray"
+        {editing && piece?.piece && <Button size="compact-sm" variant="subtle" color="gray" onClick={() => setBrowse(true)}>{t('web.eq_change_piece')}</Button>}
+        {(editing || step === 'look') && shots.length > 0 && <Button size="compact-sm" variant={showShots ? 'light' : 'subtle'} color="gray"
           leftSection={<IconPhoto size={14} />} onClick={() => setShowShots(!showShots)}>{t('web.shots', shots.length)}</Button>}
       </Group>
-      {(step === 'workshop' || step === 'look') && showShots && shots.length > 0 && (
+      {(editing || step === 'look') && showShots && shots.length > 0 && (
         <div className="shots">{shots.map((s) => (
           <ZoomImage key={s.path} src={s.path} group={shots.map((x) => x.path)} captions={shots.map((x) => x.caption)} title={s.caption} h={150} w="auto" fit="contain" />))}
         </div>)}
@@ -123,9 +137,9 @@ export default function EquipWorkspace({ step, info, bridge, wear, go }:
           <div className="eq-cover">
             {step === 'ready' && <WearPanel ids={wear} />}
             {step === 'outfit' && <OutfitPanel />}
-            {step === 'catalog' && <CatalogPage catalog={catalog} made={made} current={piece} pick={pick} open={open} />}
-            {step === 'release' && <ReleasePage made={made} reload={loadMade} open={open} check={check} press={press} toCatalog={() => goStep('catalog')} />}
-            {step === 'workshop' && <WorkshopEmpty toCatalog={() => goStep('catalog')} made={made} open={open} />}
+            {step === 'catalog' && <CatalogPage catalog={catalog} made={made} current={piece} pick={pick} open={open} back={() => setBrowse(false)} />}
+            {step === 'release' && <ReleasePage made={made} reload={loadMade} open={open} check={check} press={press} toCatalog={() => { setBrowse(true); goStep('catalog'); }} />}
+            {step === 'fitting' && rigged && <FittingPage rigged={rigged} made={made} hair={hairMade} press={press} open={open} />}
           </div>)}
       </div>
       <div id={bridge[0]} hidden><textarea defaultValue="" /></div>
