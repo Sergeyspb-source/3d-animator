@@ -245,15 +245,21 @@ bvh = BVHTree.FromPolygons(verts, tris)
 # chin, as far back as a little behind the eyes - is fitted against and seen as before (the user, 2026-12-11:
 # «переднюю часть я бы не трогал, ее и должно быть видно»). The skin stays whole - taken out of it, the face was an open
 # sheet and everything of the helmet behind it counted as under the skin, pushed out through it into spikes; its hidden
-# triangles (HIDDEN_TRI) push nothing and widen nothing: a cell whose ray meets them, a vertex nearest to them, stays
+# triangles (HIDDEN_TRI) push nothing and widen nothing: a cell whose ray meets them, a vertex nearest to them, stays.
+# The face is the region, and all the jaw (the skin the jaw's bone moves by a third or more: its back by the cheek too),
+# and it is never hidden: the body mask hid it under a skull helmet's face plate whole - eyelids, nose, jaw gone, the
+# eyes and the teeth hanging in the dark behind the eye holes and the cheek gap (the user: «челюсть, брови, нос, глаза -
+# вот эту часть бы не удалял в закрытом шлеме»); its places are taken back out of the mask (face_keys)
 HEAD_HIDE = job.get("head_hide") or None
-FACE_W, FACE_BACK, FACE_UP, FACE_DOWN = 2.3, 1.0, 1.7, .8   # in half the eyes' distance: across, behind them, up, below the chin
-head_keys, HIDDEN_TRI = set(), set()
+FACE_W, FACE_BACK, FACE_UP, FACE_DOWN = 2.4, 1.2, 1.8, .8   # in half the eyes' distance: across, behind them, up, below the chin
+head_keys, face_keys, HIDDEN_TRI = set(), set(), set()
 if HEAD_HIDE:
     _hb = arm.data.bones.get(HEAD_HIDE.get("bone") or "") or next(
         (arm.data.bones.get(pl.get("bone") or "") for pl in job["placements"] if arm.data.bones.get(pl.get("bone") or "")), None)
     if _hb is not None:
         _fam = {_hb.name} | {c.name for c in _hb.children_recursive}
+        _jb = arm.data.bones.get(HEAD_HIDE.get("jaw") or "") or next((c for c in _hb.children_recursive if "jaw" in c.name.lower()), None)
+        _jaw = ({_jb.name} | {c.name for c in _jb.children_recursive}) if _jb is not None else set()
         _up = Vector((0, 0, 1))
         _eyes = [(CONV @ Vector(p).to_4d()).to_3d() for p in HEAD_HIDE.get("eyes") or []]
         if len(_eyes) == 2 and (_eyes[0] - _eyes[1]).length > 1e-6:
@@ -280,18 +286,22 @@ if HEAD_HIDE:
             names = [g.name for g in o.vertex_groups]
             W = o.matrix_world
             for v in o.data.vertices:
-                on = tot = 0.0
+                on = tot = jw = 0.0
                 for g in v.groups:
                     tot += g.weight
                     if names[g.group] in _fam:
                         on += g.weight
+                    if names[g.group] in _jaw:
+                        jw += g.weight
                 h = tot > 1e-9 and on / tot > .5   # the head's own skin (its bone and the jaw, the eyes... below it)
-                if h and _face(W @ v.co):
+                key = (round(v.co.x * 1000), round(v.co.z * 1000), round(-v.co.y * 1000))   # (body_mask's: at rest, x z -y)
+                if h and (jw / tot > .3 or _face(W @ v.co)):
                     h = False
                     _nface += 1
+                    face_keys.add(key)
                 _hid.append(h)
-                if h:   # (the mask's key: body_mask's, the place at rest, x z -y)
-                    head_keys.add((round(v.co.x * 1000), round(v.co.z * 1000), round(-v.co.y * 1000)))
+                if h:
+                    head_keys.add(key)
         HIDDEN_TRI = {k for k, t in enumerate(tris) if all(_hid[i] for i in t)}
         report["head_hidden"] = len(head_keys)
         report["head_face_kept"] = _nface
@@ -905,6 +915,11 @@ if job.get("mask"):   # what of the body the pieces hide (the game takes it away
     if job.get("mask_keep") and Path(job["mask_keep"]).exists():
         keys |= {tuple(x) for x in json.loads(Path(job["mask_keep"]).read_text(encoding="utf-8"))}
     keys |= head_keys   # (a closed helmet: the head under it out of the face - HEAD_HIDE)
+    if face_keys:   # ... and its face never hidden, whatever lies over it (HEAD_HIDE)
+        back = len(keys & face_keys)
+        keys -= face_keys
+        for o in pieces:
+            report.setdefault(o.name, {})["face_shown"] = back
     if REPLACE:   # the foot under the boot whole: the skin moving mostly with the bones below the limb's own
         # (first: the give-back below then keeps what of it is the shin seen down the shaft - this rig's lower
         # shin moves mostly with the foot's bone, and hidden after it, it left holes there)

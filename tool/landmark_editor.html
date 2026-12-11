@@ -6270,7 +6270,7 @@ const replaceUi = () => { $('wReplaceRow').hidden = !['boot', 'foot'].includes($
 const headHideOn = () => !!(wear && $('wHeadHide').checked && $('wPart').value === 'head');
 function headFace() {
   const eL = S.pos.eye_L, eR = S.pos.eye_R, chin = S.pos.jaw_end || S.marks.chin;
-  return { bone: PBNAME.head || null, eyes: eL && eR ? [V(eL).toArray(), V(eR).toArray()] : [], chin: chin ? V(chin).toArray() : null };
+  return { bone: PBNAME.head || null, jaw: PBNAME.jaw || null, eyes: eL && eR ? [V(eL).toArray(), V(eR).toArray()] : [], chin: chin ? V(chin).toArray() : null };
 }
 // the character's foot under this ankle, heel to toe along the toes' way (its skin below the ankle, on this side of
 // the body): a boot sized by its shaft alone came out shorter than the goblin's long foot, the toes stood out of it
