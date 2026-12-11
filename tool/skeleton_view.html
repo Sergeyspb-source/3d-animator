@@ -243,6 +243,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 
@@ -294,7 +295,14 @@ scene.background = new THREE.Color(dark ? 0x0f0c09 : 0xcfc8bc);
 const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x444034, 1.6));
+// (a soft room for reflections: three's hemisphere light lights the diffuse only, so with lights alone polished
+// metal - Tripo's plates, metal 1 - mirrored nothing and came out black. The room at 0.15 (its lamp and panels;
+// given the renderer, as r160's lights mean it) with the hemisphere at a quarter keeps a lit skin at its old
+// lightness, Lab L within 0.5, and the steel light grey)
+{ const room = new RoomEnvironment(renderer);
+  room.traverse((o) => { if (o.isLight) o.intensity *= .15; else if (o.material && o.material.isMeshBasicMaterial) o.material.color.multiplyScalar(.15); });
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(room, .04).texture; }
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444034, 1.6 * .25));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.position.set(2, 4, 3);
 scene.add(sun);
@@ -1759,8 +1767,9 @@ const sceneLights = () => scene.children.filter((o) => o.isLight && o !== mgLigh
 let mgLit = null;
 function magicDark() {   // «in the dark»: the scene's lights down to a tenth, the background black
   const on = mode === 'eyes' && magicOn() && $('mgDark').checked;
-  if (on && !mgLit) { mgLit = { bg: scene.background, i: sceneLights().map((l) => l.intensity) }; sceneLights().forEach((l) => { l.intensity *= 0.08; }); scene.background = new THREE.Color(0x020203); }
-  if (!on && mgLit) { sceneLights().forEach((l, i) => { l.intensity = mgLit.i[i]; }); scene.background = mgLit.bg; mgLit = null; }
+  // (the room's reflections go dark with the lights: off while dark, back after)
+  if (on && !mgLit) { mgLit = { bg: scene.background, env: scene.environment, i: sceneLights().map((l) => l.intensity) }; sceneLights().forEach((l) => { l.intensity *= 0.08; }); scene.background = new THREE.Color(0x020203); scene.environment = null; }
+  if (!on && mgLit) { sceneLights().forEach((l, i) => { l.intensity = mgLit.i[i]; }); scene.background = mgLit.bg; scene.environment = mgLit.env; mgLit = null; }
 }
 // the pulse (the shader's own formula): a sine of «speed» Hz, «amount» deep, and the flicker - noise, 18 steps a second
 const mgHash = (x) => { const s = Math.sin(x * 12.9898) * 43758.5453; return s - Math.floor(s); };

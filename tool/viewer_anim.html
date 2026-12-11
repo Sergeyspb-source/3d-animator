@@ -69,6 +69,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const $ = (id) => document.getElementById(id);
@@ -87,7 +88,14 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 4 / 3, 0.05, 80);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.52; controls.autoRotateSpeed = 1.2;
-scene.add(new THREE.HemisphereLight(0xf4f6f8, 0x3c434b, 1.15));   // (neutral light: the floor grey, as in the other views)
+// (a soft room for reflections: three's hemisphere light lights the diffuse only, so with lights alone polished
+// metal - Tripo's plates, metal 1 - mirrored nothing and came out black. The room at 0.15 (its lamp and panels;
+// given the renderer, as r160's lights mean it) with the hemisphere at a quarter keeps a lit skin at its old
+// lightness, Lab L within 0.5, and the steel light grey)
+{ const room = new RoomEnvironment(renderer);
+  room.traverse((o) => { if (o.isLight) o.intensity *= .15; else if (o.material && o.material.isMeshBasicMaterial) o.material.color.multiplyScalar(.15); });
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(room, .04).texture; }
+scene.add(new THREE.HemisphereLight(0xf4f6f8, 0x3c434b, 1.15 * .25));   // (neutral light: the floor grey, as in the other views)
 const sun = new THREE.DirectionalLight(0xffffff, 2.3); sun.position.set(3, 5, 2.5); scene.add(sun);
 
 const ground = new THREE.Mesh(new THREE.CircleGeometry(8, 64), new THREE.MeshStandardMaterial({ color: 0x5b636c, roughness: 1 }));
